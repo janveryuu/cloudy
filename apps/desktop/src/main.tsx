@@ -6,6 +6,7 @@ import { PetWindow } from "./windows/PetWindow";
 import { IslandWindow } from "./windows/IslandWindow";
 import { CutInWindow } from "./windows/CutInWindow";
 import { MenuWindow } from "./windows/MenuWindow";
+import { StoreWindow } from "./windows/StoreWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 
 /**
@@ -25,6 +26,8 @@ function App() {
       return <CutInWindow />;
     case "menu":
       return <MenuWindow />;
+    case "store":
+      return <StoreWindow />;
     default:
       return <PetLab />;
   }

@@ -2,6 +2,7 @@ import { memo, useId, type CSSProperties } from "react";
 import type { Particle, Pose } from "./engine";
 import type { Expression } from "./types";
 import { effortProfile } from "./effort";
+import { AuraLayer, BackLayer, FaceLayer, FriendLayer, HandsLayer, HeadLayer, slotOf, type Slot } from "./Accessories";
 
 /**
  * Cloudy — the Claude pet. Pixel-creature body plan (blocky body, side arms,
@@ -35,6 +36,8 @@ export interface CloudyPetProps {
   title?: string;
   /** Tight framing around the body, for avatars and icons. */
   portrait?: boolean;
+  /** Equipped accessory ids (one per slot). */
+  equipped?: readonly string[];
 }
 
 export const CloudyPet = memo(function CloudyPet({
@@ -43,7 +46,14 @@ export const CloudyPet = memo(function CloudyPet({
   className,
   title = "Cloudy",
   portrait = false,
+  equipped = [],
 }: CloudyPetProps) {
+  const wear: Partial<Record<Slot, string>> = {};
+  for (const id of equipped) {
+    const slot = slotOf(id);
+    if (slot) wear[slot] = id;
+  }
+  const moving = pose.action !== "idle" && pose.action !== "sleep";
   const uid = useId().replace(/:/g, "");
   const lift = Math.max(0, -pose.bob);
   const shadowScale = Math.max(0.55, 1 - lift * 0.05);
@@ -80,6 +90,8 @@ export const CloudyPet = memo(function CloudyPet({
         opacity={0.16 * shadowScale}
       />
 
+      <AuraLayer id={wear.aura} pose={pose} />
+
       {/* Effort aura */}
       {pose.auraStrength > 0.01 && (
         <circle
@@ -99,6 +111,7 @@ export const CloudyPet = memo(function CloudyPet({
 
       <g transform={`translate(${pose.shakeX} ${pose.bob})`}>
         <g transform={`rotate(${pose.tilt} 0 8) translate(0 8) scale(${pose.squashX} ${pose.squashY}) translate(0 -8)`}>
+          <BackLayer id={wear.back} t={pose.time} moving={moving} />
           {/* Legs */}
           {LEG_X.map((x, i) => (
             <rect
@@ -142,8 +155,8 @@ export const CloudyPet = memo(function CloudyPet({
           <rect x={-6} y={-5} width={2} height={1} fill={C.bodyLight} />
           <rect x={-7} y={3} width={14} height={1} fill={C.bodyShade} />
 
-          {/* Cloud tuft */}
-          <g transform={`translate(3.5 -8.2) rotate(${Math.sin(pose.time * 2.4) * 4})`}>
+          {/* Cloud tuft (hidden under hats) */}
+          <g display={wear.head ? "none" : undefined} transform={`translate(3.5 -8.2) rotate(${Math.sin(pose.time * 2.4) * 4})`}>
             <path
               d="M -2.5 0 H -3 V -1 H -2 V -2 H 0 V -2.6 H 1.6 V -1.6 H 2.6 V -0.6 H 3 V 0.6 H -2.5 Z"
               fill={C.cloud}
@@ -155,6 +168,9 @@ export const CloudyPet = memo(function CloudyPet({
           </g>
 
           <Face expression={pose.expression} pose={pose} browAngle={effort.brow} />
+          <FaceLayer id={wear.face} />
+          <HeadLayer id={wear.head} t={pose.time} />
+          {pose.action !== "drink" && <HandsLayer id={wear.hands} t={pose.time} arm={pose.arms[1] ?? 0} />}
 
           {pose.sweat && (
             <path d="M 9.2 -5.6 q 1 1.4 0 2.2 q -1 -0.8 0 -2.2 z" fill="#8FD3FF" stroke={C.ink} strokeWidth={0.4} />
@@ -166,6 +182,7 @@ export const CloudyPet = memo(function CloudyPet({
         <StatusProp pose={pose} accent={pose.auraColor} />
       </g>
 
+      <FriendLayer id={wear.friend} t={pose.time} />
       <Orbs pose={pose} front />
 
       {pose.agentStatus === "needs-you" && <Bell angle={pose.bell} />}

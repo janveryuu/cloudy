@@ -8,6 +8,7 @@ import { CloudyPet, usePetEngine } from "@cloudy/pet-rig";
 import { SessionsCard, UsageCard } from "../components/AgentCards";
 import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble";
 import { focusFor, useAgentSnapshot } from "../lib/agents";
+import { useShop } from "../lib/shop";
 import { useTheme } from "../lib/theme";
 
 const PET_SIZE = 220;
@@ -43,6 +44,7 @@ interface Rect {
 export function PetWindow() {
   useTheme();
   const snapshot = useAgentSnapshot();
+  const shop = useShop();
   const focus = focusFor(snapshot, "claude");
   const { pose, engine } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
   const svgWrap = useRef<HTMLDivElement>(null);
@@ -270,7 +272,7 @@ export function PetWindow() {
           void invoke("menu_open").catch(() => undefined);
         }}
       >
-        <CloudyPet pose={pose} size={PET_SIZE} />
+        <CloudyPet pose={pose} size={PET_SIZE} equipped={shop.equipped} />
       </div>
       <div className="flex h-full w-[200px] items-end justify-start pb-6">
         <AnimatePresence>

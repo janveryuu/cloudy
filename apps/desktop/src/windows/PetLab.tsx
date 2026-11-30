@@ -70,7 +70,7 @@ export function PetLab() {
         </header>
 
         <div className="relative flex-1 px-8 pb-0 pt-4">
-          <PetStage agentStatus={status} effort={effort} reducedMotion={reducedMotion} size={440} />
+          <PetStage agentStatus={status} effort={effort} reducedMotion={reducedMotion} size={440} equipped={WEAR} />
         </div>
 
         {/* Taskbar strip: the pet's home turf */}
@@ -221,6 +221,9 @@ export function PetLab() {
     </div>
   );
 }
+
+/** Preview outfits with ?wear=party_hat,coffee,kitten */
+const WEAR = (new URLSearchParams(location.search).get("wear") ?? "").split(",").filter(Boolean);
 
 /** Lets the lab open in a given state, e.g. ?status=writing&effort=max. */
 function readParam<T extends string>(key: string, allowed: readonly T[], fallback: T): T {

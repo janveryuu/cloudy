@@ -8,6 +8,7 @@ mod mixer;
 mod clipboard;
 mod notes;
 mod reminders;
+mod shop;
 mod store;
 mod pet_window;
 
@@ -56,7 +57,10 @@ pub fn run() {
             reminders::cutin_done,
             game::game_state,
             game::game_claim,
-            game::game_event
+            game::game_event,
+            shop::shop_state,
+            shop::shop_buy,
+            shop::shop_equip
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;

@@ -16,6 +16,7 @@ import {
   Plus,
   Power,
   ShieldCheck,
+  ShoppingBag,
   Timer,
 } from "lucide-react";
 import { CloudyPet, PetEngine } from "@cloudy/pet-rig";
@@ -204,6 +205,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
         </section>
       )}
       <ul className="mt-1.5">
+        <MenuItem icon={<ShoppingBag size={17} />} label="Rewards & store" onClick={() => void invoke("open_window", { label: "store" })} />
         <MenuItem icon={<Timer size={17} />} label="Start focus" onClick={() => void invoke("focus_command", { command: { type: "start" } })} />
         <MenuItem icon={<Plug size={17} />} label="Connect agents" chevron onClick={() => go("agents")} />
         <MenuItem icon={<Bell size={17} />} label="Reminders" chevron onClick={() => go("reminders")} />

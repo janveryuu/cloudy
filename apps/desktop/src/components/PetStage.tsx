@@ -8,6 +8,7 @@ interface PetStageProps {
   size?: number;
   /** Listen for keys and wheel on the whole window (the browser lab). */
   captureGlobalInput?: boolean;
+  equipped?: readonly string[];
 }
 
 const DRAG_THRESHOLD = 4;
@@ -17,7 +18,7 @@ const DRAG_THRESHOLD = 4;
  * into engine input. In the desktop build the same events arrive from the
  * Rust core instead (counts only, never key identities).
  */
-export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captureGlobalInput = true }: PetStageProps) {
+export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captureGlobalInput = true, equipped }: PetStageProps) {
   const { pose, engine } = usePetEngine({ agentStatus, effort, reducedMotion });
   const stageRef = useRef<HTMLDivElement>(null);
   const petRef = useRef<HTMLDivElement>(null);
@@ -150,7 +151,7 @@ export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captu
         onPointerCancel={onPointerUp}
         onPointerLeave={() => (lastHoverX.current = null)}
       >
-        <CloudyPet pose={pose} size={size} />
+        <CloudyPet pose={pose} size={size} equipped={equipped} />
       </div>
     </div>
   );
