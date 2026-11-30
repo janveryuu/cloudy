@@ -8,6 +8,7 @@ import { AgentsPage } from "../island/AgentsPage";
 import { ClockPage } from "../island/ClockPage";
 import { FocusPage } from "../island/FocusPage";
 import { MediaPage } from "../island/MediaPage";
+import { MixerPage } from "../island/MixerPage";
 import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
@@ -28,9 +29,9 @@ const CLOSE_DELAY = 380;
 const DRAG_THRESHOLD = 6;
 const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9 };
 
-const PAGES = ["clock", "media", "focus", "agents"] as const;
+const PAGES = ["clock", "media", "focus", "agents", "mixer"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents" };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents", mixer: "Volume mixer" };
 
 interface CursorPayload {
   x: number;
@@ -253,6 +254,7 @@ export function IslandWindow() {
                     {current === "media" && <MediaPage media={media} send={sendMedia} error={mediaError} />}
                     {current === "focus" && <FocusPage />}
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}
+                    {current === "mixer" && <MixerPage />}
                   </motion.div>
                 </AnimatePresence>
               </div>

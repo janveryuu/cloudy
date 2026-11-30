@@ -3,6 +3,7 @@ mod agents;
 mod focus;
 mod island;
 mod media;
+mod mixer;
 mod pet_window;
 
 use tauri::{
@@ -29,7 +30,9 @@ pub fn run() {
             island::open_window,
             island::app_quit,
             media::media_state,
-            media::media_command
+            media::media_command,
+            mixer::mixer_state,
+            mixer::mixer_set
         ])
         .setup(|app| {
             if let Some(pet) = app.get_webview_window(PET_LABEL) {
