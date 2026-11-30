@@ -2,6 +2,7 @@ mod activity;
 mod agents;
 mod focus;
 mod island;
+mod media;
 mod pet_window;
 
 use tauri::{
@@ -26,7 +27,9 @@ pub fn run() {
             focus::focus_command,
             island::island_set_mode,
             island::open_window,
-            island::app_quit
+            island::app_quit,
+            media::media_state,
+            media::media_command
         ])
         .setup(|app| {
             if let Some(pet) = app.get_webview_window(PET_LABEL) {
@@ -38,6 +41,7 @@ pub fn run() {
             app.manage(counters);
             agents::start(app.handle());
             focus::start(app.handle());
+            media::start(app.handle());
             if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
                 island::place_notch(&island)?;
                 island.show()?;

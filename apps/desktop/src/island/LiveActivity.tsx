@@ -3,16 +3,18 @@ import { Timer } from "lucide-react";
 import { AgentMark } from "../components/AgentCards";
 import { AGENT_LABEL, type AgentSnapshot, type PetFocus } from "../lib/agents";
 import { formatClock, useRemaining, type FocusState } from "../lib/focus";
+import type { MediaState } from "../lib/media";
 
 export type Activity =
   | { kind: "needs-you"; focus: PetFocus }
   | { kind: "focus"; state: FocusState }
   | { kind: "working"; focus: PetFocus }
   | { kind: "done"; focus: PetFocus }
+  | { kind: "music"; media: MediaState }
   | { kind: "none" };
 
 /** What the collapsed pill shows, most urgent first. */
-export function pickActivity(snapshot: AgentSnapshot, focus: FocusState): Activity {
+export function pickActivity(snapshot: AgentSnapshot, focus: FocusState, media: MediaState): Activity {
   const needs = snapshot.focus.find((f) => f.status === "needs-you");
   if (needs) return { kind: "needs-you", focus: needs };
   if (focus.running) return { kind: "focus", state: focus };
@@ -20,6 +22,7 @@ export function pickActivity(snapshot: AgentSnapshot, focus: FocusState): Activi
   if (done) return { kind: "done", focus: done };
   const working = snapshot.focus.find((f) => f.workingCount > 0);
   if (working) return { kind: "working", focus: working };
+  if (media.available && media.playing && media.title) return { kind: "music", media };
   return { kind: "none" };
 }
 
@@ -48,6 +51,16 @@ export function LiveActivity({ activity }: { activity: Activity }) {
         <Row>
           <AgentMark agent={activity.focus.agent} size={16} />
           <span className="truncate">{activity.focus.project ?? AGENT_LABEL[activity.focus.agent]}</span>
+          <WorkingBars />
+        </Row>
+      );
+    case "music":
+      return (
+        <Row>
+          {activity.media.artwork ? (
+            <img src={activity.media.artwork} alt="" className="h-5 w-5 shrink-0 rounded-[5px] object-cover" draggable={false} />
+          ) : null}
+          <span className="truncate">{activity.media.title}</span>
           <WorkingBars />
         </Row>
       );

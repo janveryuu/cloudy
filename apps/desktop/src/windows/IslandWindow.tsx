@@ -7,9 +7,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AgentsPage } from "../island/AgentsPage";
 import { ClockPage } from "../island/ClockPage";
 import { FocusPage } from "../island/FocusPage";
+import { MediaPage } from "../island/MediaPage";
 import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
+import { useMedia } from "../lib/media";
 
 type Mode = "notch" | "floating";
 
@@ -26,9 +28,9 @@ const CLOSE_DELAY = 380;
 const DRAG_THRESHOLD = 6;
 const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9 };
 
-const PAGES = ["clock", "focus", "agents"] as const;
+const PAGES = ["clock", "media", "focus", "agents"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", focus: "Focus timer", agents: "Agents" };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents" };
 
 interface CursorPayload {
   x: number;
@@ -40,6 +42,7 @@ interface CursorPayload {
 export function IslandWindow() {
   const snapshot = useAgentSnapshot();
   const [focus] = useFocus();
+  const { media, send: sendMedia, error: mediaError } = useMedia();
   const [mode, setMode] = useState<Mode>(() => readMode());
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -51,7 +54,7 @@ export function IslandWindow() {
   const menuOpen = useRef(false);
   const wheelLock = useRef(0);
 
-  const activity = pickActivity(snapshot, focus);
+  const activity = pickActivity(snapshot, focus, media);
   const size = hidden ? SIZE.bump : open ? SIZE.open : activity.kind === "none" ? SIZE.idle : SIZE.live;
   const notch = mode === "notch";
   const radius = hidden
@@ -247,6 +250,7 @@ export function IslandWindow() {
                     transition={{ type: "spring", stiffness: 520, damping: 40 }}
                   >
                     {current === "clock" && <ClockPage onSettings={() => void invoke("open_window", { label: "lab" })} />}
+                    {current === "media" && <MediaPage media={media} send={sendMedia} error={mediaError} />}
                     {current === "focus" && <FocusPage />}
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}
                   </motion.div>
