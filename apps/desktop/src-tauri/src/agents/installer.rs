@@ -28,8 +28,8 @@ pub fn config_path(agent: Agent) -> Option<PathBuf> {
         Agent::Claude => Some(h.join(".claude").join("settings.json")),
         Agent::Codex => Some(h.join(".codex").join("hooks.json")),
         Agent::Gemini => Some(h.join(".gemini").join("settings.json")),
-        // Antigravity hooks are workspace-scoped (.agents/hooks.json); no global file yet.
-        Agent::Antigravity => None,
+        // Antigravity's global hooks file (shared by the App, CLI and IDE).
+        Agent::Antigravity => Some(h.join(".gemini").join("config").join("hooks.json")),
     }
 }
 
@@ -79,8 +79,36 @@ fn spec(agent: Agent) -> Option<Spec> {
             // Gemini CLI hook timeouts are in milliseconds.
             timeout: 5000,
         }),
+        // Antigravity uses named hook groups instead; see `merge_antigravity`.
         Agent::Antigravity => None,
     }
+}
+
+/// Our named group in Antigravity's hooks.json.
+const AG_GROUP: &str = "cloudy";
+const AG_TOOL_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
+const AG_PLAIN_EVENTS: [&str; 4] = ["SessionStart", "PreInvocation", "PostInvocation", "Stop"];
+
+/// Antigravity's payload doesn't name the event, so each handler passes it.
+fn merge_antigravity(config: &mut Value, command: &str) -> Result<(), String> {
+    let obj = config.as_object_mut().ok_or("config root is not a JSON object")?;
+    if obj.get(AG_GROUP).is_some_and(|g| !g.to_string().contains(HOOK_MARKER)) {
+        return Err("A hook group named \"cloudy\" already exists and isn't Cloudy's.".into());
+    }
+    let handler = |event: &str| json!({ "type": "command", "command": format!("{command} {event}"), "timeout": 5 });
+    let mut group = Map::new();
+    for e in AG_TOOL_EVENTS {
+        group.insert(e.into(), json!([{ "matcher": "*", "hooks": [handler(e)] }]));
+    }
+    for e in AG_PLAIN_EVENTS {
+        group.insert(e.into(), json!([handler(e)]));
+    }
+    obj.insert(AG_GROUP.into(), Value::Object(group));
+    Ok(())
+}
+
+fn ours_antigravity(config: &Value) -> bool {
+    config.get(AG_GROUP).is_some_and(|g| g.to_string().contains(HOOK_MARKER))
 }
 
 pub fn agent_name(agent: Agent) -> &'static str {
@@ -107,6 +135,11 @@ fn is_ours(handler: &Value) -> bool {
 /// Remove every Cloudy handler; drop groups and events that become empty
 /// only if they contained nothing but ours.
 pub fn remove_ours(config: &mut Value) {
+    if ours_antigravity(config) {
+        if let Some(obj) = config.as_object_mut() {
+            obj.remove(AG_GROUP);
+        }
+    }
     let Some(hooks) = config.get_mut("hooks").and_then(Value::as_object_mut) else { return };
     let mut empty_events = Vec::new();
     for (event, groups) in hooks.iter_mut() {
@@ -133,6 +166,13 @@ pub fn remove_ours(config: &mut Value) {
 
 /// Add Cloudy's handlers (idempotent: removes old ones first).
 pub fn merge_ours(config: &mut Value, agent: Agent, command: &str) -> Result<(), String> {
+    if agent == Agent::Antigravity {
+        if !config.is_object() {
+            return Err("config root is not a JSON object".into());
+        }
+        remove_ours(config);
+        return merge_antigravity(config, command);
+    }
     let spec = spec(agent).ok_or("this agent has no global hook file")?;
     if !config.is_object() {
         return Err("config root is not a JSON object".into());
@@ -192,7 +232,8 @@ fn statusline_file() -> Option<PathBuf> {
 }
 
 pub fn is_installed(config: &Value) -> bool {
-    config
+    ours_antigravity(config)
+        || config
         .get("hooks")
         .and_then(Value::as_object)
         .is_some_and(|h| {
@@ -244,6 +285,16 @@ fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+/// Antigravity's config folder may not exist until a hook is added, so look
+/// for its data folders instead.
+fn agent_present(agent: Agent, path: &Path) -> bool {
+    if agent == Agent::Antigravity {
+        let Some(g) = home().map(|h| h.join(".gemini")) else { return false };
+        return ["antigravity", "antigravity-cli", "antigravity-ide"].iter().any(|d| g.join(d).exists());
+    }
+    path.parent().is_some_and(Path::exists)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HookStatus {
@@ -258,7 +309,7 @@ pub fn status(agent: Agent) -> HookStatus {
     let Some(path) = config_path(agent) else {
         return HookStatus { agent, available: false, installed: false, error: None };
     };
-    let available = path.parent().is_some_and(Path::exists);
+    let available = agent_present(agent, &path);
     let (installed, error) = match std::fs::read_to_string(&path) {
         Ok(t) => match serde_json::from_str::<Value>(&t) {
             Ok(v) => (is_installed(&v), None),
@@ -271,8 +322,11 @@ pub fn status(agent: Agent) -> HookStatus {
 
 pub fn install(agent: Agent, hook_exe: &Path) -> Result<HookStatus, String> {
     let path = config_path(agent).ok_or("This agent can't be connected automatically yet.")?;
-    if !path.parent().is_some_and(Path::exists) {
+    if !agent_present(agent, &path) {
         return Err(format!("{} doesn't seem to be installed on this PC.", agent_name(agent)));
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let original = std::fs::read_to_string(&path).ok();
     let mut config: Value = match &original {
@@ -436,6 +490,27 @@ mod tests {
         let mut c = json!({});
         merge_ours(&mut c, Agent::Gemini, "cloudy-hook gemini").unwrap();
         assert_eq!(c["hooks"]["AfterAgent"][0]["hooks"][0]["timeout"], 5000);
+    }
+
+    #[test]
+    fn antigravity_named_group_round_trip() {
+        let original = json!({ "my-linter": { "PostToolUse": [{ "matcher": "run_command", "hooks": [{ "command": "lint" }] }] } });
+        let mut c = original.clone();
+        merge_ours(&mut c, Agent::Antigravity, "\"C:/x/cloudy-hook.exe\" antigravity").unwrap();
+        merge_ours(&mut c, Agent::Antigravity, "\"C:/x/cloudy-hook.exe\" antigravity").unwrap();
+        assert!(is_installed(&c));
+        assert_eq!(c["cloudy"]["Stop"][0]["command"], "\"C:/x/cloudy-hook.exe\" antigravity Stop");
+        assert_eq!(c["cloudy"]["PreToolUse"][0]["hooks"][0]["command"], "\"C:/x/cloudy-hook.exe\" antigravity PreToolUse");
+        remove_ours(&mut c);
+        assert_eq!(c, original);
+    }
+
+    #[test]
+    fn antigravity_refuses_foreign_cloudy_group() {
+        let mut c = json!({ "cloudy": { "Stop": [{ "command": "someone-else" }] } });
+        assert!(merge_ours(&mut c, Agent::Antigravity, "cloudy-hook antigravity").is_err());
+        remove_ours(&mut c);
+        assert!(c.get("cloudy").is_some());
     }
 
     #[test]

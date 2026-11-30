@@ -62,7 +62,12 @@ fn main() {
     if !AGENTS.contains(&agent.as_str()) {
         return;
     }
-    let raw = read_stdin();
+    let mut raw = read_stdin();
+    // Antigravity doesn't name the event in its payload, so its hook command
+    // passes it as a second argument: `cloudy-hook antigravity PreToolUse`.
+    if let (Some(event), Some(obj)) = (std::env::args().nth(2), raw.as_object_mut()) {
+        obj.entry("hook_event_name").or_insert(serde_json::Value::String(event));
+    }
     let Some(bridge) = load_bridge() else {
         return;
     };

@@ -114,7 +114,7 @@ pub fn transition(agent: Agent, event: &str, tool: Option<&str>, notification: O
     match e.as_str() {
         "sessionstart" => To(Status::Idle),
         "sessionend" => End,
-        "userpromptsubmit" | "beforeagent" | "beforemodel" | "precompact" | "postcompact" => To(Status::Thinking),
+        "userpromptsubmit" | "preinvocation" | "beforeagent" | "beforemodel" | "precompact" | "postcompact" => To(Status::Thinking),
         "pretooluse" | "beforetool" => To(tool.map(tool_status).unwrap_or(Status::Thinking)),
         "posttooluse" | "aftertool" | "postinvocation" | "aftermodel" => To(Status::Thinking),
         "permissionrequest" => To(Status::NeedsYou),

@@ -93,8 +93,14 @@ pub fn sanitize(agent: &str, raw: &Value) -> Envelope {
         .or_else(|| s("event"))
         .unwrap_or_else(|| "unknown".into());
     let session_id = s("session_id").or_else(|| s("sessionId")).or_else(|| s("conversationId"));
-    let project = s("cwd").or_else(|| s("workspace")).as_deref().and_then(folder_name);
-    let tool = s("tool_name").or_else(|| s("toolName"));
+    let project = s("cwd")
+        .or_else(|| s("workspace"))
+        .or_else(|| raw.pointer("/workspacePaths/0").and_then(Value::as_str).map(str::to_owned))
+        .as_deref()
+        .and_then(folder_name);
+    let tool = s("tool_name")
+        .or_else(|| s("toolName"))
+        .or_else(|| raw.pointer("/toolCall/name").and_then(Value::as_str).map(str::to_owned));
     let transcript_path = s("transcript_path").or_else(|| s("transcriptPath"));
     let notification = s("notification_type")
         .or_else(|| s("notificationType"))
@@ -195,6 +201,23 @@ pub fn post(bridge: &Bridge, path: &str, body: &str, connect: Duration, wait: Du
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn antigravity_payload_maps_without_leaking_input() {
+        let raw = json!({
+            "hook_event_name": "PreToolUse",
+            "conversationId": "ec33",
+            "workspacePaths": ["C:/code/site"],
+            "lastUserInput": "SECRET PROMPT",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "secret"}}
+        });
+        let e = sanitize("antigravity", &raw);
+        assert_eq!(e.session_id.as_deref(), Some("ec33"));
+        assert_eq!(e.tool.as_deref(), Some("run_command"));
+        assert_eq!(e.project.as_deref(), Some("site"));
+        let out = serde_json::to_string(&e).unwrap();
+        assert!(!out.contains("SECRET") && !out.contains("secret"));
+    }
 
     #[test]
     fn drops_prompt_and_tool_input() {

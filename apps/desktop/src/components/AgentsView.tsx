@@ -9,7 +9,7 @@ const AGENT_HINT: Record<AgentId, string> = {
   claude: "Claude Code CLI",
   codex: "Codex CLI and app",
   gemini: "Gemini CLI",
-  antigravity: "Coming soon",
+  antigravity: "App, CLI and IDE",
 };
 
 export function AgentsView() {
@@ -40,23 +40,20 @@ export function AgentsView() {
       </p>
       <ul className="flex flex-col gap-1.5">
         {rows.map((r) => {
-          const soon = r.agent === "antigravity";
           return (
             <li key={r.agent} className="flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="text-[0.86rem] font-semibold">{AGENT_LABEL[r.agent]}</p>
                 <p className="text-[0.72rem] text-muted">
-                  {r.error ?? (soon ? AGENT_HINT[r.agent] : r.available ? (r.installed ? "Connected" : AGENT_HINT[r.agent]) : "Not installed on this PC")}
+                  {r.error ?? (r.available ? (r.installed ? "Connected" : AGENT_HINT[r.agent]) : "Not installed on this PC")}
                 </p>
               </div>
-              {!soon && (
-                <Switch
-                  on={r.installed}
-                  label={`Connect ${AGENT_LABEL[r.agent]}`}
-                  disabled={!r.available || busy === r.agent}
-                  onChange={() => toggle(r)}
-                />
-              )}
+              <Switch
+                on={r.installed}
+                label={`Connect ${AGENT_LABEL[r.agent]}`}
+                disabled={!r.available || busy === r.agent}
+                onChange={() => toggle(r)}
+              />
             </li>
           );
         })}

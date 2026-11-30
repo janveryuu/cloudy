@@ -114,7 +114,7 @@ export function StoreWindow() {
               />
             )}
           </AnimatePresence>
-          <CloudyPet pose={pose} size={240} equipped={preview} />
+          <div className="pointer-events-none -my-10 scale-[1.35]"><CloudyPet pose={pose} size={240} equipped={preview} /></div>
         </div>
 
         {selected ? (
@@ -244,7 +244,7 @@ function ItemCard({
           <Check size={12} strokeWidth={3} aria-label="Wearing" />
         </span>
       )}
-      <div className={`grid h-16 place-items-center ${locked ? "opacity-45 grayscale" : ""}`}>
+      <div className={`grid h-16 place-items-center ${locked ? "opacity-60 saturate-[0.35]" : ""}`}>
         <ItemPreview id={item.id} size={56} />
       </div>
       <p className="mt-1.5 w-full truncate text-[0.8rem] font-bold">{item.name}</p>
