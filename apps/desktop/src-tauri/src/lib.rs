@@ -4,6 +4,9 @@ mod focus;
 mod island;
 mod media;
 mod mixer;
+mod clipboard;
+mod notes;
+mod store;
 mod pet_window;
 
 use tauri::{
@@ -32,9 +35,24 @@ pub fn run() {
             media::media_state,
             media::media_command,
             mixer::mixer_state,
-            mixer::mixer_set
+            mixer::mixer_set,
+            clipboard::clipboard_list,
+            clipboard::clipboard_copy,
+            clipboard::clipboard_delete,
+            clipboard::clipboard_pin,
+            clipboard::clipboard_clear,
+            clipboard::clipboard_set_paused,
+            clipboard::clipboard_paused,
+            notes::notes_list,
+            notes::notes_save,
+            notes::notes_delete
         ])
         .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let conn = store::open(&data_dir.join("cloudy.db"))
+                .map_err(|e| Box::<dyn std::error::Error>::from(format!("database: {e}")))?;
+            app.manage(store::Store(std::sync::Mutex::new(conn)));
             if let Some(pet) = app.get_webview_window(PET_LABEL) {
                 pet_window::place_on_taskbar(&pet)?;
                 pet.show()?;
@@ -45,6 +63,7 @@ pub fn run() {
             agents::start(app.handle());
             focus::start(app.handle());
             media::start(app.handle());
+            clipboard::start(app.handle());
             if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
                 island::place_notch(&island)?;
                 island.show()?;

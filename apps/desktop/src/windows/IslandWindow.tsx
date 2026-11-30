@@ -9,6 +9,8 @@ import { ClockPage } from "../island/ClockPage";
 import { FocusPage } from "../island/FocusPage";
 import { MediaPage } from "../island/MediaPage";
 import { MixerPage } from "../island/MixerPage";
+import { NotesPage } from "../island/NotesPage";
+import { ClipboardPage } from "../island/ClipboardPage";
 import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
@@ -29,9 +31,9 @@ const CLOSE_DELAY = 380;
 const DRAG_THRESHOLD = 6;
 const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9 };
 
-const PAGES = ["clock", "media", "focus", "agents", "mixer"] as const;
+const PAGES = ["clock", "media", "focus", "agents", "notes", "clipboard", "mixer"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents", mixer: "Volume mixer" };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", mixer: "Volume mixer" };
 
 interface CursorPayload {
   x: number;
@@ -112,7 +114,14 @@ export function IslandWindow() {
         if (!closeTimer)
           closeTimer = window.setTimeout(() => {
             closeTimer = 0;
-            setOpen(false);
+            // Stay open while the user is typing in a field inside the island.
+            const active = document.activeElement;
+            const typing =
+              document.hasFocus() &&
+              active instanceof HTMLElement &&
+              (active.tagName === "INPUT" || active.tagName === "TEXTAREA") &&
+              shapeRef.current?.contains(active);
+            if (!typing) setOpen(false);
           }, CLOSE_DELAY);
       }
     });
@@ -254,6 +263,8 @@ export function IslandWindow() {
                     {current === "media" && <MediaPage media={media} send={sendMedia} error={mediaError} />}
                     {current === "focus" && <FocusPage />}
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}
+                    {current === "notes" && <NotesPage />}
+                    {current === "clipboard" && <ClipboardPage />}
                     {current === "mixer" && <MixerPage />}
                   </motion.div>
                 </AnimatePresence>
