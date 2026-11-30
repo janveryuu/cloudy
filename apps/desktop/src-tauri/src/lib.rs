@@ -25,6 +25,11 @@ use pet_window::{OverlayState, PET_LABEL};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // A second launch just brings up the menu of the running Cloudy.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = island::menu_open(app.clone());
+        }))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .manage(OverlayState::default())
         .invoke_handler(tauri::generate_handler![
             pet_window::set_hitboxes,
@@ -96,6 +101,15 @@ pub fn run() {
                 island.show()?;
             }
             build_tray(app)?;
+
+            // Start with Windows (release builds only, so dev builds never register).
+            #[cfg(not(debug_assertions))]
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                if settings::get(app.handle(), "autostart") == "1" {
+                    let _ = app.autolaunch().enable();
+                }
+            }
 
             // Splash while everything warms up, then onboarding on first run.
             let handle = app.handle().clone();

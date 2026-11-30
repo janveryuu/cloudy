@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm vite build",
+    "beforeBuildCommand": "pnpm vite build && cargo build --release --manifest-path ../../crates/cloudy-hook/Cargo.toml",
     "frontendDist": "../dist"
   },
   "app": {
@@ -136,6 +136,15 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
+    "publisher": "Cloudy",
+    "shortDescription": "AI-agent desktop pets and a notch hub",
+    "longDescription": "Cloudy is a desktop companion: pets that react to your typing and to Claude Code, Codex and Gemini, plus a notch island with clock, music, focus timer, notes, clipboard and volume mixer.",
+    "resources": {
+      "../../../crates/cloudy-hook/target/release/cloudy-hook.exe": "cloudy-hook.exe"
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

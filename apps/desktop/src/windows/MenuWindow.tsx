@@ -340,6 +340,10 @@ function PetView() {
           onChange={(on) => set("activity.enabled", on ? "1" : "0")}
         />
       </div>
+      <div className="flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
+        <p className="min-w-0 flex-1 text-[0.86rem] font-semibold">Start with Windows</p>
+        <Switch on={settings.autostart === "1"} label="Start with Windows" onChange={(on) => set("autostart", on ? "1" : "0")} />
+      </div>
     </div>
   );
 }

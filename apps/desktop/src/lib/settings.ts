@@ -11,6 +11,7 @@ export interface Settings {
   "pet.name": string;
   "sounds.enabled": string;
   "island.enabled": string;
+  autostart: string;
 }
 
 const DEFAULTS: Settings = {
@@ -20,6 +21,7 @@ const DEFAULTS: Settings = {
   "pet.name": "Cloudy",
   "sounds.enabled": "1",
   "island.enabled": "1",
+  autostart: "1",
 };
 
 /** User settings from the core, live across windows. */

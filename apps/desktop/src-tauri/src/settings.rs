@@ -15,6 +15,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("pet.name", "Cloudy"),
     ("sounds.enabled", "1"),
     ("island.enabled", "1"),
+    ("autostart", "1"),
 ];
 
 pub fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {
@@ -41,6 +42,11 @@ pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), St
         let store = app.try_state::<Store>().ok_or(STARTING)?;
         let conn = store.0.lock().map_err(|e| e.to_string())?;
         store::set_setting(&conn, &key, &value).map_err(|e| e.to_string())?;
+    }
+    if key == "autostart" {
+        use tauri_plugin_autostart::ManagerExt;
+        let launcher = app.autolaunch();
+        let _ = if value == "1" { launcher.enable() } else { launcher.disable() };
     }
     if key == "activity.enabled" {
         if let Some(c) = app.try_state::<std::sync::Arc<crate::activity::Counters>>() {
