@@ -1,0 +1,14 @@
+node_modules/
+dist/
+target/
+.turbo/
+*.log
+.env
+.env.*
+!.env.example
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/
+assets/raw/
+.impeccable/
+!.impeccable/config.json

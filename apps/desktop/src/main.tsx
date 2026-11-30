@@ -1,0 +1,30 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "./styles/app.css";
+import { PetLab } from "./windows/PetLab";
+import { PetWindow } from "./windows/PetWindow";
+
+/**
+ * One bundle serves every window. Each Tauri window loads `index.html?window=<name>`;
+ * the browser dev server defaults to the pet lab.
+ */
+const windowName = new URLSearchParams(location.search).get("window") ?? "lab";
+document.documentElement.dataset.window = windowName;
+
+function App() {
+  switch (windowName) {
+    case "pet":
+      return <PetWindow />;
+    default:
+      return <PetLab />;
+  }
+}
+
+const root = document.getElementById("root");
+if (root) {
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}

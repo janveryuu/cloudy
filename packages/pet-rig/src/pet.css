@@ -1,0 +1,70 @@
+/* Particle and ambient motion for pets. Particles mount once and play over --life. */
+.cp-p {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-duration: var(--life, 1s);
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: forwards;
+}
+
+.cp-heart { animation-name: cp-float-up; }
+.cp-sparkle { animation-name: cp-twinkle; }
+.cp-zzz { animation-name: cp-drift; animation-timing-function: ease-out; }
+.cp-confetti { animation-name: cp-burst; }
+.cp-sweat { animation-name: cp-drip; animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
+.cp-dust { animation-name: cp-puff; }
+
+@keyframes cp-float-up {
+  0% { transform: translateY(0) scale(0.3); opacity: 0; }
+  15% { transform: translateY(-1px) scale(1.15); opacity: 1; }
+  100% { transform: translateY(-9px) scale(0.9); opacity: 0; }
+}
+@keyframes cp-twinkle {
+  0% { transform: scale(0) rotate(0deg); opacity: 0; }
+  30% { transform: scale(1.2) rotate(45deg); opacity: 1; }
+  100% { transform: scale(0) rotate(120deg); opacity: 0; }
+}
+@keyframes cp-drift {
+  0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(5px, -9px) scale(1.3); opacity: 0; }
+}
+@keyframes cp-burst {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(calc((var(--hue) - 180) * 0.04px), 16px) rotate(540deg); opacity: 0; }
+}
+@keyframes cp-drip {
+  0% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(8px); opacity: 0; }
+}
+@keyframes cp-puff {
+  0% { transform: scale(0.4); opacity: 0.9; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+
+.cp-aura { animation: cp-pulse 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes cp-pulse {
+  0%, 100% { transform: scale(0.94); }
+  50% { transform: scale(1.06); }
+}
+
+.cp-speed-up line, .cp-speed-down line, .cp-speed-side line {
+  animation: cp-streak 0.35s linear infinite;
+}
+.cp-speed-down line { animation-direction: reverse; }
+.cp-speed-side line { animation-name: cp-streak-x; }
+.cp-speed-up line:nth-child(2n), .cp-speed-side line:nth-child(2n) { animation-delay: -0.17s; }
+@keyframes cp-streak {
+  0% { transform: translateY(3px); opacity: 0; }
+  50% { opacity: 1; }
+  100% { transform: translateY(-3px); opacity: 0; }
+}
+@keyframes cp-streak-x {
+  0% { transform: translateX(3px); opacity: 0; }
+  50% { opacity: 0.9; }
+  100% { transform: translateX(-4px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-aura, .cp-speed-up line, .cp-speed-down line, .cp-speed-side line { animation: none; }
+}
