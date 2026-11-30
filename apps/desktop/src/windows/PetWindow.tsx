@@ -10,6 +10,7 @@ import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble"
 import { focusFor, useAgentSnapshot, type PetFocus } from "../lib/agents";
 import { useShop } from "../lib/shop";
 import { PET_AGENT, useSettings } from "../lib/settings";
+import { play, type Sfx } from "../lib/sfx";
 import { useTheme } from "../lib/theme";
 
 const PET_SIZE = 220;
@@ -64,6 +65,28 @@ export function PetWindow() {
     .filter((k) => k !== mainKind && mainAgent !== null && busy(byKind[k]))
     .map((k) => ({ kind: k, focus: byKind[k] }));
   const { pose, engine } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
+  const soundOn = settings["sounds.enabled"] === "1";
+  const sfx = useCallback((s: Sfx) => soundOn && play(s), [soundOn]);
+
+  // Chime when the agent finishes, soft bell when it needs you.
+  const lastStatus = useRef(focus.status);
+  useEffect(() => {
+    if (focus.status !== lastStatus.current) {
+      if (focus.status === "done") sfx("done");
+      if (focus.status === "needs-you") sfx("bell");
+      lastStatus.current = focus.status;
+    }
+  }, [focus.status, sfx]);
+
+  useEffect(() => {
+    const up = listen<number>("game://levelup", () => {
+      sfx("levelup");
+      engine.perform("cheer");
+    });
+    return () => {
+      void up.then((f) => f());
+    };
+  }, [engine, sfx]);
   const svgWrap = useRef<HTMLDivElement>(null);
   const usageRef = useRef<HTMLDivElement>(null);
   const sessionsRef = useRef<HTMLDivElement>(null);
@@ -124,7 +147,10 @@ export function PetWindow() {
     setReminder(null);
     if (!kind) return;
     void invoke("reminder_respond", { kind, action }).catch(() => undefined);
-    if (action === "done") engine.perform(kind === "water" ? "drink" : "stretch", 5);
+    if (action === "done") {
+      engine.perform(kind === "water" ? "drink" : "stretch", 5);
+      sfx(kind === "water" ? "gulp" : "pop");
+    }
   };
 
   // Eyes follow the cursor; strokes over the body are pats; hovering opens the cards.
@@ -249,6 +275,7 @@ export function PetWindow() {
     if (p && !p.dragging) {
       press.current = null;
       engine.poke();
+      sfx("boing");
     }
   };
 

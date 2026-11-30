@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: UI lint, types, tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cloudy/pet-rig typecheck
+      - run: pnpm --filter @cloudy/pet-rig test
+      - run: pnpm --filter @cloudy/desktop typecheck
+      - run: pnpm --filter @cloudy/desktop lint
+
+  rust:
+    name: Rust tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/cloudy-hook
+            apps/desktop/src-tauri
+      - name: Hook helper
+        run: cargo test --manifest-path crates/cloudy-hook/Cargo.toml
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # tauri::generate_context! needs the built frontend.
+      - run: pnpm --filter @cloudy/desktop exec vite build
+      - name: Core
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+  bundle:
+    name: Windows installer
+    needs: [web, rust]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/cloudy-hook
+            apps/desktop/src-tauri
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cloudy/desktop exec tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudy-windows
+          path: apps/desktop/src-tauri/target/release/bundle/**/*
