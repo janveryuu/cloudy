@@ -94,6 +94,23 @@ describe("engine", () => {
     expect(e.tick(0.016).expression).toBe("dizzy");
   });
 
+  it("performs a drink then returns to its normal action", () => {
+    const e = new PetEngine();
+    e.perform("drink", 5);
+    const p = e.tick(0.1);
+    expect(p.action).toBe("drink");
+    expect(p.particles.some((x) => x.kind === "xp" && x.label === "+5 XP")).toBe(true);
+    for (let i = 0; i < 4 * 60; i++) e.tick(1 / 60);
+    expect(e.tick(1 / 60).action).toBe("idle");
+  });
+
+  it("dragging interrupts a performance", () => {
+    const e = new PetEngine();
+    e.perform("stretch");
+    e.dragStart();
+    expect(e.tick(0.05).action).toBe("drag");
+  });
+
   it("caps particles", () => {
     const e = new PetEngine();
     e.setAgent("done", "max");

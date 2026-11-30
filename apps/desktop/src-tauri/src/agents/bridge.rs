@@ -100,6 +100,15 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         }
                         Err(_) => false,
                     },
+                    // Debug builds only: trigger reminders for manual testing.
+                    #[cfg(debug_assertions)]
+                    u if u.starts_with("/debug/reminder/") => {
+                        let kind = u.trim_start_matches("/debug/reminder/");
+                        if let Ok(k) = serde_json::from_value::<crate::reminders::Kind>(Value::String(kind.into())) {
+                            crate::reminders::reminder_preview(app.clone(), k);
+                        }
+                        false
+                    }
                     _ => {
                         let _ = req.respond(Response::from_string("not found").with_status_code(404));
                         continue;

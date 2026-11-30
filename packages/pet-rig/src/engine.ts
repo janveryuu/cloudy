@@ -7,6 +7,7 @@ import type {
   Expression,
   PetAction,
   PetInputs,
+  Performance,
 } from "./types";
 
 export type ParticleKind =
@@ -16,7 +17,8 @@ export type ParticleKind =
   | "zzz"
   | "confetti"
   | "sweat"
-  | "dust";
+  | "dust"
+  | "xp";
 
 export interface Particle {
   id: number;
@@ -28,6 +30,8 @@ export interface Particle {
   life: number;
   born: number;
   hue?: number;
+  /** Short text for "xp" particles, e.g. "+5 XP". */
+  label?: string;
 }
 
 /** Everything the renderer needs for one frame. */
@@ -110,6 +114,7 @@ export class PetEngine {
   private lastZzz = 0;
   private lastSweat = 0;
   private lastBellRing = 0;
+  private performing: { kind: Performance; until: number; since: number } | null = null;
 
   reducedMotion = false;
 
@@ -197,6 +202,26 @@ export class PetEngine {
     this.spawn("dust", 7, 9, 0.6);
   }
 
+  /** Play a one-off performance (drink water, stretch, cheer) for a few seconds. */
+  perform(kind: Performance, xp?: number): void {
+    this.touch();
+    const seconds = kind === "drink" ? 2.6 : kind === "stretch" ? 2.8 : 2.2;
+    this.performing = { kind, since: this.time, until: this.time + seconds };
+    kick(this.squash, kind === "stretch" ? -5 : 4);
+    if (kind === "cheer") {
+      for (let i = 0; i < 12; i++) this.spawn("confetti", rand(-13, 13), rand(-16, -6), rand(1, 1.7), rand(0, 360));
+      this.spawn("sparkle", -9, -12, 0.9);
+      this.spawn("sparkle", 9, -13, 0.9);
+    }
+    if (xp && xp > 0) this.spawnXp(xp);
+  }
+
+  /** Floating "+N XP" label above the pet. */
+  spawnXp(amount: number): void {
+    const p: Particle = { id: ++particleSeq, kind: "xp", x: 0, y: -16, life: 1.6, born: this.time, label: `+${amount} XP` };
+    this.particles.push(p);
+  }
+
   /** Where the cursor is, normalised -1..1 around the pet, for eye tracking. */
   look(x: number, y: number): void {
     this.lookX = clamp(x, -1, 1);
@@ -233,9 +258,13 @@ export class PetEngine {
       effort: this.effort,
       reducedMotion: rm,
     };
-    const action = chooseAction(inputs);
+    if (this.performing && t > this.performing.until) this.performing = null;
+    const performing = this.performing;
+    const action: PetAction =
+      performing && !this.dragging ? performing.kind : chooseAction(inputs);
     const dizzy = t < this.dizzyUntil;
-    const expression = chooseExpression(action, inputs, dizzy);
+    const expression: Expression =
+      action === "drink" || action === "stretch" ? "happy" : action === "cheer" ? "joy" : chooseExpression(action, inputs, dizzy);
 
     // Tempo: working pets move at the effort's pace.
     const tempo = action === "agent-work" || action === "type" ? profile.tempo : 1;
@@ -290,6 +319,21 @@ export class PetEngine {
       case "error":
         tiltTarget = Math.sin(t * 18) * 3 * amp * Math.max(0, 1 - (t - this.statusSince));
         break;
+      case "drink": {
+        const p = t - (performing?.since ?? t);
+        tiltTarget = -8 * Math.min(1, p * 2) * amp; // lean back to sip
+        bobTarget = Math.sin(t * 6) * 0.4 * amp;
+        break;
+      }
+      case "stretch": {
+        const p = t - (performing?.since ?? t);
+        squashTarget = -0.12 * Math.sin(Math.min(Math.PI, p * 1.6)) * amp; // grow tall
+        tiltTarget = Math.sin(p * 2.2) * 6 * amp;
+        break;
+      }
+      case "cheer":
+        bobTarget = -Math.abs(Math.sin(t * 8)) * 5 * amp;
+        break;
     }
     if (dizzy) tiltTarget += Math.sin(t * 9) * 9 * amp;
 
@@ -311,7 +355,9 @@ export class PetEngine {
     // Arms: wave on done, flail on needs-you, type on agent work.
     this.arms.forEach((arm, i) => {
       let target = 0;
-      if (action === "done") target = 0.5 + Math.sin(t * 10 + i * Math.PI) * 0.5;
+      if (action === "done" || action === "cheer") target = 0.5 + Math.sin(t * 10 + i * Math.PI) * 0.5;
+      else if (action === "stretch") target = 1.1;
+      else if (action === "drink") target = i === 1 ? 0.9 : 0.2;
       else if (action === "needs-you") target = 0.9;
       else if (action === "agent-work" || action === "type")
         target = Math.max(0, Math.sin(t * 9 * tempo + i * Math.PI)) * 0.7;
@@ -398,6 +444,11 @@ export class PetEngine {
   private ringBell(): void {
     this.lastBellRing = this.time;
     kick(this.bell, 260);
+  }
+
+  /** Seconds into the current performance, for props that animate over it. */
+  performanceProgress(): number {
+    return this.performing ? this.time - this.performing.since : 0;
   }
 
   private spawn(kind: ParticleKind, x: number, y: number, life: number, hue?: number): void {

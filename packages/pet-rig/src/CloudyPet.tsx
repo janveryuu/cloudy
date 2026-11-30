@@ -159,6 +159,7 @@ export const CloudyPet = memo(function CloudyPet({
         </g>
 
         {typing && <Keyboard pose={pose} />}
+        {pose.action === "drink" && <Cup time={pose.time} />}
         <StatusProp pose={pose} accent={pose.auraColor} />
       </g>
 
@@ -265,6 +266,18 @@ function Face({ expression, pose, browAngle }: { expression: Expression; pose: P
 }
 
 // ------------------------------------------------------------------ props
+
+/** Glass of water held up to the mouth while drinking. */
+function Cup({ time }: { time: number }) {
+  const sip = Math.sin(time * 6) * 4;
+  return (
+    <g transform={`translate(5.4 -0.6) rotate(${-28 + sip} 0 2)`}>
+      <path d="M -1.6 -2.2 H 1.6 L 1.2 2.4 H -1.2 Z" fill="#E8F6FF" fillOpacity={0.85} stroke={C.ink} strokeWidth={0.45} strokeLinejoin="round" />
+      <path d="M -1.35 -0.6 H 1.45 L 1.2 2.4 H -1.2 Z" fill="#7CC8FF" />
+      <rect x={-1.1} y={-1.8} width={0.5} height={2.6} fill="#fff" opacity={0.7} />
+    </g>
+  );
+}
 
 function Keyboard({ pose }: { pose: Pose }) {
   const keys = [-7.5, -4.5, -1.5, 1.5, 4.5];
@@ -443,6 +456,24 @@ function ParticleView({ p }: { p: Particle }) {
           <path className="cp-p cp-sweat" style={style} d="M 0 -1 q 0.9 1.2 0 1.9 q -0.9 -0.7 0 -1.9 z" fill="#8FD3FF" stroke={C.ink} strokeWidth={0.3} />
         </g>
       );
+    case "xp":
+      return (
+        <g transform={t}>
+          <text
+            className="cp-p cp-xp"
+            style={style}
+            textAnchor="middle"
+            fontSize={3.4}
+            fontWeight={800}
+            fill="#F59E0B"
+            stroke="#fff"
+            strokeWidth={0.7}
+            paintOrder="stroke"
+          >
+            {p.label}
+          </text>
+        </g>
+      );
     case "dust":
       return (
         <g transform={t}>
@@ -464,6 +495,12 @@ function describe(pose: Pose): string {
       return `${pose.agentStatus} at ${effortProfile(pose.effort).label.toLowerCase()} effort`;
     case "sleep":
       return "sleeping";
+    case "drink":
+      return "drinking water";
+    case "stretch":
+      return "stretching";
+    case "cheer":
+      return "cheering";
     default:
       return pose.action;
   }

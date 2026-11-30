@@ -19,6 +19,8 @@ import {
 import { EFFORT_LEVELS, EFFORT_PROFILES, type AgentStatus, type Effort } from "@cloudy/pet-rig";
 import { PetStage } from "../components/PetStage";
 import { THEMES, useTheme } from "../lib/theme";
+import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "../lib/agents";
 
 const STATUSES: { id: AgentStatus; label: string; icon: typeof Brain }[] = [
   { id: "idle", label: "Idle", icon: Coffee },
@@ -183,6 +185,24 @@ export function PetLab() {
             />
           </button>
         </section>
+
+        {isTauri() && (
+          <section aria-labelledby="preview-h">
+            <h2 id="preview-h" className="mb-3 text-[0.95rem] font-bold">Preview reminders</h2>
+            <div className="flex flex-wrap gap-2">
+              {(["water", "stretch", "eyes", "posture"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => void invoke("reminder_preview", { kind: k })}
+                  className="h-9 rounded-full border border-line bg-surface-2 px-3 text-[0.82rem] font-semibold capitalize transition-[border-color,transform] hover:border-accent active:scale-[0.96]"
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section aria-labelledby="try-h">
           <h2 id="try-h" className="mb-3 text-[0.95rem] font-bold">Try it</h2>

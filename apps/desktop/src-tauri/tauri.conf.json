@@ -43,6 +43,21 @@
         "visible": false
       },
       {
+        "label": "cutin",
+        "url": "index.html?window=cutin",
+        "title": "Cloudy reminder",
+        "width": 1280,
+        "height": 720,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false,
+        "visible": false
+      },
+      {
         "label": "lab",
         "url": "index.html?window=lab",
         "title": "Cloudy pet lab",

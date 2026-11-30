@@ -6,6 +6,7 @@ import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-ap
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { CloudyPet, usePetEngine } from "@cloudy/pet-rig";
 import { SessionsCard, UsageCard } from "../components/AgentCards";
+import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble";
 import { focusFor, useAgentSnapshot } from "../lib/agents";
 import { useTheme } from "../lib/theme";
 
@@ -47,6 +48,8 @@ export function PetWindow() {
   const svgWrap = useRef<HTMLDivElement>(null);
   const usageRef = useRef<HTMLDivElement>(null);
   const sessionsRef = useRef<HTMLDivElement>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const [reminder, setReminder] = useState<ReminderKind | null>(null);
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const [cardsOpen, setCardsOpen] = useState(false);
 
@@ -69,7 +72,7 @@ export function PetWindow() {
     const boxes: Rect[] = [];
     const body = bodyRect();
     if (body) boxes.push(body);
-    for (const ref of [usageRef, sessionsRef]) {
+    for (const ref of [usageRef, sessionsRef, bubbleRef]) {
       const el = ref.current;
       if (!el) continue;
       const r = el.getBoundingClientRect();
@@ -82,7 +85,28 @@ export function PetWindow() {
     sendHitboxes();
     window.addEventListener("resize", sendHitboxes);
     return () => window.removeEventListener("resize", sendHitboxes);
-  }, [sendHitboxes, cardsOpen]);
+  }, [sendHitboxes, cardsOpen, reminder]);
+
+  // Wellbeing reminders: show a bubble; the pet acts it out when you answer.
+  useEffect(() => {
+    const due = listen<ReminderKind>("reminder://due", ({ payload }) => {
+      setCardsOpen(false);
+      setReminder(payload);
+    });
+    const expired = listen<ReminderKind>("reminder://expired", () => setReminder(null));
+    return () => {
+      void due.then((f) => f());
+      void expired.then((f) => f());
+    };
+  }, []);
+
+  const answer = (action: "done" | "snooze") => {
+    const kind = reminder;
+    setReminder(null);
+    if (!kind) return;
+    void invoke("reminder_respond", { kind, action }).catch(() => undefined);
+    if (action === "done") engine.perform(kind === "water" ? "drink" : "stretch", 5);
+  };
 
   // Eyes follow the cursor; strokes over the body are pats; hovering opens the cards.
   useEffect(() => {
@@ -211,11 +235,17 @@ export function PetWindow() {
   return (
     <div className="flex h-full w-full items-end justify-center gap-1 pb-1">
       <div className="flex h-full w-[200px] items-end justify-end pb-6">
-        <AnimatePresence>
-          {cardsOpen && (
-            <motion.div key="usage" {...card("left")}>
-              <UsageCard ref={usageRef} usage={snapshot.usage} />
+        <AnimatePresence mode="popLayout">
+          {reminder ? (
+            <motion.div key="reminder" {...card("left")}>
+              <ReminderBubble ref={bubbleRef} kind={reminder} onDone={() => answer("done")} onSnooze={() => answer("snooze")} />
             </motion.div>
+          ) : (
+            cardsOpen && (
+              <motion.div key="usage" {...card("left")}>
+                <UsageCard ref={usageRef} usage={snapshot.usage} />
+              </motion.div>
+            )
           )}
         </AnimatePresence>
       </div>

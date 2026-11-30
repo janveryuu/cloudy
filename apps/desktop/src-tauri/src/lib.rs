@@ -6,6 +6,7 @@ mod media;
 mod mixer;
 mod clipboard;
 mod notes;
+mod reminders;
 mod store;
 mod pet_window;
 
@@ -45,7 +46,12 @@ pub fn run() {
             clipboard::clipboard_paused,
             notes::notes_list,
             notes::notes_save,
-            notes::notes_delete
+            notes::notes_delete,
+            reminders::reminders_get,
+            reminders::reminders_set,
+            reminders::reminder_respond,
+            reminders::reminder_preview,
+            reminders::cutin_done
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -64,6 +70,7 @@ pub fn run() {
             focus::start(app.handle());
             media::start(app.handle());
             clipboard::start(app.handle());
+            reminders::start(app.handle());
             if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
                 island::place_notch(&island)?;
                 island.show()?;

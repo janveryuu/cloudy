@@ -203,7 +203,13 @@ pub fn focus_command<R: Runtime>(app: AppHandle<R>, focus: tauri::State<'_, Focu
     let now = crate::agents::now_ms();
     let Ok(mut s) = focus.0.lock() else { return FocusState::new(Lengths::default()) };
     match command {
-        FocusCommand::Start => s.start(now),
+        FocusCommand::Start => {
+            let fresh = !s.running && s.remaining_ms == s.phase_ms(s.phase);
+            s.start(now);
+            if fresh && s.phase == Phase::Work {
+                crate::reminders::play_cutin(&app, phase_cutin(Phase::Work, &s));
+            }
+        }
         FocusCommand::Pause => s.pause(now),
         FocusCommand::Reset => s.reset(),
         FocusCommand::Select { phase } => s.select(phase),
@@ -217,12 +223,23 @@ pub fn focus_command<R: Runtime>(app: AppHandle<R>, focus: tauri::State<'_, Focu
                 s.ends_at = Some(now);
             }
             if let Some(done) = s.tick(now) {
+                crate::reminders::play_cutin(&app, phase_cutin(done.next, &s));
                 let _ = app.emit("focus://phase-done", done);
             }
         }
     }
     emit_state(&app, &s);
     s.clone()
+}
+
+fn phase_cutin(next: Phase, s: &FocusState) -> crate::reminders::CutIn {
+    let mins = s.phase_ms(next) / 60_000;
+    let (kind, title) = match next {
+        Phase::Work => ("focus", "FOCUS MODE"),
+        Phase::ShortBreak => ("break", "BREAK TIME!"),
+        Phase::LongBreak => ("break", "LONG BREAK!"),
+    };
+    crate::reminders::CutIn { kind: kind.into(), title: title.into(), subtitle: Some(format!("{mins}:00")) }
 }
 
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
@@ -235,6 +252,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             let focus = app.state::<Focus>();
             let Ok(mut s) = focus.0.lock() else { continue };
             if let Some(done) = s.tick(crate::agents::now_ms()) {
+                crate::reminders::play_cutin(&app, phase_cutin(done.next, &s));
                 let _ = app.emit("focus://phase-done", done);
                 emit_state(&app, &s);
             }

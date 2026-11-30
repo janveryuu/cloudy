@@ -39,7 +39,13 @@ export type PetAction =
   | "agent-work"
   | "needs-you"
   | "done"
-  | "error";
+  | "error"
+  | "drink"
+  | "stretch"
+  | "cheer";
+
+/** One-off performances triggered by reminders, level-ups and rewards. */
+export type Performance = "drink" | "stretch" | "cheer";
 
 export interface PetInputs {
   /** Seconds since the last key or pointer activity. */

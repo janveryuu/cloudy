@@ -4,6 +4,7 @@ import "./styles/app.css";
 import { PetLab } from "./windows/PetLab";
 import { PetWindow } from "./windows/PetWindow";
 import { IslandWindow } from "./windows/IslandWindow";
+import { CutInWindow } from "./windows/CutInWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 
 /**
@@ -19,6 +20,8 @@ function App() {
       return <PetWindow />;
     case "island":
       return <IslandWindow />;
+    case "cutin":
+      return <CutInWindow />;
     default:
       return <PetLab />;
   }
