@@ -1,5 +1,7 @@
 mod activity;
 mod agents;
+mod focus;
+mod island;
 mod pet_window;
 
 use tauri::{
@@ -8,18 +10,23 @@ use tauri::{
     Manager,
 };
 
-use pet_window::{PetState, PET_LABEL};
+use pet_window::{OverlayState, PET_LABEL};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(PetState::default())
+        .manage(OverlayState::default())
         .invoke_handler(tauri::generate_handler![
-            pet_window::set_pet_hitboxes,
+            pet_window::set_hitboxes,
             agents::agents_snapshot,
             agents::installer::hooks_status,
             agents::installer::hooks_install,
-            agents::installer::hooks_uninstall
+            agents::installer::hooks_uninstall,
+            focus::focus_state,
+            focus::focus_command,
+            island::island_set_mode,
+            island::open_window,
+            island::app_quit
         ])
         .setup(|app| {
             if let Some(pet) = app.get_webview_window(PET_LABEL) {
@@ -30,6 +37,11 @@ pub fn run() {
             let counters = activity::start(app.handle().clone());
             app.manage(counters);
             agents::start(app.handle());
+            focus::start(app.handle());
+            if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
+                island::place_notch(&island)?;
+                island.show()?;
+            }
             build_tray(app)?;
             Ok(())
         })

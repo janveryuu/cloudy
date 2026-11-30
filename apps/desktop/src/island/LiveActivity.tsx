@@ -1,0 +1,90 @@
+import type { ReactNode } from "react";
+import { Timer } from "lucide-react";
+import { AgentMark } from "../components/AgentCards";
+import { AGENT_LABEL, type AgentSnapshot, type PetFocus } from "../lib/agents";
+import { formatClock, useRemaining, type FocusState } from "../lib/focus";
+
+export type Activity =
+  | { kind: "needs-you"; focus: PetFocus }
+  | { kind: "focus"; state: FocusState }
+  | { kind: "working"; focus: PetFocus }
+  | { kind: "done"; focus: PetFocus }
+  | { kind: "none" };
+
+/** What the collapsed pill shows, most urgent first. */
+export function pickActivity(snapshot: AgentSnapshot, focus: FocusState): Activity {
+  const needs = snapshot.focus.find((f) => f.status === "needs-you");
+  if (needs) return { kind: "needs-you", focus: needs };
+  if (focus.running) return { kind: "focus", state: focus };
+  const done = snapshot.focus.find((f) => f.status === "done");
+  if (done) return { kind: "done", focus: done };
+  const working = snapshot.focus.find((f) => f.workingCount > 0);
+  if (working) return { kind: "working", focus: working };
+  return { kind: "none" };
+}
+
+export function LiveActivity({ activity }: { activity: Activity }) {
+  switch (activity.kind) {
+    case "needs-you":
+      return (
+        <Row>
+          <AgentMark agent={activity.focus.agent} size={16} />
+          <span className="truncate">{AGENT_LABEL[activity.focus.agent]} needs you</span>
+          <span className="ml-auto h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#ff4d5e]" aria-hidden />
+        </Row>
+      );
+    case "focus":
+      return <FocusRow state={activity.state} />;
+    case "done":
+      return (
+        <Row>
+          <AgentMark agent={activity.focus.agent} size={16} />
+          <span className="truncate">{activity.focus.project ?? AGENT_LABEL[activity.focus.agent]} is done</span>
+          <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[#3ccf7a]" aria-hidden />
+        </Row>
+      );
+    case "working":
+      return (
+        <Row>
+          <AgentMark agent={activity.focus.agent} size={16} />
+          <span className="truncate">{activity.focus.project ?? AGENT_LABEL[activity.focus.agent]}</span>
+          <WorkingBars />
+        </Row>
+      );
+    default:
+      return null;
+  }
+}
+
+function FocusRow({ state }: { state: FocusState }) {
+  const remaining = useRemaining(state);
+  return (
+    <Row>
+      <Timer size={15} className="shrink-0 text-[#ff9a5c]" aria-hidden />
+      <span>{state.phase === "work" ? "Focus" : "Break"}</span>
+      <span className="ml-auto tabular-nums">{formatClock(remaining)}</span>
+    </Row>
+  );
+}
+
+function Row({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex h-full w-full items-center gap-2 px-3.5 text-[0.78rem] font-semibold text-[var(--island-text)]">
+      {children}
+    </div>
+  );
+}
+
+function WorkingBars() {
+  return (
+    <span className="ml-auto flex h-3 shrink-0 items-end gap-[2px]" aria-hidden>
+      {[0, 1, 2, 3].map((i) => (
+        <span
+          key={i}
+          className="island-eq w-[2.5px] rounded-full bg-white"
+          style={{ animationDelay: `${i * -0.17}s` }}
+        />
+      ))}
+    </span>
+  );
+}

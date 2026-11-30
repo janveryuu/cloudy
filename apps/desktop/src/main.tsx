@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles/app.css";
 import { PetLab } from "./windows/PetLab";
 import { PetWindow } from "./windows/PetWindow";
+import { IslandWindow } from "./windows/IslandWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 
 /**
@@ -16,6 +17,8 @@ function App() {
   switch (windowName) {
     case "pet":
       return <PetWindow />;
+    case "island":
+      return <IslandWindow />;
     default:
       return <PetLab />;
   }

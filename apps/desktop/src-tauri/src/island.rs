@@ -1,0 +1,70 @@
+//! Notch island window: docks at the top centre of a display ("notch") or
+//! floats wherever the user drops it ("floating").
+
+use serde::{Deserialize, Serialize};
+use tauri::{Monitor, PhysicalPosition, Runtime, WebviewWindow};
+
+pub const ISLAND_LABEL: &str = "island";
+/// A floating island dropped this close to the top edge snaps back into the notch.
+const SNAP_DISTANCE: f64 = 28.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandMode {
+    Notch,
+    Floating,
+}
+
+fn monitor_of<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Option<Monitor>> {
+    Ok(match window.current_monitor()? {
+        Some(m) => Some(m),
+        None => window.primary_monitor()?,
+    })
+}
+
+/// Dock at the top centre of the display the island is on.
+pub fn place_notch<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    let Some(m) = monitor_of(window)? else { return Ok(()) };
+    let size = window.outer_size()?;
+    let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
+    window.set_position(PhysicalPosition::new(x, m.position().y))?;
+    Ok(())
+}
+
+/// Called after a drag ends, or to force a mode. Returns the resulting mode.
+#[tauri::command]
+pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Result<IslandMode, String> {
+    let resolved = match mode {
+        Some(m) => m,
+        None => {
+            // Decide from where it was dropped.
+            let pos = window.outer_position().map_err(|e| e.to_string())?;
+            let m = monitor_of(&window).map_err(|e| e.to_string())?.ok_or("no monitor")?;
+            let scale = m.scale_factor();
+            let from_top = (pos.y - m.position().y) as f64 / scale;
+            if from_top <= SNAP_DISTANCE {
+                IslandMode::Notch
+            } else {
+                IslandMode::Floating
+            }
+        }
+    };
+    if resolved == IslandMode::Notch {
+        place_notch(&window).map_err(|e| e.to_string())?;
+    }
+    Ok(resolved)
+}
+
+/// Show and focus another Cloudy window (settings, lab).
+#[tauri::command]
+pub fn open_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    use tauri::Manager;
+    let w = app.get_webview_window(&label).ok_or("unknown window")?;
+    w.show().map_err(|e| e.to_string())?;
+    w.set_focus().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn app_quit(app: tauri::AppHandle) {
+    app.exit(0);
+}

@@ -2,13 +2,17 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions for Cloudy windows",
-  "windows": ["pet", "lab"],
+  "windows": ["pet", "island", "lab"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-set-position",
     "core:window:allow-outer-position",
     "core:window:allow-available-monitors",
-    "core:event:default"
+    "core:event:default",
+    "core:menu:default",
+    "core:window:allow-set-size",
+    "core:window:allow-current-monitor",
+    "core:window:allow-primary-monitor"
   ]
 }

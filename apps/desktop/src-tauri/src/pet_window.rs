@@ -1,13 +1,14 @@
-//! Pet window behaviour: taskbar perch placement and pixel-accurate
-//! click-through. The window stays transparent to the mouse everywhere except
-//! the pet's own hitbox, which the UI reports in window-relative CSS pixels.
+//! Overlay windows (pet, island): placement and pixel-accurate click-through.
+//! Each window stays transparent to the mouse except inside the hitboxes its
+//! UI reports in window-relative CSS pixels.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, Runtime, WebviewWindow};
 
 pub const PET_LABEL: &str = "pet";
 
@@ -20,13 +21,16 @@ pub struct Hitbox {
     pub height: f64,
 }
 
+/// Interactive regions per overlay window (pet body, open cards, island shape).
 #[derive(Default)]
-pub struct PetState {
-    /// Interactive regions: the pet body plus any open cards.
-    pub hitboxes: Mutex<Vec<Hitbox>>,
+pub struct OverlayState {
+    pub hitboxes: Mutex<HashMap<String, Vec<Hitbox>>>,
 }
 
-/// Cursor position relative to the pet window, in CSS pixels.
+/// Overlay windows that are click-through outside their hitboxes.
+pub const OVERLAYS: [&str; 2] = [PET_LABEL, "island"];
+
+/// Cursor position relative to an overlay window, in CSS pixels.
 #[derive(Clone, Serialize)]
 struct CursorEvent {
     x: f64,
@@ -35,9 +39,9 @@ struct CursorEvent {
 }
 
 #[tauri::command]
-pub fn set_pet_hitboxes(state: tauri::State<'_, PetState>, hitboxes: Vec<Hitbox>) {
+pub fn set_hitboxes(window: tauri::Window, state: tauri::State<'_, OverlayState>, hitboxes: Vec<Hitbox>) {
     if let Ok(mut guard) = state.hitboxes.lock() {
-        *guard = hitboxes.into_iter().take(8).collect();
+        guard.insert(window.label().to_owned(), hitboxes.into_iter().take(12).collect());
     }
 }
 
@@ -70,55 +74,53 @@ pub fn place_on_taskbar<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<
     Ok(())
 }
 
-/// Poll the cursor and flip click-through when it enters or leaves the pet.
-/// Also forwards cursor movement so the pet's eyes can follow it even while
-/// the window ignores mouse events.
+/// Poll the cursor and flip click-through per overlay window when it enters
+/// or leaves that window's hitboxes. Also forwards cursor movement so pets
+/// can follow it even while their window ignores mouse events.
 pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
     thread::spawn(move || {
-        let mut ignoring: Option<bool> = None;
-        let mut last_cursor = (f64::MAX, f64::MAX);
+        let mut ignoring: HashMap<&str, bool> = HashMap::new();
+        let mut last_cursor: HashMap<&str, (f64, f64)> = HashMap::new();
         loop {
             thread::sleep(Duration::from_millis(16));
-            let Some(window) = app.get_webview_window(PET_LABEL) else {
-                continue;
-            };
-            let (Some(cursor), Ok(origin), Ok(scale)) = (
-                cursor_position(&app),
-                window.outer_position(),
-                window.scale_factor(),
-            ) else {
-                continue;
-            };
-            let rel_x = (cursor.0 - origin.x as f64) / scale;
-            let rel_y = (cursor.1 - origin.y as f64) / scale;
-
-            let inside = app
-                .state::<PetState>()
-                .hitboxes
-                .lock()
-                .map(|boxes| {
-                    boxes.iter().any(|h| {
-                        rel_x >= h.x && rel_x <= h.x + h.width && rel_y >= h.y && rel_y <= h.y + h.height
-                    })
-                })
-                .unwrap_or(false);
-
-            if ignoring != Some(!inside) {
-                if window.set_ignore_cursor_events(!inside).is_ok() {
-                    ignoring = Some(!inside);
+            let Some(cursor) = cursor_position(&app) else { continue };
+            for label in OVERLAYS {
+                let Some(window) = app.get_webview_window(label) else { continue };
+                if !window.is_visible().unwrap_or(false) {
+                    continue;
                 }
-            }
+                let (Ok(origin), Ok(scale)) = (window.outer_position(), window.scale_factor()) else {
+                    continue;
+                };
+                let rel_x = (cursor.0 - origin.x as f64) / scale;
+                let rel_y = (cursor.1 - origin.y as f64) / scale;
 
-            if (rel_x - last_cursor.0).abs() > 0.5 || (rel_y - last_cursor.1).abs() > 0.5 {
-                last_cursor = (rel_x, rel_y);
-                let _ = window.emit(
-                    "pet://cursor",
-                    CursorEvent {
-                        x: rel_x,
-                        y: rel_y,
-                        inside,
-                    },
-                );
+                let inside = app
+                    .state::<OverlayState>()
+                    .hitboxes
+                    .lock()
+                    .map(|all| {
+                        all.get(label).is_some_and(|boxes| {
+                            boxes.iter().any(|h| {
+                                rel_x >= h.x && rel_x <= h.x + h.width && rel_y >= h.y && rel_y <= h.y + h.height
+                            })
+                        })
+                    })
+                    .unwrap_or(false);
+
+                if ignoring.get(label) != Some(&!inside) && window.set_ignore_cursor_events(!inside).is_ok() {
+                    ignoring.insert(label, !inside);
+                }
+
+                let last = last_cursor.get(label).copied().unwrap_or((f64::MAX, f64::MAX));
+                if (rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5 {
+                    last_cursor.insert(label, (rel_x, rel_y));
+                    let _ = app.emit_to(
+                        EventTarget::webview_window(label),
+                        "overlay://cursor",
+                        CursorEvent { x: rel_x, y: rel_y, inside },
+                    );
+                }
             }
         }
     });

@@ -28,6 +28,21 @@
         "visible": false
       },
       {
+        "label": "island",
+        "url": "index.html?window=island",
+        "title": "Cloudy island",
+        "width": 480,
+        "height": 340,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false,
+        "visible": false
+      },
+      {
         "label": "lab",
         "url": "index.html?window=lab",
         "title": "Cloudy pet lab",

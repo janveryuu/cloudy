@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { CloudyPet, usePetEngine } from "@cloudy/pet-rig";
 import { SessionsCard, UsageCard } from "../components/AgentCards";
 import { focusFor, useAgentSnapshot } from "../lib/agents";
@@ -74,7 +75,7 @@ export function PetWindow() {
       const r = el.getBoundingClientRect();
       boxes.push({ x: r.left, y: r.top, width: r.width, height: r.height });
     }
-    void invoke("set_pet_hitboxes", { hitboxes: boxes }).catch(() => undefined);
+    void invoke("set_hitboxes", { hitboxes: boxes }).catch(() => undefined);
   }, [bodyRect]);
 
   useEffect(() => {
@@ -88,7 +89,7 @@ export function PetWindow() {
     let lastX: number | null = null;
     let openTimer = 0;
     let closeTimer = 0;
-    const un = listen<CursorPayload>("pet://cursor", ({ payload }) => {
+    const un = getCurrentWebviewWindow().listen<CursorPayload>("overlay://cursor", ({ payload }) => {
       const body = bodyRect();
       if (!body) return;
       engine.look(
