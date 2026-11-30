@@ -1,4 +1,5 @@
 mod activity;
+mod agents;
 mod pet_window;
 
 use tauri::{
@@ -13,7 +14,13 @@ use pet_window::{PetState, PET_LABEL};
 pub fn run() {
     tauri::Builder::default()
         .manage(PetState::default())
-        .invoke_handler(tauri::generate_handler![pet_window::set_pet_hitbox])
+        .invoke_handler(tauri::generate_handler![
+            pet_window::set_pet_hitbox,
+            agents::agents_snapshot,
+            agents::installer::hooks_status,
+            agents::installer::hooks_install,
+            agents::installer::hooks_uninstall
+        ])
         .setup(|app| {
             if let Some(pet) = app.get_webview_window(PET_LABEL) {
                 pet_window::place_on_taskbar(&pet)?;
@@ -22,6 +29,7 @@ pub fn run() {
             pet_window::spawn_click_through_loop(app.handle().clone());
             let counters = activity::start(app.handle().clone());
             app.manage(counters);
+            agents::start(app.handle());
             build_tray(app)?;
             Ok(())
         })

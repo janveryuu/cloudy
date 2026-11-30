@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
-import { CloudyPet, usePetEngine, type AgentStatus, type Effort } from "@cloudy/pet-rig";
+import { CloudyPet, usePetEngine } from "@cloudy/pet-rig";
+import { focusFor, useAgentSnapshot } from "../lib/agents";
 
 const PET_SIZE = 220;
 /** Pet body bounds in viewBox units (viewBox is -26 -30 52 46). */
@@ -26,9 +27,8 @@ interface CursorPayload {
 
 /** Transparent always-on-top window that hosts the pet on the desktop. */
 export function PetWindow() {
-  const [agentStatus] = useState<AgentStatus>("idle");
-  const [effort] = useState<Effort>("medium");
-  const { pose, engine } = usePetEngine({ agentStatus, effort });
+  const focus = focusFor(useAgentSnapshot(), "claude");
+  const { pose, engine } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
   const svgWrap = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
 
