@@ -95,3 +95,9 @@ html[data-window="welcome"] body {
 @media (prefers-reduced-motion: reduce) {
   .cutin-line { animation: none; }
 }
+
+/* Ripe crops bob gently. */
+@keyframes farm-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}

@@ -111,6 +111,16 @@
         "visible": false
       },
       {
+        "label": "farm",
+        "url": "index.html?window=farm",
+        "title": "Cloudy farm",
+        "width": 960,
+        "height": 640,
+        "minWidth": 760,
+        "minHeight": 560,
+        "visible": false
+      },
+      {
         "label": "lab",
         "url": "index.html?window=lab",
         "title": "Cloudy pet lab",

@@ -9,6 +9,7 @@ import { MenuWindow } from "./windows/MenuWindow";
 import { StoreWindow } from "./windows/StoreWindow";
 import { SplashWindow } from "./windows/SplashWindow";
 import { WelcomeWindow } from "./windows/WelcomeWindow";
+import { FarmWindow } from "./windows/FarmWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 
 /**
@@ -34,6 +35,8 @@ function App() {
       return <SplashWindow />;
     case "welcome":
       return <WelcomeWindow />;
+    case "farm":
+      return <FarmWindow />;
     default:
       return <PetLab />;
   }

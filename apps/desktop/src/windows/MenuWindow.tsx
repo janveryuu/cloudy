@@ -17,6 +17,7 @@ import {
   Power,
   PawPrint,
   ShoppingBag,
+  Sprout,
   Timer,
 } from "lucide-react";
 import { CloudyPet, PetEngine, type PetKind } from "@cloudy/pet-rig";
@@ -211,6 +212,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
       )}
       <ul className="mt-1.5">
         <MenuItem icon={<ShoppingBag size={17} />} label="Rewards & store" onClick={() => void invoke("open_window", { label: "store" })} />
+        <MenuItem icon={<Sprout size={17} />} label="Farm" onClick={() => void invoke("open_window", { label: "farm" })} />
         <MenuItem icon={<Timer size={17} />} label="Start focus" onClick={() => void invoke("focus_command", { command: { type: "start" } })} />
         <MenuItem icon={<PawPrint size={17} />} label="Your pet" chevron onClick={() => go("pet")} />
         <MenuItem icon={<Plug size={17} />} label="Connect agents" chevron onClick={() => go("agents")} />
