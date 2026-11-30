@@ -33,7 +33,8 @@ struct ActivityEvent {
 /// Start the listener and a 30 Hz emitter that coalesces counts.
 pub fn start<R: Runtime>(app: AppHandle<R>) -> Arc<Counters> {
     let counters = Arc::new(Counters::default());
-    counters.enabled.store(true, Ordering::Relaxed);
+    // Opt-in: off until the user turns it on during onboarding or in the menu.
+    counters.enabled.store(crate::settings::get(&app, "activity.enabled") == "1", Ordering::Relaxed);
 
     #[cfg(windows)]
     {

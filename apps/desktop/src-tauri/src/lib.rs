@@ -8,6 +8,7 @@ mod mixer;
 mod clipboard;
 mod notes;
 mod reminders;
+mod settings;
 mod shop;
 mod store;
 mod pet_window;
@@ -62,7 +63,9 @@ pub fn run() {
             game::game_event,
             shop::shop_state,
             shop::shop_buy,
-            shop::shop_equip
+            shop::shop_equip,
+            settings::settings_get,
+            settings::settings_set
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -87,6 +90,21 @@ pub fn run() {
                 island.show()?;
             }
             build_tray(app)?;
+
+            // Splash while everything warms up, then onboarding on first run.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1600));
+                if let Some(s) = handle.get_webview_window("splash") {
+                    let _ = s.hide();
+                }
+                if settings::get(&handle, "onboarded") != "1" {
+                    if let Some(w) = handle.get_webview_window("welcome") {
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

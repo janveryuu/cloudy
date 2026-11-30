@@ -246,11 +246,12 @@ pub fn claim(conn: &Connection, quest_id: &str, day: &str, now: i64) -> Result<G
 // ------------------------------------------------------------ app glue
 
 fn emit_state<R: Runtime>(app: &AppHandle<R>) {
-    if let Ok(conn) = app.state::<Store>().0.lock() {
+    let Some(store) = app.try_state::<Store>() else { return };
+    if let Ok(conn) = store.0.lock() {
         if let Ok(s) = state(&conn, &today()) {
             let _ = app.emit("game://state", s);
         }
-    }
+    };
 }
 
 /// Record something that happened. Pays XP where a rule exists, advances quests,
@@ -258,7 +259,7 @@ fn emit_state<R: Runtime>(app: &AppHandle<R>) {
 pub fn record<R: Runtime>(app: &AppHandle<R>, event: &str, reference: Option<&str>) {
     let day = today();
     let result = {
-        let store = app.state::<Store>();
+        let Some(store) = app.try_state::<Store>() else { return };
         let Ok(conn) = store.0.lock() else { return };
         let _ = record_progress(&conn, &day, event, 1);
         grant(&conn, event, reference, &day, now_ms()).ok()
@@ -287,7 +288,7 @@ pub fn game_state(store: tauri::State<'_, Store>) -> Result<GameState, String> {
 #[tauri::command]
 pub fn game_claim(app: AppHandle, quest_id: String) -> Result<GrantResult, String> {
     let r = {
-        let store = app.state::<Store>();
+        let store = app.try_state::<Store>().ok_or("Cloudy is still starting up.")?;
         let conn = store.0.lock().map_err(|e| e.to_string())?;
         claim(&conn, &quest_id, &today(), now_ms())?
     };
@@ -305,7 +306,7 @@ pub fn game_event(app: AppHandle, kind: String) -> Result<(), String> {
         return Err("Unknown event.".into());
     }
     {
-        let store = app.state::<Store>();
+        let store = app.try_state::<Store>().ok_or("Cloudy is still starting up.")?;
         let conn = store.0.lock().map_err(|e| e.to_string())?;
         record_progress(&conn, &today(), "pat", 1).map_err(|e| e.to_string())?;
         conn.execute("UPDATE progress SET friendship = friendship + 1 WHERE id = 1", [])

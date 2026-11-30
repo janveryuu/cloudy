@@ -82,6 +82,35 @@
         "visible": false
       },
       {
+        "label": "splash",
+        "url": "index.html?window=splash",
+        "title": "Cloudy",
+        "width": 340,
+        "height": 300,
+        "center": true,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false,
+        "visible": true
+      },
+      {
+        "label": "welcome",
+        "url": "index.html?window=welcome",
+        "title": "Welcome to Cloudy",
+        "width": 560,
+        "height": 620,
+        "center": true,
+        "transparent": true,
+        "decorations": false,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
+      },
+      {
         "label": "lab",
         "url": "index.html?window=lab",
         "title": "Cloudy pet lab",

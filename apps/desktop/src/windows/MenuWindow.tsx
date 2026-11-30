@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -15,21 +15,24 @@ import {
   Plug,
   Plus,
   Power,
-  ShieldCheck,
+  PawPrint,
   ShoppingBag,
   Timer,
 } from "lucide-react";
-import { CloudyPet, PetEngine } from "@cloudy/pet-rig";
-import { AGENT_LABEL, isTauri, type AgentId, type HookStatus } from "../lib/agents";
+import { CloudyPet, PetEngine, type PetKind } from "@cloudy/pet-rig";
+import { PET_LABEL, useSettings } from "../lib/settings";
+import { isTauri } from "../lib/agents";
+import { AgentsView, Switch } from "../components/AgentsView";
 import { useGame, type GameState } from "../lib/game";
 import { THEMES, useTheme } from "../lib/theme";
 
-type View = "home" | "theme" | "reminders" | "agents";
+type View = "home" | "theme" | "reminders" | "agents" | "pet";
 
 const VIEW_TITLE: Record<Exclude<View, "home">, string> = {
   theme: "Menu theme",
   reminders: "Reminders",
   agents: "Connect agents",
+  pet: "Your pet",
 };
 
 /** Static idle pose for the avatar tile. */
@@ -108,6 +111,7 @@ export function MenuWindow() {
               )}
               {view === "reminders" && <RemindersView />}
               {view === "agents" && <AgentsView />}
+              {view === "pet" && <PetView />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -117,15 +121,16 @@ export function MenuWindow() {
 }
 
 function Header({ game }: { game: GameState | null }) {
+  const [settings] = useSettings();
   const pct = game && game.xpForLevel > 0 ? (game.xpIntoLevel / game.xpForLevel) * 100 : 100;
   return (
     <div className="border-b border-line px-4 pb-3 pt-3.5">
       <div className="flex items-center gap-3">
         <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-accent-soft">
-          <CloudyPet pose={AVATAR_POSE} size={38} portrait />
+          <CloudyPet pose={AVATAR_POSE} size={38} portrait kind={settings["pet.main"]} />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[1rem] font-extrabold leading-tight">Cloudy</p>
+          <p className="text-[1rem] font-extrabold leading-tight">{settings["pet.name"] || "Cloudy"}</p>
           <p className="text-[0.78rem] text-muted">{game ? `Level ${game.level}` : "Loading…"}</p>
         </div>
         <span className="flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-[0.8rem] font-bold tabular-nums">
@@ -207,6 +212,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
       <ul className="mt-1.5">
         <MenuItem icon={<ShoppingBag size={17} />} label="Rewards & store" onClick={() => void invoke("open_window", { label: "store" })} />
         <MenuItem icon={<Timer size={17} />} label="Start focus" onClick={() => void invoke("focus_command", { command: { type: "start" } })} />
+        <MenuItem icon={<PawPrint size={17} />} label="Your pet" chevron onClick={() => go("pet")} />
         <MenuItem icon={<Plug size={17} />} label="Connect agents" chevron onClick={() => go("agents")} />
         <MenuItem icon={<Bell size={17} />} label="Reminders" chevron onClick={() => go("reminders")} />
         <MenuItem icon={<Palette size={17} />} label="Menu theme" chevron onClick={() => go("theme")} />
@@ -287,88 +293,51 @@ function RemindersView() {
   );
 }
 
-// ----------------------------------------------------------------- agents
 
-const AGENT_HINT: Record<AgentId, string> = {
-  claude: "Claude Code CLI",
-  codex: "Codex CLI and app",
-  gemini: "Gemini CLI",
-  antigravity: "Coming soon",
-};
+// -------------------------------------------------------------------- pet
 
-function AgentsView() {
-  const [rows, setRows] = useState<HookStatus[]>([]);
-  const [busy, setBusy] = useState<AgentId | null>(null);
-  const [error, setError] = useState<string | null>(null);
+const KINDS: PetKind[] = ["cloudy", "puff", "nova", "mochi"];
 
-  const load = useCallback(() => {
-    if (!isTauri()) return;
-    void invoke<HookStatus[]>("hooks_status").then(setRows);
-  }, []);
-  useEffect(load, [load]);
-
-  const toggle = (row: HookStatus) => {
-    setBusy(row.agent);
-    setError(null);
-    invoke<HookStatus>(row.installed ? "hooks_uninstall" : "hooks_install", { agent: row.agent })
-      .then((s) => setRows((all) => all.map((r) => (r.agent === s.agent ? s : r))))
-      .catch((e: unknown) => setError(String(e)))
-      .finally(() => setBusy(null));
-  };
-
+function PetView() {
+  const [settings, set] = useSettings();
   return (
-    <div className="px-1">
-      <p className="mb-2 flex gap-2 rounded-[12px] bg-accent-soft px-3 py-2.5 text-[0.76rem] leading-snug">
-        <ShieldCheck size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden />
-        Cloudy only sees whether an agent is working, waiting or done. It never reads your prompts, replies or code.
-      </p>
-      <ul className="flex flex-col gap-1.5">
-        {rows.map((r) => {
-          const soon = r.agent === "antigravity";
-          return (
-            <li key={r.agent} className="flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="text-[0.86rem] font-semibold">{AGENT_LABEL[r.agent]}</p>
-                <p className="text-[0.72rem] text-muted">
-                  {r.error ?? (soon ? AGENT_HINT[r.agent] : r.available ? (r.installed ? "Connected" : AGENT_HINT[r.agent]) : "Not installed on this PC")}
-                </p>
-              </div>
-              {!soon && (
-                <Switch
-                  on={r.installed}
-                  label={`Connect ${AGENT_LABEL[r.agent]}`}
-                  disabled={!r.available || busy === r.agent}
-                  onChange={() => toggle(r)}
-                />
-              )}
-            </li>
-          );
-        })}
+    <div className="flex flex-col gap-1.5 px-1">
+      <ul role="radiogroup" aria-label="Main pet" className="flex flex-col gap-1">
+        {KINDS.map((k) => (
+          <li key={k}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={settings["pet.main"] === k}
+              onClick={() => {
+                set("pet.main", k);
+                set("pet.name", PET_LABEL[k].name);
+              }}
+              className={`flex h-12 w-full items-center gap-3 rounded-[10px] px-2.5 text-left transition-colors ${
+                settings["pet.main"] === k ? "bg-accent-soft" : "hover:bg-surface-2"
+              }`}
+            >
+              <CloudyPet pose={AVATAR_POSE} size={30} portrait kind={k} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[0.88rem] font-bold">{PET_LABEL[k].name}</span>
+                <span className="block truncate text-[0.72rem] text-muted">{PET_LABEL[k].blurb}</span>
+              </span>
+              {settings["pet.main"] === k && <Check size={15} className="text-accent" aria-hidden />}
+            </button>
+          </li>
+        ))}
       </ul>
-      {error && (
-        <p role="alert" className="mt-2 px-2 text-[0.76rem] text-[#c2253a]">
-          {error}
-        </p>
-      )}
-      <p className="mt-2 px-2 text-[0.72rem] leading-snug text-muted">
-        Your existing hooks stay untouched. Turning a switch off restores your original config.
-      </p>
+      <div className="mt-1 flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-[0.86rem] font-semibold">Type along with me</p>
+          <p className="text-[0.72rem] leading-snug text-muted">Counts key presses only, never which keys.</p>
+        </div>
+        <Switch
+          on={settings["activity.enabled"] === "1"}
+          label="Type along with me"
+          onChange={(on) => set("activity.enabled", on ? "1" : "0")}
+        />
+      </div>
     </div>
-  );
-}
-
-function Switch({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: (on: boolean) => void; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      className={`relative h-6 w-10 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40 ${on ? "bg-accent" : "bg-surface ring-1 ring-line"}`}
-    >
-      <span className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] duration-200" style={{ left: on ? 18 : 2 }} />
-    </button>
   );
 }

@@ -138,14 +138,15 @@ pub fn equip(conn: &Connection, item_id: &str, on: bool) -> Result<(), String> {
 }
 
 fn emit<R: Runtime>(app: &AppHandle<R>) {
-    if let Ok(conn) = app.state::<Store>().0.lock() {
+    let Some(store) = app.try_state::<Store>() else { return };
+    if let Ok(conn) = store.0.lock() {
         if let Ok(s) = state(&conn) {
             let _ = app.emit("shop://state", s);
         }
         if let Ok(g) = crate::game::state(&conn, &crate::game::today()) {
             let _ = app.emit("game://state", g);
         }
-    }
+    };
 }
 
 #[tauri::command]
@@ -157,7 +158,7 @@ pub fn shop_state(store: tauri::State<'_, Store>) -> Result<ShopState, String> {
 #[tauri::command]
 pub fn shop_buy(app: AppHandle, item_id: String) -> Result<BuyResult, String> {
     let result = {
-        let store = app.state::<Store>();
+        let store = app.try_state::<Store>().ok_or("Cloudy is still starting up.")?;
         let conn = store.0.lock().map_err(|e| e.to_string())?;
         let level = crate::game::state(&conn, &crate::game::today()).map_err(|e| e.to_string())?.level;
         let r = buy(&conn, &item_id, level, now_ms())?;
@@ -175,7 +176,7 @@ pub fn shop_buy(app: AppHandle, item_id: String) -> Result<BuyResult, String> {
 #[tauri::command]
 pub fn shop_equip(app: AppHandle, item_id: String, on: bool) -> Result<(), String> {
     {
-        let store = app.state::<Store>();
+        let store = app.try_state::<Store>().ok_or("Cloudy is still starting up.")?;
         let conn = store.0.lock().map_err(|e| e.to_string())?;
         equip(&conn, &item_id, on)?;
     }

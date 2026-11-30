@@ -194,9 +194,10 @@ fn cut_for(kind: Kind) -> CutIn {
 // ------------------------------------------------------------- commands
 
 fn save_rules(app: &AppHandle<impl Runtime>, rules: &HashMap<Kind, Rule>) {
-    if let (Ok(conn), Ok(json)) = (app.state::<Store>().0.lock(), serde_json::to_string(rules)) {
+    let Some(st) = app.try_state::<Store>() else { return };
+    if let (Ok(conn), Ok(json)) = (st.0.lock(), serde_json::to_string(rules)) {
         let _ = store::set_setting(&conn, "reminders.rules", &json);
-    }
+    };
 }
 
 #[tauri::command]

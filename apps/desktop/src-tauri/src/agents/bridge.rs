@@ -123,6 +123,13 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         Err(_) => false,
                     },
                     #[cfg(debug_assertions)]
+                    u if u.starts_with("/debug/open/") => {
+                        if let Some(w) = app.get_webview_window(u.trim_start_matches("/debug/open/")) {
+                            let _ = w.show();
+                        }
+                        false
+                    }
+                    #[cfg(debug_assertions)]
                     "/debug/menu" => {
                         let _ = crate::island::menu_open(app.clone());
                         false

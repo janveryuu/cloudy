@@ -7,6 +7,8 @@ import { IslandWindow } from "./windows/IslandWindow";
 import { CutInWindow } from "./windows/CutInWindow";
 import { MenuWindow } from "./windows/MenuWindow";
 import { StoreWindow } from "./windows/StoreWindow";
+import { SplashWindow } from "./windows/SplashWindow";
+import { WelcomeWindow } from "./windows/WelcomeWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 
 /**
@@ -28,6 +30,10 @@ function App() {
       return <MenuWindow />;
     case "store":
       return <StoreWindow />;
+    case "splash":
+      return <SplashWindow />;
+    case "welcome":
+      return <WelcomeWindow />;
     default:
       return <PetLab />;
   }

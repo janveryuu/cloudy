@@ -9,6 +9,7 @@ import { SessionsCard, UsageCard } from "../components/AgentCards";
 import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble";
 import { focusFor, useAgentSnapshot, type PetFocus } from "../lib/agents";
 import { useShop } from "../lib/shop";
+import { PET_AGENT, useSettings } from "../lib/settings";
 import { useTheme } from "../lib/theme";
 
 const PET_SIZE = 220;
@@ -45,13 +46,23 @@ export function PetWindow() {
   useTheme();
   const snapshot = useAgentSnapshot();
   const shop = useShop();
-  const focus = focusFor(snapshot, "claude");
-  // Codex and Gemini get their own pets while they have something going on.
-  const companions: { kind: PetKind; focus: PetFocus }[] = [];
-  const codex = focusFor(snapshot, "codex");
-  if (codex.status !== "idle" || codex.workingCount > 0) companions.push({ kind: "puff", focus: codex });
-  const gemini = [focusFor(snapshot, "gemini"), focusFor(snapshot, "antigravity")].find((f) => f.status !== "idle" || f.workingCount > 0);
-  if (gemini) companions.push({ kind: "nova", focus: gemini });
+  const [settings] = useSettings();
+  const mainKind = settings["pet.main"];
+  const mainAgent = PET_AGENT[mainKind];
+  const busy = (f: PetFocus) => f.status !== "idle" || f.workingCount > 0;
+  const geminiFocus = [focusFor(snapshot, "gemini"), focusFor(snapshot, "antigravity")].find(busy) ?? focusFor(snapshot, "gemini");
+  const byKind: Record<"cloudy" | "puff" | "nova", PetFocus> = {
+    cloudy: focusFor(snapshot, "claude"),
+    puff: focusFor(snapshot, "codex"),
+    nova: geminiFocus,
+  };
+  // Mochi follows whichever agent most needs attention.
+  const rank = (f: PetFocus) => ({ "needs-you": 6, error: 5, done: 4 } as Record<string, number>)[f.status] ?? (f.workingCount > 0 ? 3 : 1);
+  const focus = mainAgent === null ? Object.values(byKind).sort((a, b) => rank(b) - rank(a))[0]! : byKind[mainKind as "cloudy" | "puff" | "nova"];
+  // Other agents get their own small pets while they have something going on.
+  const companions: { kind: PetKind; focus: PetFocus }[] = (["cloudy", "puff", "nova"] as const)
+    .filter((k) => k !== mainKind && mainAgent !== null && busy(byKind[k]))
+    .map((k) => ({ kind: k, focus: byKind[k] }));
   const { pose, engine } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
   const svgWrap = useRef<HTMLDivElement>(null);
   const usageRef = useRef<HTMLDivElement>(null);
@@ -289,7 +300,7 @@ export function PetWindow() {
           void invoke("menu_open").catch(() => undefined);
         }}
       >
-        <CloudyPet pose={pose} size={PET_SIZE} equipped={shop.equipped} />
+        <CloudyPet pose={pose} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} title={settings["pet.name"]} />
       </div>
       <div className="flex h-full w-[200px] items-end justify-start pb-6">
         <AnimatePresence>
@@ -335,5 +346,5 @@ async function restorePosition() {
 /** A smaller pet that mirrors another agent's state next to Cloudy. */
 function Companion({ kind, focus }: { kind: PetKind; focus: PetFocus }) {
   const { pose } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
-  return <CloudyPet pose={pose} size={120} kind={kind} title={kind === "puff" ? "Puff" : "Nova"} />;
+  return <CloudyPet pose={pose} size={120} kind={kind} title={kind === "puff" ? "Puff" : kind === "nova" ? "Nova" : "Cloudy"} />;
 }
