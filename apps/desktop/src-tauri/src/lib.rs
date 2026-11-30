@@ -1,3 +1,4 @@
+mod activity;
 mod pet_window;
 
 use tauri::{
@@ -19,6 +20,8 @@ pub fn run() {
                 pet.show()?;
             }
             pet_window::spawn_click_through_loop(app.handle().clone());
+            let counters = activity::start(app.handle().clone());
+            app.manage(counters);
             build_tray(app)?;
             Ok(())
         })

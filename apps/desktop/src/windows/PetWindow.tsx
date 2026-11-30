@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { CloudyPet, usePetEngine, type AgentStatus, type Effort } from "@cloudy/pet-rig";
 
 const PET_SIZE = 220;
@@ -10,6 +10,13 @@ const BODY = { x0: -11, x1: 11, y0: -12, y1: 9 };
 const VB = { x: -26, y: -30, w: 52, h: 46 };
 const DRAG_THRESHOLD = 4;
 const DRAG_IDLE_MS = 160;
+
+const POS_KEY = "cloudy.pet.position";
+
+interface ActivityPayload {
+  keys: number;
+  scroll: number;
+}
 
 interface CursorPayload {
   x: number;
@@ -88,6 +95,7 @@ export function PetWindow() {
           press.current = null;
           lastX = null;
           engine.dragEnd();
+          savePosition(payload.x, payload.y);
         }
       }, DRAG_IDLE_MS);
     });
@@ -96,6 +104,23 @@ export function PetWindow() {
       void un.then((f) => f());
     };
   }, [engine]);
+
+  // System-wide typing and scrolling (counts only) from the Rust core.
+  useEffect(() => {
+    const un = listen<ActivityPayload>("input://activity", ({ payload }) => {
+      const taps = Math.min(payload.keys, 8);
+      for (let i = 0; i < taps; i++) engine.key();
+      if (payload.scroll !== 0) engine.scroll(payload.scroll);
+    });
+    return () => {
+      void un.then((f) => f());
+    };
+  }, [engine]);
+
+  // Restore the spot the user last dropped the pet, if it is still on a screen.
+  useEffect(() => {
+    void restorePosition();
+  }, []);
 
   const onPointerDown = (e: ReactPointerEvent) => {
     if (e.button !== 0) return;
@@ -133,4 +158,32 @@ export function PetWindow() {
       </div>
     </div>
   );
+}
+
+function savePosition(x: number, y: number) {
+  try {
+    localStorage.setItem(POS_KEY, JSON.stringify({ x, y }));
+  } catch {
+    // Storage unavailable: the pet just returns to its default perch next launch.
+  }
+}
+
+async function restorePosition() {
+  let saved: { x: number; y: number } | null = null;
+  try {
+    const raw = localStorage.getItem(POS_KEY);
+    saved = raw ? (JSON.parse(raw) as { x: number; y: number }) : null;
+  } catch {
+    saved = null;
+  }
+  if (!saved || !Number.isFinite(saved.x) || !Number.isFinite(saved.y)) return;
+  const monitors = await availableMonitors();
+  const onScreen = monitors.some(
+    (m) =>
+      saved.x >= m.position.x - 100 &&
+      saved.y >= m.position.y - 100 &&
+      saved.x < m.position.x + m.size.width - 60 &&
+      saved.y < m.position.y + m.size.height - 60,
+  );
+  if (onScreen) await getCurrentWindow().setPosition(new PhysicalPosition(saved.x, saved.y));
 }
