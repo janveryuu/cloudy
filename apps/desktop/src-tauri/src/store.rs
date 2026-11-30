@@ -70,6 +70,8 @@ const MIGRATIONS: &[&str] = &[
         acquired_at INTEGER NOT NULL,
         equipped INTEGER NOT NULL DEFAULT 0
      );",
+    // v3: farm
+    crate::farm::MIGRATION,
 ];
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {

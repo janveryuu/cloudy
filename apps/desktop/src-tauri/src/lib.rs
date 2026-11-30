@@ -1,5 +1,6 @@
 mod activity;
 mod agents;
+mod farm;
 mod focus;
 mod game;
 mod island;
@@ -65,7 +66,12 @@ pub fn run() {
             shop::shop_buy,
             shop::shop_equip,
             settings::settings_get,
-            settings::settings_set
+            settings::settings_set,
+            farm::farm_state,
+            farm::farm_plant,
+            farm::farm_water,
+            farm::farm_harvest,
+            farm::farm_sell
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
