@@ -163,6 +163,34 @@ pub fn merge_ours(config: &mut Value, agent: Agent, command: &str) -> Result<(),
     Ok(())
 }
 
+/// Point Claude's statusLine at our wrapper. Returns the user's previous
+/// statusLine (to save and chain to), if it wasn't already ours.
+pub fn wrap_statusline(config: &mut Value, our_cmd: &str) -> Option<Value> {
+    let obj = config.as_object_mut()?;
+    let previous = obj.get("statusLine").cloned().filter(|v| !is_ours(v));
+    obj.insert("statusLine".into(), json!({ "type": "command", "command": our_cmd, "padding": 0 }));
+    previous
+}
+
+/// Undo [`wrap_statusline`]: restore the saved original, or remove ours.
+pub fn unwrap_statusline(config: &mut Value, original: Option<Value>) {
+    let Some(obj) = config.as_object_mut() else { return };
+    if obj.get("statusLine").is_some_and(is_ours) {
+        match original {
+            Some(o) => {
+                obj.insert("statusLine".into(), o);
+            }
+            None => {
+                obj.remove("statusLine");
+            }
+        }
+    }
+}
+
+fn statusline_file() -> Option<PathBuf> {
+    super::bridge::bridge_file().map(|p| p.with_file_name("statusline-original.json"))
+}
+
 pub fn is_installed(config: &Value) -> bool {
     config
         .get("hooks")
@@ -253,6 +281,17 @@ pub fn install(agent: Agent, hook_exe: &Path) -> Result<HookStatus, String> {
         _ => json!({}),
     };
     merge_ours(&mut config, agent, &hook_command(hook_exe, agent))?;
+    if agent == Agent::Claude {
+        // Route Claude's status line through us for effort and plan limits,
+        // chaining to the user's own status line if they had one.
+        let ours = format!("\"{}\" statusline", hook_exe.to_string_lossy().replace('\\', "/"));
+        if let Some(prev) = wrap_statusline(&mut config, &ours) {
+            if let Some(f) = statusline_file() {
+                let command = prev.get("command").and_then(Value::as_str).unwrap_or_default().to_owned();
+                std::fs::write(f, json!({ "command": command, "value": prev }).to_string()).map_err(|e| e.to_string())?;
+            }
+        }
+    }
     let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())? + "\n";
 
     let mut state = load_state();
@@ -290,6 +329,13 @@ pub fn uninstall(agent: Agent) -> Result<HookStatus, String> {
     let mut config: Value = serde_json::from_str(&current)
         .map_err(|_| "Your config file has a syntax error, so Cloudy left it untouched.".to_string())?;
     remove_ours(&mut config);
+    if agent == Agent::Claude {
+        let saved = statusline_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.get("value").cloned());
+        unwrap_statusline(&mut config, saved);
+    }
     atomic_write(&path, &(serde_json::to_string_pretty(&config).map_err(|e| e.to_string())? + "\n"))?;
     save_state(&state)?;
     Ok(status(agent))
@@ -366,6 +412,23 @@ mod tests {
         merge_ours(&mut c, Agent::Claude, "cloudy-hook claude").unwrap();
         assert_eq!(c["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 60);
         assert_eq!(c["hooks"]["Stop"][0]["hooks"][0]["timeout"], 5);
+    }
+
+    #[test]
+    fn statusline_wrap_and_restore() {
+        let mut c = json!({ "statusLine": { "type": "command", "command": "~/my-line.sh", "padding": 1 } });
+        let prev = wrap_statusline(&mut c, "\"C:/x/cloudy-hook.exe\" statusline").unwrap();
+        assert!(c["statusLine"]["command"].as_str().unwrap().contains("cloudy-hook"));
+        // Re-wrapping does not lose the original.
+        assert!(wrap_statusline(&mut c, "\"C:/x/cloudy-hook.exe\" statusline").is_none());
+        unwrap_statusline(&mut c, Some(prev));
+        assert_eq!(c["statusLine"]["command"], "~/my-line.sh");
+        assert_eq!(c["statusLine"]["padding"], 1);
+
+        let mut none = json!({});
+        assert!(wrap_statusline(&mut none, "cloudy-hook statusline").is_none());
+        unwrap_statusline(&mut none, None);
+        assert!(none.get("statusLine").is_none());
     }
 
     #[test]

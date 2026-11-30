@@ -137,6 +137,32 @@ pub fn bridge_path() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|h| Path::new(&h).join(".config").join("cloudy").join("bridge.json"))
 }
 
+/// Where the installer saved the user's own statusLine command (if any).
+pub fn original_statusline() -> Option<String> {
+    let path = bridge_path()?.with_file_name("statusline-original.json");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    v.get("command").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// A compact default status line when the user had none:
+/// "Opus 5.5 · xhigh · 5h 32% · week 49%".
+pub fn default_statusline(v: &Value) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(m) = v.pointer("/model/display_name").and_then(Value::as_str) {
+        parts.push(m.to_owned());
+    }
+    if let Some(e) = v.pointer("/effort/level").and_then(Value::as_str) {
+        parts.push(e.to_owned());
+    }
+    if let Some(p) = v.pointer("/rate_limits/five_hour/used_percentage").and_then(Value::as_f64) {
+        parts.push(format!("5h {}%", p.round()));
+    }
+    if let Some(p) = v.pointer("/rate_limits/seven_day/used_percentage").and_then(Value::as_f64) {
+        parts.push(format!("week {}%", p.round()));
+    }
+    parts.join(" · ")
+}
+
 pub fn load_bridge() -> Option<Bridge> {
     let text = std::fs::read_to_string(bridge_path()?).ok()?;
     serde_json::from_str(&text).ok()
@@ -214,6 +240,14 @@ mod tests {
         assert!(preview_of(&json!({"content": "x"})).is_none());
         let long = "a".repeat(500);
         assert_eq!(preview_of(&json!({"command": long})).unwrap().len(), 160);
+    }
+
+    #[test]
+    fn default_statusline_text() {
+        let v = json!({"model": {"display_name": "Opus 5.5"}, "effort": {"level": "xhigh"},
+            "rate_limits": {"five_hour": {"used_percentage": 31.6}}});
+        assert_eq!(default_statusline(&v), "Opus 5.5 · xhigh · 5h 32%");
+        assert_eq!(default_statusline(&Value::Null), "");
     }
 
     #[test]
