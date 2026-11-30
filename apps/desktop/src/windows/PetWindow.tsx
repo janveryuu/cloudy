@@ -1,9 +1,12 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { CloudyPet, usePetEngine } from "@cloudy/pet-rig";
+import { SessionsCard, UsageCard } from "../components/AgentCards";
 import { focusFor, useAgentSnapshot } from "../lib/agents";
+import { useTheme } from "../lib/theme";
 
 const PET_SIZE = 220;
 /** Pet body bounds in viewBox units (viewBox is -26 -30 52 46). */
@@ -11,8 +14,10 @@ const BODY = { x0: -11, x1: 11, y0: -12, y1: 9 };
 const VB = { x: -26, y: -30, w: 52, h: 46 };
 const DRAG_THRESHOLD = 4;
 const DRAG_IDLE_MS = 160;
+const HOVER_OPEN_MS = 260;
+const HOVER_CLOSE_MS = 420;
 
-const POS_KEY = "cloudy.pet.position";
+const POS_KEY = "cloudy.pet.position.v2";
 
 interface ActivityPayload {
   keys: number;
@@ -25,54 +30,101 @@ interface CursorPayload {
   inside: boolean;
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** Transparent always-on-top window that hosts the pet on the desktop. */
 export function PetWindow() {
-  const focus = focusFor(useAgentSnapshot(), "claude");
+  useTheme();
+  const snapshot = useAgentSnapshot();
+  const focus = focusFor(snapshot, "claude");
   const { pose, engine } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
   const svgWrap = useRef<HTMLDivElement>(null);
+  const usageRef = useRef<HTMLDivElement>(null);
+  const sessionsRef = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
+  const [cardsOpen, setCardsOpen] = useState(false);
 
-  // Report the pet's hitbox so the core can make the rest click-through.
-  useEffect(() => {
-    const send = () => {
-      const el = svgWrap.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const sx = r.width / VB.w;
-      const sy = r.height / VB.h;
-      void invoke("set_pet_hitbox", {
-        hitbox: {
-          x: r.left + (BODY.x0 - VB.x) * sx,
-          y: r.top + (BODY.y0 - VB.y) * sy,
-          width: (BODY.x1 - BODY.x0) * sx,
-          height: (BODY.y1 - BODY.y0) * sy,
-        },
-      }).catch(() => undefined);
+  const bodyRect = useCallback((): Rect | null => {
+    const el = svgWrap.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const sx = r.width / VB.w;
+    const sy = r.height / VB.h;
+    return {
+      x: r.left + (BODY.x0 - VB.x) * sx,
+      y: r.top + (BODY.y0 - VB.y) * sy,
+      width: (BODY.x1 - BODY.x0) * sx,
+      height: (BODY.y1 - BODY.y0) * sy,
     };
-    send();
-    window.addEventListener("resize", send);
-    return () => window.removeEventListener("resize", send);
   }, []);
 
-  // Eyes follow the cursor anywhere on screen; hovering strokes count as pats.
+  // Report interactive regions so the core can make everything else click-through.
+  const sendHitboxes = useCallback(() => {
+    const boxes: Rect[] = [];
+    const body = bodyRect();
+    if (body) boxes.push(body);
+    for (const ref of [usageRef, sessionsRef]) {
+      const el = ref.current;
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      boxes.push({ x: r.left, y: r.top, width: r.width, height: r.height });
+    }
+    void invoke("set_pet_hitboxes", { hitboxes: boxes }).catch(() => undefined);
+  }, [bodyRect]);
+
+  useEffect(() => {
+    sendHitboxes();
+    window.addEventListener("resize", sendHitboxes);
+    return () => window.removeEventListener("resize", sendHitboxes);
+  }, [sendHitboxes, cardsOpen]);
+
+  // Eyes follow the cursor; strokes over the body are pats; hovering opens the cards.
   useEffect(() => {
     let lastX: number | null = null;
+    let openTimer = 0;
+    let closeTimer = 0;
     const un = listen<CursorPayload>("pet://cursor", ({ payload }) => {
-      const el = svgWrap.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      engine.look((payload.x - (r.left + r.width / 2)) / 400, (payload.y - (r.top + r.height / 2)) / 400);
-      if (payload.inside && !press.current) {
+      const body = bodyRect();
+      if (!body) return;
+      engine.look(
+        (payload.x - (body.x + body.width / 2)) / 400,
+        (payload.y - (body.y + body.height / 2)) / 400,
+      );
+      const overBody =
+        payload.x >= body.x && payload.x <= body.x + body.width && payload.y >= body.y && payload.y <= body.y + body.height;
+
+      if (overBody && !press.current) {
         if (lastX !== null) engine.stroke(payload.x - lastX);
         lastX = payload.x;
       } else {
         lastX = null;
       }
+
+      if (payload.inside && !press.current?.dragging) {
+        window.clearTimeout(closeTimer);
+        closeTimer = 0;
+        if (overBody && !openTimer) openTimer = window.setTimeout(() => setCardsOpen(true), HOVER_OPEN_MS);
+      } else {
+        window.clearTimeout(openTimer);
+        openTimer = 0;
+        if (!closeTimer)
+          closeTimer = window.setTimeout(() => {
+            closeTimer = 0;
+            setCardsOpen(false);
+          }, HOVER_CLOSE_MS);
+      }
     });
     return () => {
+      window.clearTimeout(openTimer);
+      window.clearTimeout(closeTimer);
       void un.then((f) => f());
     };
-  }, [engine]);
+  }, [engine, bodyRect]);
 
   // Native window drag: velocity comes from window move events.
   useEffect(() => {
@@ -132,6 +184,7 @@ export function PetWindow() {
     if (!p || p.dragging) return;
     if (Math.hypot(e.screenX - p.x, e.screenY - p.y) > DRAG_THRESHOLD) {
       p.dragging = true;
+      setCardsOpen(false);
       engine.dragStart();
       void getCurrentWindow().startDragging();
     }
@@ -145,16 +198,43 @@ export function PetWindow() {
     }
   };
 
+  const card = (side: "left" | "right") => ({
+    initial: { opacity: 0, scale: 0.94, x: side === "left" ? 14 : -14 },
+    animate: { opacity: 1, scale: 1, x: 0 },
+    exit: { opacity: 0, scale: 0.96, x: side === "left" ? 8 : -8 },
+    transition: { type: "spring" as const, stiffness: 520, damping: 34, mass: 0.7 },
+    style: { transformOrigin: side === "left" ? "right center" : "left center" },
+    onAnimationComplete: sendHitboxes,
+  });
+
   return (
-    <div className="flex h-full w-full items-end justify-center">
+    <div className="flex h-full w-full items-end justify-center gap-1 pb-1">
+      <div className="flex h-full w-[200px] items-end justify-end pb-6">
+        <AnimatePresence>
+          {cardsOpen && (
+            <motion.div key="usage" {...card("left")}>
+              <UsageCard ref={usageRef} usage={snapshot.usage} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
       <div
         ref={svgWrap}
-        className="cursor-grab touch-none"
+        className="shrink-0 cursor-grab touch-none"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
       >
         <CloudyPet pose={pose} size={PET_SIZE} />
+      </div>
+      <div className="flex h-full w-[200px] items-end justify-start pb-6">
+        <AnimatePresence>
+          {cardsOpen && (
+            <motion.div key="sessions" {...card("right")}>
+              <SessionsCard ref={sessionsRef} sessions={snapshot.sessions} />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );
@@ -180,9 +260,9 @@ async function restorePosition() {
   const monitors = await availableMonitors();
   const onScreen = monitors.some(
     (m) =>
-      saved.x >= m.position.x - 100 &&
+      saved.x >= m.position.x - 200 &&
       saved.y >= m.position.y - 100 &&
-      saved.x < m.position.x + m.size.width - 60 &&
+      saved.x < m.position.x + m.size.width - 200 &&
       saved.y < m.position.y + m.size.height - 60,
   );
   if (onScreen) await getCurrentWindow().setPosition(new PhysicalPosition(saved.x, saved.y));

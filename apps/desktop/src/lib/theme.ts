@@ -35,6 +35,15 @@ export function useTheme(): [ThemeId, (t: ThemeId) => void] {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
+  // Keep every window in step when another window changes the theme.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === KEY) setThemeState(readStored());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   const setTheme = useCallback((t: ThemeId) => {
     setThemeState(t);
     try {

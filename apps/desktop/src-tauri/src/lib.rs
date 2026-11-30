@@ -15,7 +15,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(PetState::default())
         .invoke_handler(tauri::generate_handler![
-            pet_window::set_pet_hitbox,
+            pet_window::set_pet_hitboxes,
             agents::agents_snapshot,
             agents::installer::hooks_status,
             agents::installer::hooks_install,

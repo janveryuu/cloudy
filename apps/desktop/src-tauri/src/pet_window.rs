@@ -22,7 +22,8 @@ pub struct Hitbox {
 
 #[derive(Default)]
 pub struct PetState {
-    pub hitbox: Mutex<Option<Hitbox>>,
+    /// Interactive regions: the pet body plus any open cards.
+    pub hitboxes: Mutex<Vec<Hitbox>>,
 }
 
 /// Cursor position relative to the pet window, in CSS pixels.
@@ -34,9 +35,9 @@ struct CursorEvent {
 }
 
 #[tauri::command]
-pub fn set_pet_hitbox(state: tauri::State<'_, PetState>, hitbox: Hitbox) {
-    if let Ok(mut guard) = state.hitbox.lock() {
-        *guard = Some(hitbox);
+pub fn set_pet_hitboxes(state: tauri::State<'_, PetState>, hitboxes: Vec<Hitbox>) {
+    if let Ok(mut guard) = state.hitboxes.lock() {
+        *guard = hitboxes.into_iter().take(8).collect();
     }
 }
 
@@ -49,12 +50,22 @@ pub fn place_on_taskbar<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<
     let size = window.outer_size()?;
     let scale = monitor.scale_factor();
     let margin = (24.0 * scale) as i32;
-    // An auto-hidden taskbar or a third-party dock does not shrink the work
-    // area, so lift the pet clear of whatever floats along the bottom edge.
-    let full_height = area.size.height >= monitor.size().height;
-    let lift = if full_height { (110.0 * scale) as i32 } else { 0 };
+    let mut floor = area.position.y + area.size.height as i32;
+    // Third-party docks float over the work area without reserving space.
+    // Perch on top of the highest always-on-top bar hugging the bottom edge.
+    let mon_bottom = monitor.position().y + monitor.size().height as i32;
+    // Docks often include an invisible magnify area above the bar, so never
+    // lift more than ~120 px above the screen edge.
+    let band = monitor.size().height as i32 / 2;
+    let max_lift = (120.0 * scale) as i32;
+    if let Some(dock_top) = bottom_dock_top(monitor.position().x, mon_bottom, monitor.size().width as i32, band) {
+        floor = floor.min(dock_top.max(mon_bottom - max_lift));
+    } else if area.size.height >= monitor.size().height {
+        // Auto-hidden taskbar: keep clear of where it pops up.
+        floor -= (56.0 * scale) as i32;
+    }
     let x = area.position.x + area.size.width as i32 - size.width as i32 - margin;
-    let y = area.position.y + area.size.height as i32 - size.height as i32 - lift;
+    let y = floor - size.height as i32;
     window.set_position(PhysicalPosition::new(x, y))?;
     Ok(())
 }
@@ -65,31 +76,32 @@ pub fn place_on_taskbar<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<
 pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
     thread::spawn(move || {
         let mut ignoring: Option<bool> = None;
-        let mut last_cursor = (f64::NAN, f64::NAN);
+        let mut last_cursor = (f64::MAX, f64::MAX);
         loop {
             thread::sleep(Duration::from_millis(16));
             let Some(window) = app.get_webview_window(PET_LABEL) else {
                 continue;
             };
-            let (Ok(cursor), Ok(origin), Ok(scale)) = (
-                app.cursor_position(),
+            let (Some(cursor), Ok(origin), Ok(scale)) = (
+                cursor_position(&app),
                 window.outer_position(),
                 window.scale_factor(),
             ) else {
                 continue;
             };
-            let rel_x = (cursor.x - origin.x as f64) / scale;
-            let rel_y = (cursor.y - origin.y as f64) / scale;
+            let rel_x = (cursor.0 - origin.x as f64) / scale;
+            let rel_y = (cursor.1 - origin.y as f64) / scale;
 
-            let hitbox = app
+            let inside = app
                 .state::<PetState>()
-                .hitbox
+                .hitboxes
                 .lock()
-                .ok()
-                .and_then(|g| *g);
-            let inside = hitbox.is_some_and(|h| {
-                rel_x >= h.x && rel_x <= h.x + h.width && rel_y >= h.y && rel_y <= h.y + h.height
-            });
+                .map(|boxes| {
+                    boxes.iter().any(|h| {
+                        rel_x >= h.x && rel_x <= h.x + h.width && rel_y >= h.y && rel_y <= h.y + h.height
+                    })
+                })
+                .unwrap_or(false);
 
             if ignoring != Some(!inside) {
                 if window.set_ignore_cursor_events(!inside).is_ok() {
@@ -110,4 +122,82 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
             }
         }
     });
+}
+
+/// Physical cursor position in screen coordinates.
+#[cfg(windows)]
+fn cursor_position<R: Runtime>(_app: &AppHandle<R>) -> Option<(f64, f64)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut p = POINT::default();
+    // SAFETY: GetCursorPos only writes into the provided POINT.
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    Some((p.x as f64, p.y as f64))
+}
+
+#[cfg(not(windows))]
+fn cursor_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
+    app.cursor_position().ok().map(|p| (p.x, p.y))
+}
+
+/// Top edge of the highest visible always-on-top window that spans part of
+/// the bottom band of the monitor (a dock or an auto-hide taskbar), if any.
+#[cfg(windows)]
+fn bottom_dock_top(mon_x: i32, mon_bottom: i32, mon_width: i32, band: i32) -> Option<i32> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE,
+        WS_EX_TOPMOST,
+    };
+
+    struct Ctx {
+        mon_x: i32,
+        mon_bottom: i32,
+        mon_width: i32,
+        band: i32,
+        own_pid: u32,
+        best: Option<i32>,
+    }
+
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut Ctx);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == ctx.own_pid {
+            return BOOL(1);
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TOPMOST.0 == 0 {
+            return BOOL(1);
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(hwnd, &mut r).is_err() {
+            return BOOL(1);
+        }
+        let width = r.right - r.left;
+        let height = r.bottom - r.top;
+        let hugs_bottom = r.bottom >= ctx.mon_bottom - 4 && r.bottom <= ctx.mon_bottom + 4;
+        let dock_like = width >= ctx.mon_width / 4 && height > 16 && height <= ctx.band;
+        let on_monitor = r.right > ctx.mon_x && r.left < ctx.mon_x + ctx.mon_width;
+        if hugs_bottom && dock_like && on_monitor {
+            ctx.best = Some(ctx.best.map_or(r.top, |b| b.min(r.top)));
+        }
+        BOOL(1)
+    }
+
+    let mut ctx = Ctx { mon_x, mon_bottom, mon_width, band, own_pid: std::process::id(), best: None };
+    // SAFETY: ctx outlives the synchronous EnumWindows call.
+    unsafe {
+        let _ = EnumWindows(Some(visit), LPARAM(&mut ctx as *mut Ctx as isize));
+    }
+    ctx.best
+}
+
+#[cfg(not(windows))]
+fn bottom_dock_top(_: i32, _: i32, _: i32, _: i32) -> Option<i32> {
+    None
 }

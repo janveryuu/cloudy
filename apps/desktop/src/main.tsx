@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles/app.css";
 import { PetLab } from "./windows/PetLab";
 import { PetWindow } from "./windows/PetWindow";
+import { RecoveringBoundary } from "./components/RecoveringBoundary";
 
 /**
  * One bundle serves every window. Each Tauri window loads `index.html?window=<name>`;
@@ -24,7 +25,9 @@ const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <RecoveringBoundary>
+        <App />
+      </RecoveringBoundary>
     </StrictMode>,
   );
 }
