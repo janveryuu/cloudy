@@ -83,6 +83,19 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 }
 
                 let url = req.url().to_owned();
+                if url == "/permission" {
+                    // Hold this request open on its own thread until answered.
+                    let app2 = app.clone();
+                    let parsed = serde_json::from_str::<super::permissions::PermissionAsk>(&body);
+                    thread::spawn(move || {
+                        let decision = match parsed {
+                            Ok(ask) => super::permissions::wait_for_decision(&app2, ask),
+                            Err(_) => "ask".into(),
+                        };
+                        let _ = req.respond(Response::from_string(json!({ "decision": decision }).to_string()));
+                    });
+                    continue;
+                }
                 let hub = app.state::<Hub>();
                 let changed = match url.as_str() {
                     "/event" => match serde_json::from_str::<Envelope>(&body) {

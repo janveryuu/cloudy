@@ -4,6 +4,7 @@
 pub mod bridge;
 pub mod installer;
 pub mod model;
+pub mod permissions;
 pub mod transcripts;
 
 use std::collections::HashMap;
@@ -188,6 +189,7 @@ pub fn agents_snapshot(hub: tauri::State<'_, Hub>) -> Snapshot {
 /// Start the hook server and the background poller.
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
     app.manage(Hub::default());
+    app.manage(permissions::Permissions::default());
     if let Err(e) = bridge::start(app.clone()) {
         log::error!("agent bridge failed to start: {e}");
     }

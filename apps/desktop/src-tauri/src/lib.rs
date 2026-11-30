@@ -27,6 +27,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pet_window::set_hitboxes,
             agents::agents_snapshot,
+            agents::permissions::permission_list,
+            agents::permissions::permission_decide,
             agents::installer::hooks_status,
             agents::installer::hooks_install,
             agents::installer::hooks_uninstall,

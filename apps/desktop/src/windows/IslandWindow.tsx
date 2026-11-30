@@ -8,6 +8,7 @@ import { AgentsPage } from "../island/AgentsPage";
 import { ClockPage } from "../island/ClockPage";
 import { FocusPage } from "../island/FocusPage";
 import { MediaPage } from "../island/MediaPage";
+import { PermissionPage, usePermissions } from "../island/PermissionPage";
 import { MixerPage } from "../island/MixerPage";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
@@ -46,6 +47,8 @@ export function IslandWindow() {
   const snapshot = useAgentSnapshot();
   const [focus] = useFocus();
   const { media, send: sendMedia, error: mediaError } = useMedia();
+  const permissions = usePermissions();
+  const asking = permissions[0];
   const [mode, setMode] = useState<Mode>(() => readMode());
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -56,8 +59,17 @@ export function IslandWindow() {
   const press = useRef<{ x: number; y: number } | null>(null);
   const menuOpen = useRef(false);
   const wheelLock = useRef(0);
+  const askingRef = useRef(false);
 
   const activity = pickActivity(snapshot, focus, media);
+
+  // A permission prompt opens the island and keeps it open until answered.
+  const [lastAskId, setLastAskId] = useState<string | null>(null);
+  if (asking && asking.id !== lastAskId) {
+    setLastAskId(asking.id);
+    setOpen(true);
+    setHidden(false);
+  }
   const size = hidden ? SIZE.bump : open ? SIZE.open : activity.kind === "none" ? SIZE.idle : SIZE.live;
   const notch = mode === "notch";
   const radius = hidden
@@ -121,7 +133,7 @@ export function IslandWindow() {
               active instanceof HTMLElement &&
               (active.tagName === "INPUT" || active.tagName === "TEXTAREA") &&
               shapeRef.current?.contains(active);
-            if (!typing) setOpen(false);
+            if (!typing && !askingRef.current) setOpen(false);
           }, CLOSE_DELAY);
       }
     });
@@ -213,6 +225,9 @@ export function IslandWindow() {
   };
 
   const current: Page = PAGES[page] ?? "clock";
+  useEffect(() => {
+    askingRef.current = !!asking;
+  }, [asking]);
 
   return (
     <div className="relative h-full w-full select-none" style={{ width: WINDOW_W }}>
@@ -251,7 +266,7 @@ export function IslandWindow() {
               <div className="relative min-w-0 flex-1 px-6 pb-4 pt-4">
                 <AnimatePresence initial={false} mode="popLayout" custom={dir}>
                   <motion.div
-                    key={current}
+                    key={asking ? `ask-${asking.id}` : current}
                     custom={dir}
                     className="absolute inset-0 px-6 pb-4 pt-4"
                     initial={{ opacity: 0, y: dir * 18 }}
@@ -259,6 +274,10 @@ export function IslandWindow() {
                     exit={{ opacity: 0, y: dir * -14, transition: { duration: 0.14 } }}
                     transition={{ type: "spring", stiffness: 520, damping: 40 }}
                   >
+                    {asking ? (
+                      <PermissionPage request={asking} queued={permissions.length} />
+                    ) : (
+                      <>
                     {current === "clock" && <ClockPage onSettings={() => void invoke("open_window", { label: "lab" })} />}
                     {current === "media" && <MediaPage media={media} send={sendMedia} error={mediaError} />}
                     {current === "focus" && <FocusPage />}
@@ -266,6 +285,8 @@ export function IslandWindow() {
                     {current === "notes" && <NotesPage />}
                     {current === "clipboard" && <ClipboardPage />}
                     {current === "mixer" && <MixerPage />}
+                      </>
+                    )}
                   </motion.div>
                 </AnimatePresence>
               </div>

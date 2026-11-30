@@ -48,6 +48,7 @@ fn spec(agent: Agent) -> Option<Spec> {
                 ("PreToolUse", Some("*")),
                 ("PostToolUse", Some("*")),
                 ("Notification", None),
+                ("PermissionRequest", Some("*")),
                 ("PreCompact", None),
                 ("Stop", None),
             ],
@@ -143,8 +144,10 @@ pub fn merge_ours(config: &mut Value, agent: Agent, command: &str) -> Result<(),
     for (event, matcher) in spec.events {
         let list = hooks.entry(*event).or_insert_with(|| Value::Array(Vec::new()));
         let list = list.as_array_mut().ok_or_else(|| format!("hooks.{event} is not a list"))?;
+        // Permission prompts wait for an answer on the island, so they need longer.
+        let timeout = if *event == "PermissionRequest" { spec.timeout * 12 } else { spec.timeout };
         let mut group = json!({
-            "hooks": [{ "type": "command", "command": command, "timeout": spec.timeout }]
+            "hooks": [{ "type": "command", "command": command, "timeout": timeout }]
         });
         if let Some(m) = matcher {
             group.as_object_mut().unwrap().insert("matcher".into(), json!(m));
@@ -355,6 +358,14 @@ mod tests {
     fn rejects_non_object_config() {
         let mut c = json!([1, 2]);
         assert!(merge_ours(&mut c, Agent::Claude, "cloudy-hook claude").is_err());
+    }
+
+    #[test]
+    fn permission_hook_gets_a_long_timeout() {
+        let mut c = json!({});
+        merge_ours(&mut c, Agent::Claude, "cloudy-hook claude").unwrap();
+        assert_eq!(c["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"], 60);
+        assert_eq!(c["hooks"]["Stop"][0]["hooks"][0]["timeout"], 5);
     }
 
     #[test]

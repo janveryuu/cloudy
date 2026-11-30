@@ -32,6 +32,53 @@ pub struct Envelope {
     pub notification: Option<String>,
 }
 
+/// A permission prompt shown on the island. `preview` is the command, path
+/// or URL being approved, shown locally so the user knows what they allow.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PermissionAsk {
+    pub v: u8,
+    pub agent: String,
+    pub session_id: Option<String>,
+    pub project: Option<String>,
+    pub tool: Option<String>,
+    pub preview: Option<String>,
+}
+
+/// Pull a short, human-readable summary out of a tool input.
+pub fn preview_of(tool_input: &Value) -> Option<String> {
+    let pick = ["command", "cmd", "file_path", "path", "url", "pattern", "query", "description"];
+    let text = pick
+        .iter()
+        .find_map(|k| tool_input.get(*k).and_then(Value::as_str).map(str::to_owned))
+        .or_else(|| tool_input.as_str().map(str::to_owned))
+        .or_else(|| match tool_input {
+            Value::Array(parts) => Some(parts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")),
+            _ => None,
+        })?;
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!one_line.is_empty()).then(|| truncate(&one_line, 160))
+}
+
+pub fn permission_ask(agent: &str, raw: &Value) -> PermissionAsk {
+    let env = sanitize(agent, raw);
+    let input = raw.get("tool_input").or_else(|| raw.get("toolInput")).or_else(|| raw.get("input")).unwrap_or(&Value::Null);
+    PermissionAsk { v: 1, agent: env.agent, session_id: env.session_id, project: env.project, tool: env.tool, preview: preview_of(input) }
+}
+
+/// The JSON an agent expects back from a PermissionRequest hook.
+pub fn decision_output(decision: &str) -> Option<String> {
+    let behavior = match decision {
+        "allow" => "allow",
+        "deny" => "deny",
+        _ => return None, // "ask" or timeout: let the agent show its own prompt
+    };
+    let mut d = serde_json::json!({ "behavior": behavior });
+    if behavior == "deny" {
+        d["message"] = Value::String("Denied from the Cloudy island.".into());
+    }
+    Some(serde_json::json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": d } }).to_string())
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Bridge {
     pub port: u16,
@@ -97,13 +144,17 @@ pub fn load_bridge() -> Option<Bridge> {
 
 /// POST the envelope to the app. Any failure is swallowed: the agent must never wait on us.
 pub fn send(bridge: &Bridge, envelope: &Envelope, timeout: Duration) -> Option<String> {
-    let body = serde_json::to_string(envelope).ok()?;
+    post(bridge, "/event", &serde_json::to_string(envelope).ok()?, timeout, timeout)
+}
+
+/// POST and wait up to `wait` for the reply (used for permission prompts).
+pub fn post(bridge: &Bridge, path: &str, body: &str, connect: Duration, wait: Duration) -> Option<String> {
     let addr = SocketAddr::from(([127, 0, 0, 1], bridge.port));
-    let mut stream = TcpStream::connect_timeout(&addr, timeout).ok()?;
-    stream.set_write_timeout(Some(timeout)).ok()?;
-    stream.set_read_timeout(Some(timeout)).ok()?;
+    let mut stream = TcpStream::connect_timeout(&addr, connect).ok()?;
+    stream.set_write_timeout(Some(connect)).ok()?;
+    stream.set_read_timeout(Some(wait)).ok()?;
     let request = format!(
-        "POST /event HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Cloudy-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Cloudy-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         bridge.token,
         body.len(),
         body
@@ -152,6 +203,26 @@ mod tests {
         let env = sanitize("gemini", &Value::Null);
         assert_eq!(env.event, "unknown");
         assert!(env.session_id.is_none());
+    }
+
+    #[test]
+    fn previews_commands_and_paths() {
+        assert_eq!(preview_of(&json!({"command": "npm   test
+ -- --watch"})).as_deref(), Some("npm test -- --watch"));
+        assert_eq!(preview_of(&json!({"file_path": "src/app.ts", "content": "SECRET"})).as_deref(), Some("src/app.ts"));
+        assert_eq!(preview_of(&json!(["git", "push"])).as_deref(), Some("git push"));
+        assert!(preview_of(&json!({"content": "x"})).is_none());
+        let long = "a".repeat(500);
+        assert_eq!(preview_of(&json!({"command": long})).unwrap().len(), 160);
+    }
+
+    #[test]
+    fn decision_json() {
+        let allow = decision_output("allow").unwrap();
+        assert!(allow.contains("\"behavior\":\"allow\"") && allow.contains("PermissionRequest"));
+        assert!(decision_output("deny").unwrap().contains("\"deny\""));
+        assert!(decision_output("ask").is_none());
+        assert!(decision_output("").is_none());
     }
 
     #[test]
