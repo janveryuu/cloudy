@@ -37,6 +37,39 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
      );
      CREATE INDEX clips_created ON clips(created_at DESC);",
+    // v2: game layer
+    "CREATE TABLE progress (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        xp_total INTEGER NOT NULL DEFAULT 0,
+        coins INTEGER NOT NULL DEFAULT 0,
+        streak_days INTEGER NOT NULL DEFAULT 0,
+        streak_last_day TEXT,
+        friendship INTEGER NOT NULL DEFAULT 0
+     );
+     INSERT INTO progress (id) VALUES (1);
+     CREATE TABLE ledger (
+        id INTEGER PRIMARY KEY,
+        reason TEXT NOT NULL,
+        xp INTEGER NOT NULL DEFAULT 0,
+        coins INTEGER NOT NULL DEFAULT 0,
+        ref TEXT UNIQUE,
+        day TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+     );
+     CREATE INDEX ledger_day_reason ON ledger(day, reason);
+     CREATE TABLE quests (
+        day TEXT NOT NULL,
+        quest_id TEXT NOT NULL,
+        progress INTEGER NOT NULL DEFAULT 0,
+        goal INTEGER NOT NULL,
+        claimed INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, quest_id)
+     );
+     CREATE TABLE inventory (
+        item_id TEXT PRIMARY KEY,
+        acquired_at INTEGER NOT NULL,
+        equipped INTEGER NOT NULL DEFAULT 0
+     );",
 ];
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {

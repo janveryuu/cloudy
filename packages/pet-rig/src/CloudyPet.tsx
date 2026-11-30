@@ -33,6 +33,8 @@ export interface CloudyPetProps {
   size?: number;
   className?: string;
   title?: string;
+  /** Tight framing around the body, for avatars and icons. */
+  portrait?: boolean;
 }
 
 export const CloudyPet = memo(function CloudyPet({
@@ -40,6 +42,7 @@ export const CloudyPet = memo(function CloudyPet({
   size = 192,
   className,
   title = "Cloudy",
+  portrait = false,
 }: CloudyPetProps) {
   const uid = useId().replace(/:/g, "");
   const lift = Math.max(0, -pose.bob);
@@ -51,9 +54,9 @@ export const CloudyPet = memo(function CloudyPet({
 
   return (
     <svg
-      viewBox="-26 -30 52 46"
+      viewBox={portrait ? "-12.5 -12 25 22" : "-26 -30 52 46"}
       width={size}
-      height={(size * 46) / 52}
+      height={portrait ? (size * 22) / 25 : (size * 46) / 52}
       className={className}
       role="img"
       aria-label={`${title}, ${describe(pose)}`}

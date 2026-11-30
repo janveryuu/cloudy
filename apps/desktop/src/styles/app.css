@@ -39,7 +39,8 @@ body {
 /* Transparent windows (pet, island, cut-in) must not paint a background. */
 html[data-window="pet"] body,
 html[data-window="island"] body,
-html[data-window="cutin"] body {
+html[data-window="cutin"] body,
+html[data-window="menu"] body {
   background: transparent;
   overflow: hidden;
 }

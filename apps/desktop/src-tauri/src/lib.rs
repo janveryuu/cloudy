@@ -1,6 +1,7 @@
 mod activity;
 mod agents;
 mod focus;
+mod game;
 mod island;
 mod media;
 mod mixer;
@@ -33,6 +34,7 @@ pub fn run() {
             island::island_set_mode,
             island::open_window,
             island::app_quit,
+            island::menu_open,
             media::media_state,
             media::media_command,
             mixer::mixer_state,
@@ -51,7 +53,10 @@ pub fn run() {
             reminders::reminders_set,
             reminders::reminder_respond,
             reminders::reminder_preview,
-            reminders::cutin_done
+            reminders::cutin_done,
+            game::game_state,
+            game::game_claim,
+            game::game_event
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -91,7 +96,17 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("Cloudy")
         .menu(&menu)
-        .show_menu_on_left_click(true)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let _ = island::menu_open(tray.app_handle().clone());
+            }
+        })
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "lab" => {
                 if let Some(w) = app.get_webview_window("lab") {

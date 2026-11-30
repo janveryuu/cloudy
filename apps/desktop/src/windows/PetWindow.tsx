@@ -111,6 +111,8 @@ export function PetWindow() {
   // Eyes follow the cursor; strokes over the body are pats; hovering opens the cards.
   useEffect(() => {
     let lastX: number | null = null;
+    let lastPats = engine.patCount;
+    let lastPatSent = 0;
     let openTimer = 0;
     let closeTimer = 0;
     const un = getCurrentWebviewWindow().listen<CursorPayload>("overlay://cursor", ({ payload }) => {
@@ -124,7 +126,15 @@ export function PetWindow() {
         payload.x >= body.x && payload.x <= body.x + body.width && payload.y >= body.y && payload.y <= body.y + body.height;
 
       if (overBody && !press.current) {
-        if (lastX !== null) engine.stroke(payload.x - lastX);
+        if (lastX !== null) {
+          engine.stroke(payload.x - lastX);
+          const now = performance.now();
+          if (engine.patCount > lastPats && now - lastPatSent > 1500) {
+            lastPats = engine.patCount;
+            lastPatSent = now;
+            void invoke("game_event", { kind: "pat" }).catch(() => undefined);
+          }
+        }
         lastX = payload.x;
       } else {
         lastX = null;
@@ -255,6 +265,10 @@ export function PetWindow() {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          void invoke("menu_open").catch(() => undefined);
+        }}
       >
         <CloudyPet pose={pose} size={PET_SIZE} />
       </div>

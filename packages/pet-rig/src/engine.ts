@@ -117,6 +117,8 @@ export class PetEngine {
   private performing: { kind: Performance; until: number; since: number } | null = null;
 
   reducedMotion = false;
+  /** Completed pat strokes since start (for quests). */
+  patCount = 0;
 
   // ---------------------------------------------------------------- inputs
 
@@ -159,6 +161,7 @@ export class PetEngine {
     }
     if (this.strokeTravel >= STROKE_MIN_TRAVEL) {
       this.patLevel = Math.min(1, this.patLevel + PAT_PER_STROKE);
+      this.patCount += 1;
       this.touch();
       kick(this.squash, -2.2);
       this.spawn("heart", rand(-8, 8), -12, 1.4);

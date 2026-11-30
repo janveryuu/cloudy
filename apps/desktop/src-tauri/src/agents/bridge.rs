@@ -85,7 +85,16 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 let url = req.url().to_owned();
                 let hub = app.state::<Hub>();
                 let changed = match url.as_str() {
-                    "/event" => serde_json::from_str::<Envelope>(&body).map(|env| hub.apply(&env)).unwrap_or(false),
+                    "/event" => match serde_json::from_str::<Envelope>(&body) {
+                        Ok(env) => {
+                            let (changed, finished) = hub.apply(&env);
+                            if let Some(reference) = finished {
+                                crate::game::record(&app, "agent_done", Some(&reference));
+                            }
+                            changed
+                        }
+                        Err(_) => false,
+                    },
                     "/statusline" => match serde_json::from_str::<Value>(&body) {
                         Ok(v) => {
                             let (effort, limits) = transcripts::parse_claude_statusline(&v, now_ms());
@@ -100,6 +109,11 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                         }
                         Err(_) => false,
                     },
+                    #[cfg(debug_assertions)]
+                    "/debug/menu" => {
+                        let _ = crate::island::menu_open(app.clone());
+                        false
+                    }
                     // Debug builds only: trigger reminders for manual testing.
                     #[cfg(debug_assertions)]
                     u if u.starts_with("/debug/reminder/") => {

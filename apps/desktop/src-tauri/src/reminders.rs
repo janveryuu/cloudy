@@ -218,6 +218,10 @@ pub fn reminder_respond(app: AppHandle, rem: tauri::State<'_, Reminders>, kind: 
     if let Ok(mut s) = rem.0.lock() {
         s.respond(kind, &action, now_ms());
     }
+    if action == "done" {
+        let reason = serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+        crate::game::record(&app, &reason, None);
+    }
     let _ = app.emit("reminder://answered", serde_json::json!({ "kind": kind, "action": action }));
 }
 

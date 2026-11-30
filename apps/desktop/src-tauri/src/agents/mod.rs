@@ -56,8 +56,18 @@ impl Hub {
         Snapshot { sessions, focus, usage }
     }
 
-    pub fn apply(&self, env: &Envelope) -> bool {
-        self.store.lock().map(|mut s| s.apply(env, now_ms())).unwrap_or(false)
+    /// Apply a hook event. Returns (changed, finished-turn reference).
+    pub fn apply(&self, env: &Envelope) -> (bool, Option<String>) {
+        let Ok(mut s) = self.store.lock() else { return (false, None) };
+        let key = model::Agent::parse(&env.agent).map(|a| (a, env.session_id.clone().unwrap_or_else(|| "default".into())));
+        let before = key.as_ref().and_then(|k| s.sessions.get(k)).map(|x| x.status);
+        let now = now_ms();
+        let changed = s.apply(env, now);
+        let after = key.as_ref().and_then(|k| s.sessions.get(k)).map(|x| x.status);
+        let finished = (after == Some(model::Status::Done) && before != Some(model::Status::Done))
+            .then(|| key.map(|(a, id)| format!("agent:{a:?}:{id}:{now}")))
+            .flatten();
+        (changed, finished)
     }
 
     pub fn set_usage(&self, limits: UsageLimits) -> bool {

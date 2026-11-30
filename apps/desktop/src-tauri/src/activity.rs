@@ -51,14 +51,23 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Arc<Counters> {
     let c = counters.clone();
     thread::Builder::new()
         .name("cloudy-activity-emit".into())
-        .spawn(move || loop {
-            thread::sleep(Duration::from_millis(33));
-            let keys = c.keys.swap(0, Ordering::Relaxed);
-            let scroll = c.scroll.swap(0, Ordering::Relaxed);
-            if !c.enabled.load(Ordering::Relaxed) || (keys == 0 && scroll == 0) {
-                continue;
+        .spawn(move || {
+            let mut last_active_minute = 0i64;
+            loop {
+                thread::sleep(Duration::from_millis(33));
+                let keys = c.keys.swap(0, Ordering::Relaxed);
+                let scroll = c.scroll.swap(0, Ordering::Relaxed);
+                if !c.enabled.load(Ordering::Relaxed) || (keys == 0 && scroll == 0) {
+                    continue;
+                }
+                let _ = app.emit("input://activity", ActivityEvent { keys, scroll });
+                // Count each minute with any activity toward "stay active" quests.
+                let minute = crate::agents::now_ms() / 60_000;
+                if minute != last_active_minute {
+                    last_active_minute = minute;
+                    crate::game::record(&app, "active_minute", None);
+                }
             }
-            let _ = app.emit("input://activity", ActivityEvent { keys, scroll });
         })
         .ok();
 

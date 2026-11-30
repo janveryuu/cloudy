@@ -68,3 +68,34 @@ pub fn open_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
 pub fn app_quit(app: tauri::AppHandle) {
     app.exit(0);
 }
+
+pub const MENU_LABEL: &str = "menu";
+
+/// Open the menu card next to the pet (or the tray), keeping it on screen.
+#[tauri::command]
+pub fn menu_open<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    use tauri::Manager;
+    let menu = app.get_webview_window(MENU_LABEL).ok_or("menu window missing")?;
+    if menu.is_visible().unwrap_or(false) {
+        return menu.hide().map_err(|e| e.to_string());
+    }
+    let msize = menu.outer_size().map_err(|e| e.to_string())?;
+    if let Some(pet) = app.get_webview_window(crate::pet_window::PET_LABEL) {
+        if let (Ok(p), Ok(ps), Ok(Some(mon))) = (pet.outer_position(), pet.outer_size(), pet.current_monitor()) {
+            // Centre over the pet, sitting above it, clamped to the monitor.
+            let mx = mon.position().x;
+            let my = mon.position().y;
+            let mw = mon.size().width as i32;
+            let mh = mon.size().height as i32;
+            let mut x = p.x + ps.width as i32 / 2 - msize.width as i32 / 2;
+            let mut y = p.y + ps.height as i32 - (ps.height as f64 * 0.75) as i32 - msize.height as i32;
+            x = x.clamp(mx + 8, mx + mw - msize.width as i32 - 8);
+            if y < my + 8 {
+                y = (p.y + ps.height as i32).min(my + mh - msize.height as i32 - 8);
+            }
+            menu.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+        }
+    }
+    menu.show().map_err(|e| e.to_string())?;
+    menu.set_focus().map_err(|e| e.to_string())
+}

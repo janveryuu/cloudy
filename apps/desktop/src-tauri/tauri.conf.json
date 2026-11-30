@@ -58,6 +58,20 @@
         "visible": false
       },
       {
+        "label": "menu",
+        "url": "index.html?window=menu",
+        "title": "Cloudy menu",
+        "width": 320,
+        "height": 500,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false
+      },
+      {
         "label": "lab",
         "url": "index.html?window=lab",
         "title": "Cloudy pet lab",

@@ -251,10 +251,15 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             thread::sleep(Duration::from_millis(250));
             let focus = app.state::<Focus>();
             let Ok(mut s) = focus.0.lock() else { continue };
-            if let Some(done) = s.tick(crate::agents::now_ms()) {
+            let now = crate::agents::now_ms();
+            if let Some(done) = s.tick(now) {
                 crate::reminders::play_cutin(&app, phase_cutin(done.next, &s));
-                let _ = app.emit("focus://phase-done", done);
+                let _ = app.emit("focus://phase-done", done.clone());
                 emit_state(&app, &s);
+                if done.finished == Phase::Work {
+                    drop(s);
+                    crate::game::record(&app, "focus", Some(&format!("focus:{now}")));
+                }
             }
         })
         .ok();
