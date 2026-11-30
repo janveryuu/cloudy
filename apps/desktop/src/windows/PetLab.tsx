@@ -70,7 +70,7 @@ export function PetLab() {
         </header>
 
         <div className="relative flex-1 px-8 pb-0 pt-4">
-          <PetStage agentStatus={status} effort={effort} reducedMotion={reducedMotion} size={440} equipped={WEAR} />
+          <PetStage agentStatus={status} effort={effort} reducedMotion={reducedMotion} size={440} equipped={WEAR} kind={KIND} />
         </div>
 
         {/* Taskbar strip: the pet's home turf */}
@@ -221,6 +221,9 @@ export function PetLab() {
     </div>
   );
 }
+
+/** Preview other pets with ?kind=puff|nova|mochi */
+const KIND = readParam("kind", ["cloudy", "puff", "nova", "mochi"] as const, "cloudy");
 
 /** Preview outfits with ?wear=party_hat,coffee,kitten */
 const WEAR = (new URLSearchParams(location.search).get("wear") ?? "").split(",").filter(Boolean);

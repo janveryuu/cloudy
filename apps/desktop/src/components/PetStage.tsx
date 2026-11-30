@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { CloudyPet, usePetEngine, type AgentStatus, type Effort } from "@cloudy/pet-rig";
+import { CloudyPet, usePetEngine, type AgentStatus, type Effort, type PetKind } from "@cloudy/pet-rig";
 
 interface PetStageProps {
   agentStatus: AgentStatus;
@@ -9,6 +9,7 @@ interface PetStageProps {
   /** Listen for keys and wheel on the whole window (the browser lab). */
   captureGlobalInput?: boolean;
   equipped?: readonly string[];
+  kind?: PetKind;
 }
 
 const DRAG_THRESHOLD = 4;
@@ -18,7 +19,7 @@ const DRAG_THRESHOLD = 4;
  * into engine input. In the desktop build the same events arrive from the
  * Rust core instead (counts only, never key identities).
  */
-export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captureGlobalInput = true, equipped }: PetStageProps) {
+export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captureGlobalInput = true, equipped, kind }: PetStageProps) {
   const { pose, engine } = usePetEngine({ agentStatus, effort, reducedMotion });
   const stageRef = useRef<HTMLDivElement>(null);
   const petRef = useRef<HTMLDivElement>(null);
@@ -151,7 +152,7 @@ export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captu
         onPointerCancel={onPointerUp}
         onPointerLeave={() => (lastHoverX.current = null)}
       >
-        <CloudyPet pose={pose} size={size} equipped={equipped} />
+        <CloudyPet pose={pose} size={size} equipped={equipped} kind={kind} />
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { memo, useId, type CSSProperties } from "react";
 import type { Particle, Pose } from "./engine";
-import type { Expression } from "./types";
+import type { Expression, PetKind } from "./types";
 import { effortProfile } from "./effort";
 import { AuraLayer, BackLayer, FaceLayer, FriendLayer, HandsLayer, HeadLayer, slotOf, type Slot } from "./Accessories";
 
@@ -38,6 +38,8 @@ export interface CloudyPetProps {
   portrait?: boolean;
   /** Equipped accessory ids (one per slot). */
   equipped?: readonly string[];
+  /** Which pet to draw. Cloudy (Claude), Puff (Codex), Nova (Gemini), Mochi (default). */
+  kind?: PetKind;
 }
 
 export const CloudyPet = memo(function CloudyPet({
@@ -47,6 +49,7 @@ export const CloudyPet = memo(function CloudyPet({
   title = "Cloudy",
   portrait = false,
   equipped = [],
+  kind = "cloudy",
 }: CloudyPetProps) {
   const wear: Partial<Record<Slot, string>> = {};
   for (const id of equipped) {
@@ -55,7 +58,9 @@ export const CloudyPet = memo(function CloudyPet({
   }
   const moving = pose.action !== "idle" && pose.action !== "sleep";
   const uid = useId().replace(/:/g, "");
-  const lift = Math.max(0, -pose.bob);
+  // Nova never touches the ground: it hovers and drifts.
+  const hover = kind === "nova" ? -2.6 + Math.sin(pose.time * 1.8) * 0.9 : 0;
+  const lift = Math.max(0, -(pose.bob + hover));
   const shadowScale = Math.max(0.55, 1 - lift * 0.05);
   const effort = effortProfile(pose.effort);
   const typing =
@@ -109,63 +114,10 @@ export const CloudyPet = memo(function CloudyPet({
       {/* Orbs behind the body (back half of the orbit) */}
       <Orbs pose={pose} front={false} />
 
-      <g transform={`translate(${pose.shakeX} ${pose.bob})`}>
+      <g transform={`translate(${pose.shakeX} ${pose.bob + hover})`}>
         <g transform={`rotate(${pose.tilt} 0 8) translate(0 8) scale(${pose.squashX} ${pose.squashY}) translate(0 -8)`}>
           <BackLayer id={wear.back} t={pose.time} moving={moving} />
-          {/* Legs */}
-          {LEG_X.map((x, i) => (
-            <rect
-              key={x}
-              x={x}
-              y={5 - (pose.legs[i] ?? 0) * 1.8}
-              width={2}
-              height={3}
-              fill={C.bodyShade}
-              stroke={C.ink}
-              strokeWidth={0.8}
-              strokeLinejoin="miter"
-            />
-          ))}
-
-          {/* Arms (pivot at the shoulder) */}
-          <rect
-            x={-10.4}
-            y={-2}
-            width={2.6}
-            height={2.4}
-            fill={C.body}
-            stroke={C.ink}
-            strokeWidth={0.8}
-            transform={`translate(${-(pose.arms[0] ?? 0) * 0.6} ${-(pose.arms[0] ?? 0) * 3.2})`}
-          />
-          <rect
-            x={7.8}
-            y={-2}
-            width={2.6}
-            height={2.4}
-            fill={C.body}
-            stroke={C.ink}
-            strokeWidth={0.8}
-            transform={`translate(${(pose.arms[1] ?? 0) * 0.6} ${-(pose.arms[1] ?? 0) * 3.2})`}
-          />
-
-          {/* Body */}
-          <path d={BODY_PATH} fill={C.body} stroke={C.ink} strokeWidth={0.9} strokeLinejoin="miter" />
-          <rect x={-7} y={-6} width={14} height={1} fill={C.bodyLight} />
-          <rect x={-6} y={-5} width={2} height={1} fill={C.bodyLight} />
-          <rect x={-7} y={3} width={14} height={1} fill={C.bodyShade} />
-
-          {/* Cloud tuft (hidden under hats) */}
-          <g display={wear.head ? "none" : undefined} transform={`translate(3.5 -8.2) rotate(${Math.sin(pose.time * 2.4) * 4})`}>
-            <path
-              d="M -2.5 0 H -3 V -1 H -2 V -2 H 0 V -2.6 H 1.6 V -1.6 H 2.6 V -0.6 H 3 V 0.6 H -2.5 Z"
-              fill={C.cloud}
-              stroke={C.ink}
-              strokeWidth={0.6}
-              strokeLinejoin="miter"
-            />
-            <rect x={-2} y={-0.4} width={4.4} height={0.7} fill={C.cloudShade} />
-          </g>
+          <Body kind={kind} pose={pose} hideTuft={!!wear.head} />
 
           <Face expression={pose.expression} pose={pose} browAngle={effort.brow} />
           <FaceLayer id={wear.face} />
@@ -193,6 +145,156 @@ export const CloudyPet = memo(function CloudyPet({
     </svg>
   );
 });
+
+
+// ------------------------------------------------------------------ bodies
+
+const PALETTE: Record<PetKind, { body: string; light: string; shade: string }> = {
+  cloudy: { body: C.body, light: C.bodyLight, shade: C.bodyShade },
+  puff: { body: "#A8EBCB", light: "#D3F7E6", shade: "#74CFA4" },
+  nova: { body: "#9D8CFF", light: "#C9BFFF", shade: "#7462E8" },
+  mochi: { body: "#FFFFFF", light: "#FFFFFF", shade: "#E9E4F5" },
+};
+
+function Body({ kind, pose, hideTuft }: { kind: PetKind; pose: Pose; hideTuft: boolean }) {
+  const p = PALETTE[kind];
+  const armL = pose.arms[0] ?? 0;
+  const armR = pose.arms[1] ?? 0;
+  switch (kind) {
+    case "puff":
+      return (
+        <g>
+          {/* stubby feet */}
+          {[-4.5, 2.5].map((x, i) => (
+            <rect key={x} x={x} y={4.6 - (pose.legs[i * 2] ?? 0) * 1.6} width={2.4} height={2.6} rx={1} fill={p.shade} stroke={C.ink} strokeWidth={0.7} />
+          ))}
+          <circle cx={-9} cy={-0.6 - armL * 3} r={1.5} fill={p.body} stroke={C.ink} strokeWidth={0.7} />
+          <circle cx={9} cy={-0.6 - armR * 3} r={1.5} fill={p.body} stroke={C.ink} strokeWidth={0.7} />
+          {/* cloud body: overlapping puffs */}
+          <path
+            d="M -7.6 5 Q -9.8 5 -9.6 2 Q -10.4 -1.6 -7.4 -2.6 Q -7.6 -7 -3.4 -7.2 Q -1.4 -9.8 1.8 -8.4 Q 5.4 -9 6.4 -5.4 Q 10 -4.6 9.4 -0.8 Q 10.6 2.4 7.8 5 Z"
+            fill={p.body}
+            stroke={C.ink}
+            strokeWidth={0.85}
+            strokeLinejoin="round"
+          />
+          <path d="M -5.6 -5.2 Q -3.4 -7 -1 -6.4" fill="none" stroke={p.light} strokeWidth={1.1} strokeLinecap="round" />
+          <path d="M -7.4 3.6 H 7.2" stroke={p.shade} strokeWidth={1} strokeLinecap="round" />
+          {/* terminal-cursor tuft */}
+          {!hideTuft && (
+            <g transform="translate(1.6 -9.6)">
+              <rect x={-0.4} y={-2.2} width={2.6} height={0.9} fill={C.ink} opacity={Math.floor(pose.time * 1.6) % 2 === 0 ? 1 : 0.25} />
+              <path d="M -2.6 -3 L -1 -1.8 L -2.6 -0.6" fill="none" stroke={C.ink} strokeWidth={0.7} strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          )}
+        </g>
+      );
+    case "nova": {
+      const twinkle = 0.5 + Math.sin(pose.time * 3) * 0.5;
+      return (
+        <g>
+          {/* sparkle trail instead of feet */}
+          {[0, 1, 2].map((i) => (
+            <circle key={i} cx={Math.sin(pose.time * 2 + i) * 2} cy={7 + i * 1.6} r={0.7 - i * 0.18} fill={p.light} opacity={0.8 - i * 0.25} />
+          ))}
+          <circle cx={-9.6} cy={-1 - armL * 3} r={1.3} fill={p.body} stroke={C.ink} strokeWidth={0.6} />
+          <circle cx={9.6} cy={-1 - armR * 3} r={1.3} fill={p.body} stroke={C.ink} strokeWidth={0.6} />
+          {/* four-point star body with a round middle */}
+          <path
+            d="M 0 -12 Q 1.8 -6.6 5.6 -6 Q 8.8 -5.2 11 -1 Q 8.8 3 5.6 3.8 Q 1.8 4.6 0 8 Q -1.8 4.6 -5.6 3.8 Q -8.8 3 -11 -1 Q -8.8 -5.2 -5.6 -6 Q -1.8 -6.6 0 -12 Z"
+            fill={p.body}
+            stroke={C.ink}
+            strokeWidth={0.85}
+            strokeLinejoin="round"
+          />
+          <ellipse cx={0} cy={-1} rx={6.4} ry={5.2} fill={p.light} opacity={0.35} />
+          <path d="M -0.4 -10 Q 0.6 -7.4 2 -6.8" fill="none" stroke="#fff" strokeWidth={0.7} strokeLinecap="round" opacity={0.8} />
+          {!hideTuft && (
+            <path
+              d="M 7 -9 l 0.5 1.2 l 1.2 0.5 l -1.2 0.5 l -0.5 1.2 l -0.5 -1.2 l -1.2 -0.5 l 1.2 -0.5 Z"
+              fill="#FFE066"
+              opacity={0.5 + twinkle * 0.5}
+            />
+          )}
+        </g>
+      );
+    }
+    case "mochi":
+      return (
+        <g>
+          <path
+            d="M -8 6 V -1 Q -8 -8 0 -8 Q 8 -8 8 -1 V 6 Q 6 4.4 4 6 Q 2 4.4 0 6 Q -2 4.4 -4 6 Q -6 4.4 -8 6 Z"
+            fill={p.body}
+            stroke="#3B2A25"
+            strokeWidth={0.9}
+            strokeLinejoin="round"
+          />
+          <circle cx={-8.6} cy={0.4 - armL * 3} r={1.3} fill={p.body} stroke="#3B2A25" strokeWidth={0.7} />
+          <circle cx={8.6} cy={0.4 - armR * 3} r={1.3} fill={p.body} stroke="#3B2A25" strokeWidth={0.7} />
+        </g>
+      );
+    default:
+      return (
+        <g>
+          {/* Legs */}
+          {LEG_X.map((x, i) => (
+            <rect
+              key={x}
+              x={x}
+              y={5 - (pose.legs[i] ?? 0) * 1.8}
+              width={2}
+              height={3}
+              fill={p.shade}
+              stroke={C.ink}
+              strokeWidth={0.8}
+              strokeLinejoin="miter"
+            />
+          ))}
+
+          {/* Arms (pivot at the shoulder) */}
+          <rect
+            x={-10.4}
+            y={-2}
+            width={2.6}
+            height={2.4}
+            fill={p.body}
+            stroke={C.ink}
+            strokeWidth={0.8}
+            transform={`translate(${-(pose.arms[0] ?? 0) * 0.6} ${-(pose.arms[0] ?? 0) * 3.2})`}
+          />
+          <rect
+            x={7.8}
+            y={-2}
+            width={2.6}
+            height={2.4}
+            fill={p.body}
+            stroke={C.ink}
+            strokeWidth={0.8}
+            transform={`translate(${(pose.arms[1] ?? 0) * 0.6} ${-(pose.arms[1] ?? 0) * 3.2})`}
+          />
+
+          {/* Body */}
+          <path d={BODY_PATH} fill={p.body} stroke={C.ink} strokeWidth={0.9} strokeLinejoin="miter" />
+          <rect x={-7} y={-6} width={14} height={1} fill={p.light} />
+          <rect x={-6} y={-5} width={2} height={1} fill={p.light} />
+          <rect x={-7} y={3} width={14} height={1} fill={p.shade} />
+
+          {/* Cloud tuft (hidden under hats) */}
+          <g display={hideTuft ? "none" : undefined} transform={`translate(3.5 -8.2) rotate(${Math.sin(pose.time * 2.4) * 4})`}>
+            <path
+              d="M -2.5 0 H -3 V -1 H -2 V -2 H 0 V -2.6 H 1.6 V -1.6 H 2.6 V -0.6 H 3 V 0.6 H -2.5 Z"
+              fill={C.cloud}
+              stroke={C.ink}
+              strokeWidth={0.6}
+              strokeLinejoin="miter"
+            />
+            <rect x={-2} y={-0.4} width={4.4} height={0.7} fill={C.cloudShade} />
+          </g>
+
+        </g>
+      );
+  }
+}
 
 // ------------------------------------------------------------------- face
 

@@ -4,10 +4,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { CloudyPet, usePetEngine } from "@cloudy/pet-rig";
+import { CloudyPet, usePetEngine, type PetKind } from "@cloudy/pet-rig";
 import { SessionsCard, UsageCard } from "../components/AgentCards";
 import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble";
-import { focusFor, useAgentSnapshot } from "../lib/agents";
+import { focusFor, useAgentSnapshot, type PetFocus } from "../lib/agents";
 import { useShop } from "../lib/shop";
 import { useTheme } from "../lib/theme";
 
@@ -46,6 +46,12 @@ export function PetWindow() {
   const snapshot = useAgentSnapshot();
   const shop = useShop();
   const focus = focusFor(snapshot, "claude");
+  // Codex and Gemini get their own pets while they have something going on.
+  const companions: { kind: PetKind; focus: PetFocus }[] = [];
+  const codex = focusFor(snapshot, "codex");
+  if (codex.status !== "idle" || codex.workingCount > 0) companions.push({ kind: "puff", focus: codex });
+  const gemini = [focusFor(snapshot, "gemini"), focusFor(snapshot, "antigravity")].find((f) => f.status !== "idle" || f.workingCount > 0);
+  if (gemini) companions.push({ kind: "nova", focus: gemini });
   const { pose, engine } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
   const svgWrap = useRef<HTMLDivElement>(null);
   const usageRef = useRef<HTMLDivElement>(null);
@@ -252,12 +258,23 @@ export function PetWindow() {
             <motion.div key="reminder" {...card("left")}>
               <ReminderBubble ref={bubbleRef} kind={reminder} onDone={() => answer("done")} onSnooze={() => answer("snooze")} />
             </motion.div>
+          ) : cardsOpen ? (
+            <motion.div key="usage" {...card("left")}>
+              <UsageCard ref={usageRef} usage={snapshot.usage} />
+            </motion.div>
           ) : (
-            cardsOpen && (
-              <motion.div key="usage" {...card("left")}>
-                <UsageCard ref={usageRef} usage={snapshot.usage} />
-              </motion.div>
-            )
+            <motion.div
+              key="companions"
+              className="flex items-end gap-1"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ type: "spring", stiffness: 420, damping: 30 }}
+            >
+              {companions.map((c) => (
+                <Companion key={c.kind} kind={c.kind} focus={c.focus} />
+              ))}
+            </motion.div>
           )}
         </AnimatePresence>
       </div>
@@ -313,4 +330,10 @@ async function restorePosition() {
       saved.y < m.position.y + m.size.height - 60,
   );
   if (onScreen) await getCurrentWindow().setPosition(new PhysicalPosition(saved.x, saved.y));
+}
+
+/** A smaller pet that mirrors another agent's state next to Cloudy. */
+function Companion({ kind, focus }: { kind: PetKind; focus: PetFocus }) {
+  const { pose } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
+  return <CloudyPet pose={pose} size={120} kind={kind} title={kind === "puff" ? "Puff" : "Nova"} />;
 }
