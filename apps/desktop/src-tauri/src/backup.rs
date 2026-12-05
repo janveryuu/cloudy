@@ -237,11 +237,6 @@ fn local_backup<R: Runtime>(app: &AppHandle<R>, prefix: &str) -> Result<PathBuf,
     Ok(path)
 }
 
-/// Keep a local copy of current data before something replaces it.
-pub fn safety_copy<R: Runtime>(app: &AppHandle<R>, prefix: &str) -> Result<PathBuf, String> {
-    local_backup(app, prefix)
-}
-
 fn with_conn<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
     let store = app.try_state::<Store>().ok_or(STARTING)?;
     let conn = store.0.lock().map_err(|e| e.to_string())?;

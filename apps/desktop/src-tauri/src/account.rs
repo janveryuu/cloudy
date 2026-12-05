@@ -45,9 +45,9 @@ struct Session {
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Totals {
-    pub(crate) xp: i64,
-    pub(crate) coins: i64,
-    pub(crate) saved_at: Option<i64>,
+    xp: i64,
+    coins: i64,
+    saved_at: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -165,7 +165,7 @@ fn display_name(user: &Value) -> String {
         .unwrap_or_else(|| "Cloudy friend".into())
 }
 
-pub(crate) fn totals_of(slot_game: Option<&Value>) -> Totals {
+fn totals_of(slot_game: Option<&Value>) -> Totals {
     let row = slot_game.and_then(|g| g.get("progress")).and_then(|p| p.get(0));
     Totals {
         xp: row.and_then(|r| r["xp_total"].as_i64()).unwrap_or(0),
@@ -191,7 +191,7 @@ fn conn_do<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&rusqlite::Connecti
 }
 
 /// Current payload per sync slot, with the ledger trimmed to recent days.
-pub(crate) fn local_payloads<R: Runtime>(app: &AppHandle<R>) -> Result<Map<String, Value>, String> {
+fn local_payloads<R: Runtime>(app: &AppHandle<R>) -> Result<Map<String, Value>, String> {
     let mut data = conn_do(app, |c| backup::snapshot(c, SYNC_SLOTS).map_err(|e| e.to_string()))?;
     let cutoff = now_ms() - LEDGER_DAYS * 86_400_000;
     if let Some(rows) = data.get_mut("game").and_then(|g| g.get_mut("ledger")).and_then(Value::as_array_mut) {
@@ -208,7 +208,7 @@ fn set_setting<R: Runtime>(app: &AppHandle<R>, key: &str, value: &str) {
     let _ = conn_do(app, |c| store::set_setting(c, key, value).map_err(|e| e.to_string()));
 }
 
-pub(crate) fn device_id<R: Runtime>(app: &AppHandle<R>) -> String {
+fn device_id<R: Runtime>(app: &AppHandle<R>) -> String {
     if let Some(id) = setting(app, "device.id") {
         return id;
     }
@@ -306,13 +306,6 @@ fn live_session<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
         }
         Err(e) => Err(e),
     }
-}
-
-/// Signed in on this PC (live session or a stored refresh token).
-pub fn is_signed_in<R: Runtime>(app: &AppHandle<R>) -> bool {
-    configured().is_some()
-        && (app.try_state::<AccountState>().is_some_and(|s| s.session.lock().map(|g| g.is_some()).unwrap_or(false))
-            || keyring_entry().is_some_and(|e| e.get_password().is_ok()))
 }
 
 pub fn clear_session<R: Runtime>(app: &AppHandle<R>) {

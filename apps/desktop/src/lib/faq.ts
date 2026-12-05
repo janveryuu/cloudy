@@ -38,9 +38,9 @@ export const FAQ: FaqItem[] = [
   },
   {
     q: "How do I move my progress to a new PC?",
-    a: "Open Data & privacy, choose Use OneDrive (or any folder that Google Drive or Dropbox syncs), and pick the same folder on the other PC. Or save a backup file on the old PC and restore it on the new one.",
+    a: "Open Data & privacy and sign in with GitHub or Google on both PCs; Cloudy keeps them in sync. Or save a backup file on the old PC and restore it on the new one.",
     show: { label: "Data & privacy", view: "data" },
-    tags: "sync cloud onedrive google drive dropbox folder transfer backup restore",
+    tags: "sync cloud account sign in transfer backup restore",
   },
   {
     q: "What happens if I play on two PCs?",
@@ -83,7 +83,7 @@ export const FAQ: FaqItem[] = [
   },
   {
     q: "Where is my data stored?",
-    a: "On this PC, in Cloudy's app data folder. If you turn on sync, your level, coins, wardrobe, farm and settings are also saved in the folder you picked. Notes, clipboard history and agent activity never leave this PC.",
+    a: "On this PC, in Cloudy's app data folder. If you sign in, your level, coins, wardrobe, farm and settings are also kept in your cloud save. Notes, clipboard history and agent activity never leave this PC.",
     show: { label: "Data & privacy", view: "data" },
     tags: "privacy storage files",
   },
@@ -95,7 +95,7 @@ export const FAQ: FaqItem[] = [
   },
   {
     q: "Does Cloudy need an account?",
-    a: "No. Everything works without one. Sync between PCs goes through a folder you already sync, like OneDrive, so there's nothing to sign up for.",
+    a: "No. Everything works without one. Sign in with GitHub or Google only if you want your progress on more than one PC.",
     show: { label: "Data & privacy", view: "data" },
     tags: "account sign in login",
   },

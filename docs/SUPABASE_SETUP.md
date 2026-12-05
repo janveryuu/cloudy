@@ -4,8 +4,7 @@
 checks pass, `delete-account` deployed, security advisor clean. URL and publishable key are baked
 in via `apps/desktop/src-tauri/.cargo/config.toml` and set as GitHub variables.
 **Left for the owner:** steps 2 below (GitHub/Google OAuth apps and redirect URLs), which need
-the owner's own accounts. Until a provider is on, the app hides its sign-in button and offers
-folder sync.
+the owner's own accounts. Until a provider is on, the app hides its sign-in button.
 
 Accounts are optional. A build without these settings works fully offline and
 the menu says cloud sync isn't available.

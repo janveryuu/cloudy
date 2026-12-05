@@ -15,7 +15,6 @@ mod reminders;
 mod settings;
 mod shop;
 mod store;
-mod sync;
 mod updates;
 mod windows;
 mod pet_window;
@@ -44,7 +43,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(account::AccountState::default())
         .manage(updates::UpdateState::default())
-        .manage(sync::SyncState::default())
         .manage(OverlayState::default())
         .invoke_handler(tauri::generate_handler![
             pet_window::set_hitboxes,
@@ -114,12 +112,7 @@ pub fn run() {
             diagnostics::diagnostics_file_issue,
             diagnostics::diagnostics_log,
             updates::update_available,
-            updates::update_install,
-            sync::sync_status,
-            sync::sync_choose_folder,
-            sync::sync_now,
-            sync::sync_stop,
-            sync::sync_resolve
+            updates::update_install
         ])
         .setup(|app| {
             diagnostics::install_panic_hook(app.handle());
@@ -144,7 +137,6 @@ pub fn run() {
             backup::start(app.handle());
             account::start(app.handle());
             updates::start(app.handle());
-            sync::start(app.handle());
             if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
                 island::place_notch(&island)?;
                 island.show()?;

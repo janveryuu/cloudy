@@ -68,11 +68,16 @@ export function AccountSection() {
     return <div className="h-[92px] animate-pulse rounded-[12px] bg-surface-2" aria-label="Loading account" />;
   }
 
-  // Folder sync covers this build; accounts only show when a server is configured.
+  // Accounts only show when a server is configured in this build.
   if (!status.configured) return null;
   const providers = (status.providers ?? ["github", "google"]).filter((p): p is "github" | "google" => p === "github" || p === "google");
-  // No sign-in switched on yet: folder sync below covers syncing.
-  if (!status.signedIn && providers.length === 0) return null;
+  if (!status.signedIn && providers.length === 0) {
+    return (
+      <p className="rounded-[12px] bg-surface-2 px-3 py-2.5 text-[0.76rem] leading-snug text-muted">
+        Cloud sync is getting ready. Backups below work in the meantime.
+      </p>
+    );
+  }
 
   const error = localError ?? status.error;
 

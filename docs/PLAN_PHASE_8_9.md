@@ -1,6 +1,7 @@
 # Cloudy — Implementation plan for Phases 8 and 9
 
 > Date: 2026-12-05. Status: **plan only, waiting for approval.**
+> Update 2026-12-05: a folder-sync version (Option A) was built, then removed at the owner's request; sync is Supabase sign-in only.
 > Decided 2026-12-05: **8.3 = Option B (Supabase accounts, GitHub/Google sign-in)**; **public GitHub repo** for updater and bug reports.
 > Rule for this plan: **Cloudy is free and costs you USD 0 to run.** No payments, no licences, no paid services. No landing page yet.
 
