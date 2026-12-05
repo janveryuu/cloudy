@@ -40,7 +40,10 @@ jobs:
             crates/cloudy-hook
             apps/desktop/src-tauri
       - name: Hook helper
-        run: cargo test --manifest-path crates/cloudy-hook/Cargo.toml
+        run: |
+          cargo test --manifest-path crates/cloudy-hook/Cargo.toml
+          # The app bundles the release helper; its build script checks the file exists.
+          cargo build --release --manifest-path crates/cloudy-hook/Cargo.toml
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
