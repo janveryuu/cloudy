@@ -135,7 +135,7 @@ Legend: **[W]** from Wispy, **[N]** from Navisle, **[NEW]** our addition.
 - [NEW] Shareable pet card (PNG of your pet, level, outfit, stats) for social posts
 
 **Account & platform**
-- [NEW] Optional account, cloud save across PCs, restore purchases
+- [NEW] Optional account (GitHub/Google sign-in), cloud save across PCs
 - [N] Start with Windows, auto-update, signed installer, tray icon
 - [NEW] Onboarding (pick pet, connect agents, permissions explained), FAQ, in-app bug report
 - [NEW] Localisation-ready (English, Filipino first)
@@ -155,8 +155,7 @@ Legend: **[W]** from Wispy, **[N]** from Navisle, **[NEW]** our addition.
 | Optional later | **Rive** state machines for premium sets | Only if a designer joins; not needed for v1 |
 | State | **Zustand** (UI), Rust is source of truth; Tauri events push state to windows | Simple, fast |
 | Local DB | **SQLite** (WAL) in app data dir, migrations via `refinery`/`sqlx` | Offline-first; XP, items, farm, notes, clipboard, stats |
-| Cloud | **Supabase** (Auth, Postgres + RLS, Edge Functions, Storage private buckets) | Cloud save, purchases ledger, signed asset URLs, rate-limited functions |
-| Payments | **Polar** or **Paddle** (merchant of record, handles PH/US tax); webhooks → Supabase with idempotency keys | One-time Pro licence + optional coin packs later |
+| Cloud | **Supabase free tier** (Auth with GitHub/Google, Postgres + RLS, Edge Functions) | Optional cloud save; Cloudy has no payments |
 | Audio | Web Audio in the pet window (sfx, ambient loops); Rust WASAPI for mixer | |
 | Testing | Vitest + Testing Library (UI), `cargo test` (core), Playwright against Vite dev build for windows, `tauri-driver` smoke e2e | |
 | Quality | ESLint (flat) + Prettier, `clippy -D warnings`, `rustfmt`, TypeScript strict | |
@@ -273,9 +272,9 @@ Wellbeing: drink water, stretch, focus headband, break nap, eye-rest (closed eye
 Game: level-up burst, coin pickup, unbox item (rarity colour beam), full-set aura, level-50 reward.
 Technique: SVG rig with named parts (body, eyes L/R, brows, mouth, blush, feet, hands, prop, aura). A small spring-physics engine drives params (squash, tilt, bob, eye-scale). State machine with priorities: user interaction > agent alert > wellbeing > agent working > idle. All timings in a single tokens file so we can tune "feel" in one place.
 
-### 6.3 Sets & typing scenes (16 original, 4 free + 12 Pro)
+### 6.3 Sets & typing scenes (16 original, all free; unlocked by playing)
 Free: **Cozy Sweater, Rainy Day, Study Desk, Garden Sprout**.
-Pro: Starship Cadet, Cherry Blossom, Pirate Tide, Moon Ninja, Coral Reef, Cyber City, Wizard Library, Café Barista, Dino Valley, Lantern Festival, Snow Globe Holiday, Spooky Pumpkin.
+Later sets: Starship Cadet, Cherry Blossom, Pirate Tide, Moon Ninja, Coral Reef, Cyber City, Wizard Library, Café Barista, Dino Valley, Lantern Festival, Snow Globe Holiday, Spooky Pumpkin.
 Each set = Head + Face/Hands item + Back + Friend + scene props that react to typing (e.g. Coral Reef: bubbles per key, fish dart on typing-frenzy) + full-set aura.
 
 ### 6.4 Art pipeline with Codex image generation
@@ -336,7 +335,7 @@ All timestamps `INTEGER` UTC ms. Display in local time.
 - `usage_snapshot(agent, window, used_pct, resets_at, captured_at)`
 - `settings(key, value)`; `achievement(id, unlocked_at)`
 
-Supabase: same shapes under `user_id`, **RLS `user_id = auth.uid()`** on every table, `purchase(id, provider, provider_ref UNIQUE, sku, status)` for idempotent payments, soft-delete + anonymise on account deletion, Edge Functions rate-limited, assets in **private** bucket via signed URLs. Clipboard, inbox and agent events never leave the device.
+Supabase: same shapes under `user_id`, **RLS `user_id = auth.uid()`** on every table, soft-delete + anonymise on account deletion, Edge Functions rate-limited, assets in **private** bucket via signed URLs. Clipboard, inbox and agent events never leave the device.
 
 ---
 
@@ -380,7 +379,7 @@ Each phase ends with a demo you can run and a checklist that must pass (lint, ty
 | **5. Game layer** (≈3 wks) | XP/levels/coins ledger, daily tasks, streaks, achievements, Store UI with rarity reveal, 4 free sets, Codex+Gemini pets (Puff, Nova), level-50 reward | Economy unit tests; store purchase idempotent |
 | **6. Art production** (parallel from Phase 1) | Style bible, Codex batches for 16 sets, farm, icons, cut-ins; post-process pipeline | Every asset approved by you; atlas size budget met |
 | **7. Farm** (≈2 wks) | Farm window, plots, crops, well, market, decorations, pet wandering | Growth correct across restarts/timezones |
-| **8. Accounts & Pro** (≈2 wks) | Supabase auth, cloud save, Polar/Paddle checkout, licence activation (2 PCs), restore purchase, account deletion | RLS tests; duplicate webhook → single grant; offline grace |
+| **8. Accounts & cloud save** (≈2 wks) | Free: backup/restore file, optional GitHub/Google sign-in, cloud save, account deletion. No payments or licences. See `docs/PLAN_PHASE_8_9.md` | RLS tests; stale save rejected; offline works |
 | **9. Polish & launch** (≈2 wks) | Onboarding, FAQ, bug report, localisation (EN/FIL), accessibility, perf pass, signing, Store listing, updater, landing site + waitlist | Fresh-PC install test, 24 h soak test with no leaks |
 | **10. macOS** (after Windows launch) | Port native modules (CGEventTap, AppleScript media, CoreAudio mixer limited), notarisation | |
 
@@ -404,14 +403,12 @@ Rough total: ~5 months for one developer working with agents on the full scope. 
 - Signed binaries; updater signature verification; CSP locked in Tauri.
 - Telemetry opt-in, anonymous, documented in privacy page.
 
-## 14. Monetisation (suggestion)
-- **Free**: Mochi + agent-matched pet, all agent features, island core pages, reminders, pomodoro, XP to level 50, 4 sets, 6 themes.
-- **Pro (one-time, ~USD 7.99 / PHP 449)**: all 16 sets, store, farm, extra themes, cloud save, usage card history, calendar page.
-- Coins are earned only, never sold at launch (keeps it wholesome; avoids loot-box rules).
+## 14. Pricing
+- **Cloudy is free.** Every pet, set, theme and the farm. Coins are earned in the app, never sold. No licences, no payment provider (decided 2026-12-05).
 
 ## 15. Decisions I need from you
 1. ~~Scope tier~~ — **hardened chosen 2026-11-30.** Options were: minimal (pet + Claude/Codex + clock/music island, ~6–7 wks), **balanced (recommended: Phases 0–5 + 9, ~3 months)**, or hardened (everything incl. farm, accounts, payments, macOS, ~5–6 months).
 2. ~~App name~~ — **Cloudy** confirmed.
 3. ~~Pet designs~~ — approved: Cloudy (Claude), Puff (Codex), Nova (Gemini).
-4. Payment provider: Polar (simplest) vs Paddle.
+4. ~~Payment provider~~ — none, Cloudy is free.
 5. Distribution: Microsoft Store + direct installer (recommended, needed for Inbox) vs direct only.

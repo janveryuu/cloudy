@@ -10,7 +10,7 @@ web
 
 ## Stack
 
-Confirmed by user (hardened tier): Tauri 2 (Rust core) + React 19 + TypeScript + Vite + Tailwind CSS v4 + Motion. Pets are a procedural SVG rig animated in code. Local SQLite; Supabase for accounts and cloud save; Polar or Paddle for payments (still open). pnpm + Turborepo monorepo. Full detail: `docs/MASTER_PLAN.md`.
+Confirmed by user (hardened tier): Tauri 2 (Rust core) + React 19 + TypeScript + Vite + Tailwind CSS v4 + Motion. Pets are a procedural SVG rig animated in code. Local SQLite; Supabase (free tier) for optional accounts and cloud save. **Cloudy is free: no payments, no licences.** pnpm + Turborepo monorepo. Full detail: `docs/MASTER_PLAN.md`.
 
 ## Users
 
@@ -37,7 +37,7 @@ The only companion that (1) gives each coding agent its own pet driven by real h
 - Privacy: never store or send prompts, replies, file contents or which keys are pressed; only counts and event types.
 - Performance budget: idle under 80 MB RAM, under 0.5% CPU, 60 fps animations.
 - Game: 50 levels + prestige, coins, rarities Common/Rare/Epic/Legendary/Mythic, 16 sets, farm, 10 menu themes.
-- Undecided: payment provider (Polar vs Paddle), Pro price, macOS timing.
+- Free for everyone, and USD 0 to run (decided 2026-12-05). macOS parked (Apple's notarisation fee).
 
 ## Brand Commitments
 
