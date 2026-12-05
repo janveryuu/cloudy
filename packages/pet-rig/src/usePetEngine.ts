@@ -15,6 +15,9 @@ export interface UsePetEngineOptions {
  * Runs a PetEngine on requestAnimationFrame and returns the latest pose plus
  * the engine so callers can feed it input events.
  */
+/** Redraw interval for a resting pet. */
+const CALM_FRAME_MS = 50;
+
 const prefersReduced = () => typeof window !== "undefined" && (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
 
 export function usePetEngine({ agentStatus, effort, reducedMotion, paused = false }: UsePetEngineOptions) {
@@ -45,10 +48,18 @@ export function usePetEngine({ agentStatus, effort, reducedMotion, paused = fals
     if (stopped) return;
     let raf = 0;
     let last = performance.now();
+    let lastDraw = 0;
     const frame = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      setPose(engine.tick(dt));
+      const next = engine.tick(dt);
+      // Drawing is the expensive part. A resting pet (breathing, blinking)
+      // looks the same at 20 fps; anything lively gets every frame.
+      const calm = (next.action === "idle" || next.action === "sleep") && next.particles.length === 0;
+      if (!calm || now - lastDraw >= CALM_FRAME_MS) {
+        lastDraw = now;
+        setPose(next);
+      }
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
