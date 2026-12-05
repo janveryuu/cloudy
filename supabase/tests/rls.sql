@@ -27,8 +27,9 @@ do $$ begin
 end $$;
 
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}';
--- Stale version is rejected.
+-- A reads its own save; a stale version is rejected.
 do $$ begin
+  if (select count(*) from public.saves) <> 1 then raise exception 'FAIL: A cannot read own save'; end if;
   update public.saves set version = 1, updated_at = now() - interval '1 minute' where slot = 'game';
   raise exception 'FAIL: stale save accepted';
 exception when serialization_failure then null;
@@ -40,5 +41,11 @@ do $$ begin
   if (select count(*) from public.saves) <> 0 then raise exception 'FAIL: anon can read saves'; end if;
 end $$;
 
-select 'RLS checks passed' as result;
+reset role;
+do $$ begin
+  if (select count(*) from public.profiles where user_id = '00000000-0000-0000-0000-00000000000a') <> 1 then
+    raise exception 'FAIL: profile not created on sign-up';
+  end if;
+end $$;
 rollback;
+select 'RLS checks passed' as result, (select count(*) from auth.users where email like '%@test.local') as leftover_test_users;

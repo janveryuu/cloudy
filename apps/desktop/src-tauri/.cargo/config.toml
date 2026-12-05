@@ -1,0 +1,8 @@
+# Public build settings baked into Cloudy. These are safe to publish:
+# the Supabase URL and publishable key ship inside every app and are
+# protected by row level security; the service key never leaves Supabase.
+# CI and local builds can override any of them with environment variables.
+[env]
+CLOUDY_SUPABASE_URL = "https://jdnyrulszbymzeocsrgc.supabase.co"
+CLOUDY_SUPABASE_ANON_KEY = "sb_publishable_KvengwTsW497f5PsTXxcSg_OFGr_Xvt"
+CLOUDY_REPO = "janveryuu/cloudy"

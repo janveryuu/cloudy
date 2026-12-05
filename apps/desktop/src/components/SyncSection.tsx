@@ -15,6 +15,7 @@ interface Totals {
 
 interface SyncStatus {
   folder: string | null;
+  pausedByAccount: boolean;
   suggested: string | null;
   syncing: boolean;
   lastSync: number | null;
@@ -31,9 +32,16 @@ function useSync(): SyncStatus | null {
       .then((s) => alive && setStatus(s))
       .catch(() => undefined);
     const un = listen<SyncStatus>("sync://changed", ({ payload }) => setStatus(payload));
+    // Signing in or out of a Cloudy account pauses or resumes folder sync.
+    const unAccount = listen("account://changed", () => {
+      void invoke<SyncStatus>("sync_status")
+        .then((s) => alive && setStatus(s))
+        .catch(() => undefined);
+    });
     return () => {
       alive = false;
       void un.then((f) => f());
+      void unAccount.then((f) => f());
     };
   }, []);
   return status;
@@ -65,15 +73,26 @@ export function SyncSection() {
 
   const shownError = error ?? status.error;
 
+  if (status.pausedByAccount) {
+    return (
+      <p className="flex items-start gap-2 rounded-[12px] bg-surface-2 px-3 py-2.5 text-[0.74rem] leading-snug text-muted">
+        <FolderSync size={15} className="mt-0.5 shrink-0" aria-hidden />
+        {status.folder
+          ? "Folder sync is paused while you're signed in. Your account keeps every PC in sync."
+          : "Prefer no account? Sign out to sync through a OneDrive or Google Drive folder instead."}
+      </p>
+    );
+  }
+
   if (!status.folder) {
     return (
       <div className="rounded-[12px] bg-surface-2 p-3">
         <p className="flex items-center gap-2 text-[0.86rem] font-bold">
           <FolderSync size={16} className="text-accent" aria-hidden />
-          Keep progress on every PC
+          Or sync with a folder
         </p>
         <p className="mt-0.5 text-[0.74rem] leading-snug text-muted">
-          Free, no account. Cloudy saves your level, coins, wardrobe, farm and settings into a folder that OneDrive, Google Drive or Dropbox
+          No account needed. Cloudy saves your level, coins, wardrobe, farm and settings into a folder that OneDrive, Google Drive or Dropbox
           already syncs. Pick the same folder on each PC.
         </p>
         <div className="mt-2.5 flex flex-col gap-1.5">

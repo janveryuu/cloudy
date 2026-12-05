@@ -20,6 +20,8 @@ export interface AccountStatus {
   lastSync: number | null;
   error: string | null;
   conflict: { local: Totals; cloud: Totals } | null;
+  /** Sign-in options switched on; null until known. */
+  providers: string[] | null;
 }
 
 function useAccount(): AccountStatus | null {
@@ -68,6 +70,9 @@ export function AccountSection() {
 
   // Folder sync covers this build; accounts only show when a server is configured.
   if (!status.configured) return null;
+  const providers = (status.providers ?? ["github", "google"]).filter((p): p is "github" | "google" => p === "github" || p === "google");
+  // No sign-in switched on yet: folder sync below covers syncing.
+  if (!status.signedIn && providers.length === 0) return null;
 
   const error = localError ?? status.error;
 
@@ -79,7 +84,7 @@ export function AccountSection() {
           Optional and free. Syncs level, coins, wardrobe, farm and settings. Notes, clipboard and agent activity stay on this PC.
         </p>
         <div className="mt-2.5 flex flex-col gap-1.5">
-          {(["github", "google"] as const).map((p) => (
+          {providers.map((p) => (
             <button
               key={p}
               type="button"

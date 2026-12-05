@@ -59,8 +59,8 @@ export function DataView() {
 
   return (
     <div className="flex flex-col gap-1.5 px-1">
-      <SyncSection />
       <AccountSection />
+      <SyncSection />
       <p className="px-2 pb-1 pt-2 text-[0.74rem] leading-snug text-muted">
         A backup holds your level, coins, wardrobe, farm, settings and notes. Clipboard history and agent activity are never included.
       </p>

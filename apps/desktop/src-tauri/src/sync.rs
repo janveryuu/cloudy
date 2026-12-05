@@ -46,6 +46,8 @@ struct Conflict {
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
     folder: Option<String>,
+    /// Paused because a Cloudy account is syncing instead.
+    paused_by_account: bool,
     suggested: Option<String>,
     syncing: bool,
     last_sync: Option<i64>,
@@ -237,6 +239,7 @@ fn status_of<R: Runtime>(app: &AppHandle<R>) -> SyncStatus {
     let inner = state.inner.lock().map(|i| i.clone()).unwrap_or_default();
     SyncStatus {
         folder: folder(app).map(|p| p.display().to_string()),
+        paused_by_account: account::is_signed_in(app),
         suggested: suggested_folder(),
         syncing: state.busy.load(std::sync::atomic::Ordering::SeqCst),
         last_sync: inner.last_sync,
@@ -258,7 +261,8 @@ fn update<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut Inner)) {
 
 fn sync_in_background<R: Runtime>(app: &AppHandle<R>) {
     use std::sync::atomic::Ordering;
-    if folder(app).is_none() || app.state::<SyncState>().busy.swap(true, Ordering::SeqCst) {
+    // A Cloudy account already syncs everything; two syncs would fight.
+    if folder(app).is_none() || account::is_signed_in(app) || app.state::<SyncState>().busy.swap(true, Ordering::SeqCst) {
         return;
     }
     emit(app);

@@ -67,6 +67,8 @@ pub struct AccountState {
 
 #[derive(Clone, Default)]
 struct StatusExtra {
+    /// Sign-in options switched on in Supabase; None until known.
+    providers: Option<Vec<String>>,
     last_sync: Option<i64>,
     error: Option<String>,
     signing_in: bool,
@@ -83,6 +85,7 @@ pub struct AccountStatus {
     last_sync: Option<i64>,
     error: Option<String>,
     conflict: Option<ConflictView>,
+    providers: Option<Vec<String>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -305,6 +308,13 @@ fn live_session<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
     }
 }
 
+/// Signed in on this PC (live session or a stored refresh token).
+pub fn is_signed_in<R: Runtime>(app: &AppHandle<R>) -> bool {
+    configured().is_some()
+        && (app.try_state::<AccountState>().is_some_and(|s| s.session.lock().map(|g| g.is_some()).unwrap_or(false))
+            || keyring_entry().is_some_and(|e| e.get_password().is_ok()))
+}
+
 pub fn clear_session<R: Runtime>(app: &AppHandle<R>) {
     if let Some(e) = keyring_entry() {
         let _ = e.delete_credential();
@@ -369,7 +379,21 @@ fn status_of<R: Runtime>(app: &AppHandle<R>) -> AccountStatus {
         last_sync: extra.last_sync,
         error: extra.error,
         conflict: conflict.map(|c| ConflictView { local: c.local, cloud: c.cloud }),
+        providers: extra.providers,
     }
+}
+
+/// Which of GitHub/Google are switched on, from the public auth settings.
+fn fetch_providers() -> Option<Vec<String>> {
+    let (url, key) = configured()?;
+    let v: Value = agent().get(&format!("{url}/auth/v1/settings")).set("apikey", key).call().ok()?.into_json().ok()?;
+    Some(
+        ["github", "google"]
+            .iter()
+            .filter(|p| v["external"][**p].as_bool() == Some(true))
+            .map(|p| p.to_string())
+            .collect(),
+    )
 }
 
 fn set_extra<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut StatusExtra)) {
@@ -475,6 +499,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
     if configured().is_none() {
         return;
     }
+    let probe = app.clone();
+    std::thread::spawn(move || {
+        if let Some(p) = fetch_providers() {
+            set_extra(&probe, |s| s.providers = Some(p));
+        }
+    });
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
