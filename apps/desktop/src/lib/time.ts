@@ -8,3 +8,8 @@ export function ago(ts: number, now = Date.now()): string {
   if (h < 24) return `${h}h ago`;
   return `${Math.round(h / 24)}d ago`;
 }
+
+/** Local date and time for a UTC ms timestamp, e.g. "Dec 5, 2026, 3:08 PM". */
+export function formatLocalDate(ts: number): string {
+  return new Date(ts).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}

@@ -1,5 +1,6 @@
 mod activity;
 mod agents;
+mod backup;
 mod farm;
 mod focus;
 mod game;
@@ -30,6 +31,7 @@ pub fn run() {
             let _ = island::menu_open(app.clone());
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_dialog::init())
         .manage(OverlayState::default())
         .invoke_handler(tauri::generate_handler![
             pet_window::set_hitboxes,
@@ -77,7 +79,11 @@ pub fn run() {
             farm::farm_plant,
             farm::farm_water,
             farm::farm_harvest,
-            farm::farm_sell
+            farm::farm_sell,
+            backup::backup_export,
+            backup::backup_pick,
+            backup::backup_restore,
+            backup::backup_folder
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -97,6 +103,7 @@ pub fn run() {
             media::start(app.handle());
             clipboard::start(app.handle());
             reminders::start(app.handle());
+            backup::start(app.handle());
             if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
                 island::place_notch(&island)?;
                 island.show()?;

@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  DatabaseBackup,
   Flame,
   FlaskConical,
   Minus,
@@ -26,14 +27,17 @@ import { isTauri } from "../lib/agents";
 import { AgentsView, Switch } from "../components/AgentsView";
 import { useGame, type GameState } from "../lib/game";
 import { THEMES, useTheme } from "../lib/theme";
+import { DataView } from "../components/DataView";
+import { isHeldOpen } from "../lib/menuHold";
 
-type View = "home" | "theme" | "reminders" | "agents" | "pet";
+type View = "home" | "theme" | "reminders" | "agents" | "pet" | "data";
 
 const VIEW_TITLE: Record<Exclude<View, "home">, string> = {
   theme: "Menu theme",
   reminders: "Reminders",
   agents: "Connect agents",
   pet: "Your pet",
+  data: "Backups & data",
 };
 
 /** Static idle pose for the avatar tile. */
@@ -47,7 +51,7 @@ export function MenuWindow() {
   // Close when the user clicks anywhere else.
   useEffect(() => {
     const un = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (!focused) {
+      if (!focused && !isHeldOpen()) {
         void getCurrentWindow().hide();
         setView("home");
       }
@@ -113,6 +117,7 @@ export function MenuWindow() {
               {view === "reminders" && <RemindersView />}
               {view === "agents" && <AgentsView />}
               {view === "pet" && <PetView />}
+              {view === "data" && <DataView />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -218,6 +223,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
         <MenuItem icon={<Plug size={17} />} label="Connect agents" chevron onClick={() => go("agents")} />
         <MenuItem icon={<Bell size={17} />} label="Reminders" chevron onClick={() => go("reminders")} />
         <MenuItem icon={<Palette size={17} />} label="Menu theme" chevron onClick={() => go("theme")} />
+        <MenuItem icon={<DatabaseBackup size={17} />} label="Backups & data" chevron onClick={() => go("data")} />
         <MenuItem icon={<FlaskConical size={17} />} label="Pet lab" onClick={() => void invoke("open_window", { label: "lab" })} />
         <MenuItem icon={<Power size={17} />} label="Quit Cloudy" onClick={() => void invoke("app_quit")} />
       </ul>
