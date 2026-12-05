@@ -16,6 +16,7 @@ mod settings;
 mod shop;
 mod store;
 mod updates;
+mod windows;
 mod pet_window;
 
 use tauri::{
@@ -35,7 +36,7 @@ pub fn run() {
     builder
         // A second launch just brings up the menu of the running Cloudy.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let _ = island::menu_open(app.clone());
+            let _ = island::toggle_menu(app.clone());
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_dialog::init())
@@ -58,6 +59,9 @@ pub fn run() {
             island::open_window,
             island::app_quit,
             island::menu_open,
+            island::menu_take_view,
+            reminders::cutin_take,
+            windows::window_close_self,
             media::media_state,
             media::media_command,
             mixer::mixer_state,
@@ -153,18 +157,14 @@ pub fn run() {
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(1600));
                 if let Some(s) = handle.get_webview_window("splash") {
-                    let _ = s.hide();
+                    let _ = s.destroy();
                 }
                 if diagnostics::has_crash(&handle) && settings::get(&handle, "onboarded") == "1" {
-                    let _ = island::menu_open(handle.clone());
-                    std::thread::sleep(std::time::Duration::from_millis(300));
-                    let _ = tauri::Emitter::emit_to(&handle, "menu", "menu://go", "help");
+                    island::set_next_view("help");
+                    let _ = island::toggle_menu(handle.clone());
                 }
                 if settings::get(&handle, "onboarded") != "1" {
-                    if let Some(w) = handle.get_webview_window("welcome") {
-                        let _ = w.show();
-                        let _ = w.set_focus();
-                    }
+                    let _ = windows::show(&handle, "welcome");
                 }
             });
             Ok(())
@@ -190,15 +190,15 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                let _ = island::menu_open(tray.app_handle().clone());
+                let _ = island::toggle_menu(tray.app_handle().clone());
             }
         })
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "lab" => {
-                if let Some(w) = app.get_webview_window("lab") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let _ = windows::show(&app, "lab");
+                });
             }
             "toggle" => {
                 if let Some(w) = app.get_webview_window(PET_LABEL) {

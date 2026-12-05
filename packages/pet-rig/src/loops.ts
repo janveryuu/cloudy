@@ -1,17 +1,45 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * App-wide pause for every pet animation loop, e.g. while the window is
- * hidden. Hidden desktop windows keep firing requestAnimationFrame, so
- * without this each one would animate pets nobody can see.
+ * App-wide controls for every pet animation loop.
+ * - paused: the window is hidden (hidden desktop windows keep firing
+ *   requestAnimationFrame, so without this they'd animate pets nobody sees).
+ * - budget: how often to redraw, so low-end PCs and laptops on battery can
+ *   trade smoothness for CPU and GPU time.
  */
+export interface FrameBudget {
+  /** Minimum ms between redraws during direct interaction (drag, pats, pokes). */
+  activeMs: number;
+  /** ... while it works along with an agent or your typing. */
+  workMs: number;
+  /** ... while resting (idle breathing and blinking). */
+  calmMs: number;
+  /** ... while asleep. */
+  sleepMs: number;
+}
+
+export const BUDGETS = {
+  smooth: { activeMs: 0, workMs: 33, calmMs: 50, sleepMs: 100 },
+  saver: { activeMs: 33, workMs: 66, calmMs: 100, sleepMs: 250 },
+} satisfies Record<string, FrameBudget>;
+
 let paused = false;
+let budget: FrameBudget = BUDGETS.smooth;
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
 
 export function setLoopsPaused(next: boolean): void {
   if (next === paused) return;
   paused = next;
-  listeners.forEach((l) => l());
+  notify();
+}
+
+export function setFrameBudget(next: FrameBudget): void {
+  budget = next;
+}
+
+export function frameBudget(): FrameBudget {
+  return budget;
 }
 
 export function useLoopsPaused(): boolean {

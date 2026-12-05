@@ -164,7 +164,10 @@ pub fn play_cutin<R: Runtime>(app: &AppHandle<R>, cut: CutIn) {
     if platform::quiet() {
         return;
     }
-    let Some(w) = app.get_webview_window(CUTIN_LABEL) else { return };
+    if let Ok(mut p) = PENDING.lock() {
+        *p = Some(cut.clone());
+    }
+    let Ok(w) = crate::windows::ensure(app, CUTIN_LABEL) else { return };
     if let Ok(Some(m)) = w.primary_monitor() {
         let _ = w.set_position(PhysicalPosition::new(m.position().x, m.position().y));
         let _ = w.set_size(PhysicalSize::new(m.size().width, m.size().height));
@@ -176,9 +179,20 @@ pub fn play_cutin<R: Runtime>(app: &AppHandle<R>, cut: CutIn) {
 
 #[tauri::command]
 pub fn cutin_done(app: AppHandle) {
-    if let Some(w) = app.get_webview_window(CUTIN_LABEL) {
-        let _ = w.hide();
+    if let Ok(mut p) = PENDING.lock() {
+        *p = None;
     }
+    if let Some(w) = app.get_webview_window(CUTIN_LABEL) {
+        let _ = w.destroy();
+    }
+}
+
+/// The banner a freshly built cut-in window should play.
+static PENDING: std::sync::Mutex<Option<CutIn>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+pub fn cutin_take() -> Option<CutIn> {
+    PENDING.lock().ok().and_then(|p| p.clone())
 }
 
 fn cut_for(kind: Kind) -> CutIn {

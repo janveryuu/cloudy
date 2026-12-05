@@ -131,7 +131,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                     }
                     #[cfg(debug_assertions)]
                     "/debug/menu" => {
-                        let _ = crate::island::menu_open(app.clone());
+                        let _ = crate::island::toggle_menu(app.clone());
                         false
                     }
                     // Debug builds only: trigger reminders for manual testing.

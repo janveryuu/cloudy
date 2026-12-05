@@ -466,10 +466,7 @@ pub async fn data_delete_all(app: AppHandle) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(dir);
     }
     reload_all(&app);
-    if let Some(w) = app.get_webview_window("welcome") {
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
+    let _ = crate::windows::show(&app, "welcome");
     Ok(())
 }
 

@@ -16,6 +16,7 @@ export interface Settings {
   "island.enabled": string;
   autostart: string;
   lang: string;
+  "perf.mode": string;
 }
 
 const DEFAULTS: Settings = {
@@ -29,6 +30,7 @@ const DEFAULTS: Settings = {
   "island.enabled": "1",
   autostart: "1",
   lang: "auto",
+  "perf.mode": "auto",
 };
 
 /** User settings from the core, live across windows. */

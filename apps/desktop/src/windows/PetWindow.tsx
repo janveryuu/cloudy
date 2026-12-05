@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { CloudyPet, anchorsOf, lookFor, usePetEngine, type PetKind } from "@cloudy/pet-rig";
+import { LivePet, anchorsOf, lookFor, usePetController, type PetKind } from "@cloudy/pet-rig";
 import { SessionsCard, UsageCard } from "../components/AgentCards";
 import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble";
 import { focusFor, useAgentSnapshot, type PetFocus } from "../lib/agents";
@@ -68,7 +68,7 @@ export function PetWindow() {
   const companions: { kind: PetKind; focus: PetFocus }[] = (["cloudy", "puff", "nova"] as const)
     .filter((k) => k !== mainKind && mainAgent !== null && busy(byKind[k]))
     .map((k) => ({ kind: k, focus: byKind[k] }));
-  const { pose, engine } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
+  const engine = usePetController({ agentStatus: focus.status, effort: focus.effort });
   const soundOn = settings["sounds.enabled"] === "1";
   const sfx = useCallback((s: Sfx) => soundOn && play(s), [soundOn]);
 
@@ -322,7 +322,7 @@ export function PetWindow() {
           void invoke("menu_open").catch(() => undefined);
         }}
       >
-        <CloudyPet pose={pose} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} classic={classic} title={settings["pet.name"]} />
+        <LivePet engine={engine} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} classic={classic} title={settings["pet.name"]} />
       </div>
       <div className="flex h-full w-[200px] items-end justify-start pb-6">
         <AnimatePresence>
@@ -346,7 +346,7 @@ function savePosition(x: number, y: number) {
 }
 
 async function restorePosition() {
-  let saved: { x: number; y: number } | null = null;
+  let saved: { x: number; y: number } | null;
   try {
     const raw = localStorage.getItem(POS_KEY);
     saved = raw ? (JSON.parse(raw) as { x: number; y: number }) : null;
@@ -355,18 +355,24 @@ async function restorePosition() {
   }
   if (!saved || !Number.isFinite(saved.x) || !Number.isFinite(saved.y)) return;
   const monitors = await availableMonitors();
-  const onScreen = monitors.some(
-    (m) =>
-      saved.x >= m.position.x - 200 &&
-      saved.y >= m.position.y - 100 &&
-      saved.x < m.position.x + m.size.width - 200 &&
-      saved.y < m.position.y + m.size.height - 60,
-  );
+  const size = await getCurrentWindow().outerSize();
+  // The pet sits in the middle of its window; that point must be on a screen.
+  const cx = saved.x + size.width / 2;
+  const cy = saved.y + size.height / 2;
+  const onScreen = monitors.some((m) => {
+    const margin = 60 * m.scaleFactor;
+    return (
+      cx >= m.position.x + margin &&
+      cx <= m.position.x + m.size.width - margin &&
+      cy >= m.position.y + margin &&
+      cy <= m.position.y + m.size.height - margin / 2
+    );
+  });
   if (onScreen) await getCurrentWindow().setPosition(new PhysicalPosition(saved.x, saved.y));
 }
 
 /** A smaller pet that mirrors another agent's state next to Cloudy. */
 function Companion({ kind, focus }: { kind: PetKind; focus: PetFocus }) {
-  const { pose } = usePetEngine({ agentStatus: focus.status, effort: focus.effort });
-  return <CloudyPet pose={pose} size={120} kind={kind} title={kind === "puff" ? "Puff" : kind === "nova" ? "Nova" : "Cloudy"} />;
+  const engine = usePetController({ agentStatus: focus.status, effort: focus.effort });
+  return <LivePet engine={engine} size={120} kind={kind} title={kind === "puff" ? "Puff" : kind === "nova" ? "Nova" : "Cloudy"} />;
 }

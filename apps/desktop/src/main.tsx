@@ -15,6 +15,7 @@ import { RecoveringBoundary } from "./components/RecoveringBoundary";
 import { setLoopsPaused } from "@cloudy/pet-rig";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "./lib/agents";
+import { startPerfMode } from "./lib/perf";
 
 /**
  * One bundle serves every window. Each Tauri window loads `index.html?window=<name>`;
@@ -48,6 +49,7 @@ function App() {
 
 // Hidden windows (store, farm, menu, welcome…) stop animating pets.
 if (isTauri()) {
+  startPerfMode();
   const win = getCurrentWindow();
   const check = () =>
     void win

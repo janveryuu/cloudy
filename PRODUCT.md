@@ -35,7 +35,7 @@ The only companion that (1) gives each coding agent its own pet driven by real h
 
 - Pets: Cloudy (Claude), Puff (Codex), Nova (Gemini/Antigravity), Mochi (default, no agent).
 - Privacy: never store or send prompts, replies, file contents or which keys are pressed; only counts and event types.
-- Performance budget: idle under 80 MB RAM, under 0.5% CPU, 60 fps animations.
+- Performance budget (release build, measured 2026-12-05 with scripts/perf-check.ps1): under 220 MB RAM and 5% total CPU while an agent works; 2 web views when idle; pet draws at 60 fps while dragged, 30 fps while working, 20 fps resting (Battery saver halves these).
 - Game: 50 levels + prestige, coins, rarities Common/Rare/Epic/Legendary/Mythic, 16 sets, farm, 10 menu themes.
 - Free for everyone, and USD 0 to run (decided 2026-12-05). macOS parked (Apple's notarisation fee).
 

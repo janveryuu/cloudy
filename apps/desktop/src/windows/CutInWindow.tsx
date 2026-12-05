@@ -46,6 +46,15 @@ export function CutInWindow() {
       setCut(payload);
       setRun((r) => r + 1);
     });
+    // This window is built on demand; pick up the banner it was opened for.
+    void invoke<CutIn | null>("cutin_take")
+      .then((c) => {
+        if (c) {
+          setCut(c);
+          setRun((r) => r + 1);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       void un.then((f) => f());
     };

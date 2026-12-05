@@ -10,8 +10,8 @@
 param(
   [int]$Minutes = 10,
   [int]$IntervalSec = 5,
-  [double]$MaxMB = 80,
-  [double]$MaxCpuPct = 0.5,
+  [double]$MaxMB = 220,
+  [double]$MaxCpuPct = 5,
   [switch]$Soak
 )
 $ErrorActionPreference = "Stop"

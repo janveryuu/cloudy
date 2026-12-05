@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Check, EyeOff, Keyboard, MousePointerClick, PanelTop, Power, ShieldCheck, Sparkles } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { AgentsView, Switch } from "../components/AgentsView";
@@ -44,7 +43,7 @@ export function WelcomeWindow() {
   const finish = () => {
     set("onboarded", "1");
     set("onboarding.step", "pet");
-    void getCurrentWindow().hide();
+    void invoke("window_close_self");
   };
 
   return (

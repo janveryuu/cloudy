@@ -61,6 +61,9 @@ export function MenuWindow() {
   // The core can open a page directly (e.g. Help after a crash).
   useEffect(() => {
     const un = listen<View>("menu://go", ({ payload }) => setView(payload));
+    void invoke<View | null>("menu_take_view")
+      .then((v) => v && setView(v))
+      .catch(() => undefined);
     return () => {
       void un.then((f) => f());
     };
@@ -380,6 +383,26 @@ function PetView() {
       <div className="flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
         <p className="min-w-0 flex-1 text-[0.86rem] font-semibold">{t("pet.autostart")}</p>
         <Switch on={settings.autostart === "1"} label={t("pet.autostart")} onChange={(on) => set("autostart", on ? "1" : "0")} />
+      </div>
+      <div className="rounded-[12px] bg-surface-2 px-3 py-2.5">
+        <p className="text-[0.86rem] font-semibold">{t("perf.label")}</p>
+        <div role="radiogroup" aria-label={t("perf.label")} className="mt-1.5 grid grid-cols-3 gap-1 rounded-[10px] bg-surface p-0.5">
+          {(["auto", "smooth", "saver"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={(settings["perf.mode"] || "auto") === m}
+              onClick={() => set("perf.mode", m)}
+              className={`h-7 rounded-[8px] text-[0.72rem] font-bold transition-colors ${
+                (settings["perf.mode"] || "auto") === m ? "bg-accent text-on-accent" : "text-muted hover:text-ink"
+              }`}
+            >
+              {t(`perf.${m}`)}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1.5 text-[0.7rem] leading-snug text-muted">{t("perf.note")}</p>
       </div>
     </div>
   );

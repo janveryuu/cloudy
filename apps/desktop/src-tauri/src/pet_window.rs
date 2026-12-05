@@ -81,9 +81,19 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
     thread::spawn(move || {
         let mut ignoring: HashMap<&str, bool> = HashMap::new();
         let mut last_cursor: HashMap<&str, (f64, f64)> = HashMap::new();
+        let mut last_sent: HashMap<&str, std::time::Instant> = HashMap::new();
+        let mut was_near: HashMap<&str, bool> = HashMap::new();
+        let mut any_near = true;
+        let mut last_raw = (f64::MAX, f64::MAX);
         loop {
-            thread::sleep(Duration::from_millis(16));
+            // Fast while the cursor is near Cloudy, relaxed otherwise.
+            thread::sleep(Duration::from_millis(if any_near { 16 } else { 60 }));
             let Some(cursor) = cursor_position(&app) else { continue };
+            if cursor == last_raw && !any_near {
+                continue;
+            }
+            last_raw = cursor;
+            any_near = false;
             for label in OVERLAYS {
                 let Some(window) = app.get_webview_window(label) else { continue };
                 if !window.is_visible().unwrap_or(false) {
@@ -112,9 +122,18 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                     ignoring.insert(label, !inside);
                 }
 
+                // "Near" = within 160 px of the window. Far away, only the pet's
+                // eyes care, and ten updates a second is plenty for them.
+                let size = window.inner_size().map(|s| (s.width as f64 / scale, s.height as f64 / scale)).unwrap_or((0.0, 0.0));
+                let near = rel_x > -160.0 && rel_y > -160.0 && rel_x < size.0 + 160.0 && rel_y < size.1 + 160.0;
+                any_near |= near;
+                let left = was_near.insert(label, near) == Some(true) && !near;
+                let since = last_sent.get(label).map(|t| t.elapsed()).unwrap_or(Duration::MAX);
+                let wants = near || left || (label == PET_LABEL && since >= Duration::from_millis(100));
                 let last = last_cursor.get(label).copied().unwrap_or((f64::MAX, f64::MAX));
-                if (rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5 {
+                if wants && ((rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5) {
                     last_cursor.insert(label, (rel_x, rel_y));
+                    last_sent.insert(label, std::time::Instant::now());
                     let _ = app.emit_to(
                         EventTarget::webview_window(label),
                         "overlay://cursor",
@@ -188,17 +207,15 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
         // Keep at least part of the pet on some screen.
         if let (Some(size), Ok(monitors)) = (size, window.available_monitors()) {
             let (w, h) = (size.width as i32, size.height as i32);
-            let visible = monitors.iter().any(|m| {
-                let (mx, my) = (m.position().x, m.position().y);
-                let (mw, mh) = (m.size().width as i32, m.size().height as i32);
-                pos.0 + w * 2 / 3 > mx && pos.0 + w / 3 < mx + mw && pos.1 + h * 2 / 3 > my && pos.1 + h / 3 < my + mh
-            });
+            let visible = monitors.iter().any(|m| pet_on_monitor(pos, (w, h), m));
             if !visible {
                 if let Ok(Some(m)) = window.primary_monitor() {
                     let a = m.work_area();
+                    // Put the pet (the middle of the window) back inside the work area.
+                    let margin = (PET_MARGIN * m.scale_factor()) as i32;
                     pos = (
-                        pos.0.clamp(a.position.x - w / 3, a.position.x + a.size.width as i32 - w * 2 / 3),
-                        pos.1.clamp(a.position.y - h / 3, a.position.y + a.size.height as i32 - h),
+                        pos.0.clamp(a.position.x - w / 2 + margin, a.position.x + a.size.width as i32 - w / 2 - margin),
+                        pos.1.clamp(a.position.y - h / 2 + margin, a.position.y + a.size.height as i32 - h),
                     );
                     move_window(&window, pos.0, pos.1);
                 }
@@ -207,6 +224,18 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
         DRAGGING.store(false, Ordering::SeqCst);
         let _ = window.emit_to(EventTarget::webview_window(PET_LABEL), "pet://drag-end", DragEndEvent { x: pos.0, y: pos.1 });
     });
+}
+
+/// How much of the pet must stay on screen, in CSS px from its centre.
+const PET_MARGIN: f64 = 60.0;
+
+/// True when the pet itself (the centre of its window) sits on this monitor.
+fn pet_on_monitor(pos: (i32, i32), size: (i32, i32), m: &tauri::Monitor) -> bool {
+    let margin = (PET_MARGIN * m.scale_factor()) as i32;
+    let (cx, cy) = (pos.0 + size.0 / 2, pos.1 + size.1 / 2);
+    let (mx, my) = (m.position().x, m.position().y);
+    let (mw, mh) = (m.size().width as i32, m.size().height as i32);
+    cx >= mx + margin && cx <= mx + mw - margin && cy >= my + margin && cy <= my + mh - margin / 2
 }
 
 #[cfg(windows)]

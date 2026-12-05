@@ -19,6 +19,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("island.enabled", "1"),
     ("autostart", "1"),
     ("lang", "auto"),
+    ("perf.mode", "auto"),
 ];
 
 pub fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {

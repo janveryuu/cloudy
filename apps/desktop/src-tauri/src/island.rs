@@ -55,13 +55,10 @@ pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Resul
     Ok(resolved)
 }
 
-/// Show and focus another Cloudy window (settings, lab).
+/// Show and focus another Cloudy window (store, farm, lab), building it if needed.
 #[tauri::command]
-pub fn open_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    use tauri::Manager;
-    let w = app.get_webview_window(&label).ok_or("unknown window")?;
-    w.show().map_err(|e| e.to_string())?;
-    w.set_focus().map_err(|e| e.to_string())
+pub async fn open_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    crate::windows::show(&app, &label).map(|_| ())
 }
 
 #[tauri::command]
@@ -71,11 +68,29 @@ pub fn app_quit(app: tauri::AppHandle) {
 
 pub const MENU_LABEL: &str = "menu";
 
-/// Open the menu card next to the pet (or the tray), keeping it on screen.
+/// Page the menu should open on next (e.g. Help after a crash).
+static NEXT_VIEW: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn set_next_view(view: &str) {
+    if let Ok(mut v) = NEXT_VIEW.lock() {
+        *v = Some(view.to_owned());
+    }
+}
+
 #[tauri::command]
-pub fn menu_open<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+pub fn menu_take_view() -> Option<String> {
+    NEXT_VIEW.lock().ok().and_then(|mut v| v.take())
+}
+
+#[tauri::command]
+pub async fn menu_open(app: tauri::AppHandle) -> Result<(), String> {
+    toggle_menu(app)
+}
+
+/// Open the menu card next to the pet (or the tray), keeping it on screen.
+pub fn toggle_menu<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     use tauri::Manager;
-    let menu = app.get_webview_window(MENU_LABEL).ok_or("menu window missing")?;
+    let menu = crate::windows::ensure(&app, MENU_LABEL)?;
     if menu.is_visible().unwrap_or(false) {
         return menu.hide().map_err(|e| e.to_string());
     }

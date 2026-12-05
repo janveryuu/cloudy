@@ -25,7 +25,8 @@
         "resizable": false,
         "shadow": false,
         "focus": false,
-        "visible": false
+        "visible": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu"
       },
       {
         "label": "island",
@@ -40,46 +41,8 @@
         "resizable": false,
         "shadow": false,
         "focus": false,
-        "visible": false
-      },
-      {
-        "label": "cutin",
-        "url": "index.html?window=cutin",
-        "title": "Cloudy reminder",
-        "width": 1280,
-        "height": 720,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "shadow": false,
-        "focus": false,
-        "visible": false
-      },
-      {
-        "label": "menu",
-        "url": "index.html?window=menu",
-        "title": "Cloudy menu",
-        "width": 320,
-        "height": 500,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "shadow": false,
-        "visible": false
-      },
-      {
-        "label": "store",
-        "url": "index.html?window=store",
-        "title": "Cloudy rewards and store",
-        "width": 960,
-        "height": 640,
-        "minWidth": 760,
-        "minHeight": 520,
-        "visible": false
+        "visible": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu"
       },
       {
         "label": "splash",
@@ -95,38 +58,8 @@
         "resizable": false,
         "shadow": false,
         "focus": false,
-        "visible": true
-      },
-      {
-        "label": "welcome",
-        "url": "index.html?window=welcome",
-        "title": "Welcome to Cloudy",
-        "width": 560,
-        "height": 620,
-        "center": true,
-        "transparent": true,
-        "decorations": false,
-        "resizable": false,
-        "shadow": false,
-        "visible": false
-      },
-      {
-        "label": "farm",
-        "url": "index.html?window=farm",
-        "title": "Cloudy farm",
-        "width": 960,
-        "height": 640,
-        "minWidth": 760,
-        "minHeight": 560,
-        "visible": false
-      },
-      {
-        "label": "lab",
-        "url": "index.html?window=lab",
-        "title": "Cloudy pet lab",
-        "width": 1180,
-        "height": 820,
-        "visible": false
+        "visible": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu"
       }
     ],
     "security": {
@@ -135,7 +68,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "publisher": "Cloudy",
     "shortDescription": "AI-agent desktop pets and a notch hub",
     "longDescription": "Cloudy is a desktop companion: pets that react to your typing and to Claude Code, Codex and Gemini, plus a notch island with clock, music, focus timer, notes, clipboard and volume mixer.",
@@ -143,7 +79,9 @@
       "../../../crates/cloudy-hook/target/release/cloudy-hook.exe": "cloudy-hook.exe"
     },
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser"
+      }
     },
     "icon": [
       "icons/32x32.png",
