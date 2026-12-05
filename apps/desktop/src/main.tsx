@@ -11,6 +11,9 @@ import { SplashWindow } from "./windows/SplashWindow";
 import { WelcomeWindow } from "./windows/WelcomeWindow";
 import { FarmWindow } from "./windows/FarmWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
+import { setLoopsPaused } from "@cloudy/pet-rig";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "./lib/agents";
 
 /**
  * One bundle serves every window. Each Tauri window loads `index.html?window=<name>`;
@@ -40,6 +43,19 @@ function App() {
     default:
       return <PetLab />;
   }
+}
+
+// Hidden windows (store, farm, menu, welcome…) stop animating pets.
+if (isTauri()) {
+  const win = getCurrentWindow();
+  const check = () =>
+    void win
+      .isVisible()
+      .then((v) => setLoopsPaused(!v || document.visibilityState === "hidden"))
+      .catch(() => undefined);
+  check();
+  window.setInterval(check, 700);
+  document.addEventListener("visibilitychange", check);
 }
 
 const root = document.getElementById("root");

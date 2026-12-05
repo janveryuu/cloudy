@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { PetEngine, type Pose } from "./engine";
 import type { AgentStatus, Effort } from "./types";
+import { useLoopsPaused } from "./loops";
 
 export interface UsePetEngineOptions {
   agentStatus: AgentStatus;
@@ -16,6 +17,8 @@ export interface UsePetEngineOptions {
  */
 export function usePetEngine({ agentStatus, effort, reducedMotion = false, paused = false }: UsePetEngineOptions) {
   const [engine] = useState(() => new PetEngine());
+  const globallyPaused = useLoopsPaused();
+  const stopped = paused || globallyPaused;
 
   const [pose, setPose] = useState<Pose>(() => engine.tick(0));
 
@@ -28,7 +31,7 @@ export function usePetEngine({ agentStatus, effort, reducedMotion = false, pause
   }, [engine, reducedMotion]);
 
   useEffect(() => {
-    if (paused) return;
+    if (stopped) return;
     let raf = 0;
     let last = performance.now();
     const frame = (now: number) => {
@@ -39,7 +42,7 @@ export function usePetEngine({ agentStatus, effort, reducedMotion = false, pause
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [engine, paused]);
+  }, [engine, stopped]);
 
   return { pose, engine };
 }
