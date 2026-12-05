@@ -305,7 +305,7 @@ fn live_session<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
     }
 }
 
-fn clear_session<R: Runtime>(app: &AppHandle<R>) {
+pub fn clear_session<R: Runtime>(app: &AppHandle<R>) {
     if let Some(e) = keyring_entry() {
         let _ = e.delete_credential();
     }

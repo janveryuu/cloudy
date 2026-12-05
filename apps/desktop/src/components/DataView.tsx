@@ -4,6 +4,7 @@ import { Check, Download, LoaderCircle, Upload } from "lucide-react";
 import { formatLocalDate } from "../lib/time";
 import { holdOpen } from "../lib/menuHold";
 import { AccountSection } from "./AccountSection";
+import { PrivacySection } from "./PrivacySection";
 
 interface Preview {
   createdAt: number;
@@ -112,6 +113,7 @@ export function DataView() {
         </p>
       )}
       <p className="px-2 pt-1 text-[0.7rem] leading-snug text-muted">Cloudy also keeps an automatic backup every week on this PC.</p>
+      <PrivacySection />
     </div>
   );
 }

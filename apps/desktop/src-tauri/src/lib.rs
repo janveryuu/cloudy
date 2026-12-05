@@ -89,6 +89,8 @@ pub fn run() {
             backup::backup_pick,
             backup::backup_restore,
             backup::backup_folder,
+            backup::data_reset_progress,
+            backup::data_delete_all,
             account::account_status,
             account::account_sign_in,
             account::account_sync,

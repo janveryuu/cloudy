@@ -422,3 +422,80 @@ mod tests {
         assert_eq!(n, 1);
     }
 }
+
+// ------------------------------------------------------------ privacy tools
+
+const GAME_RESET_SQL: &str = "DELETE FROM ledger; DELETE FROM quests; DELETE FROM inventory;
+     UPDATE progress SET xp_total = 0, coins = 0, streak_days = 0, streak_last_day = NULL, friendship = 0 WHERE id = 1;
+     DELETE FROM farm_plots; DELETE FROM barn; DELETE FROM market_sales;
+     UPDATE farm_state SET xp = 0, water = 6, water_at = NULL WHERE id = 1;";
+
+/// Start the game over (level, coins, wardrobe, farm). Keeps a safety copy.
+#[tauri::command]
+pub async fn data_reset_progress(app: AppHandle) -> Result<(), String> {
+    local_backup(&app, "before-reset")?;
+    with_conn(&app, |c| c.execute_batch(GAME_RESET_SQL).map_err(|e| e.to_string()))?;
+    reload_all(&app);
+    Ok(())
+}
+
+/// Remove everything Cloudy keeps on this PC and disconnect agents.
+/// The cloud account (if any) is signed out, not deleted.
+#[tauri::command]
+pub async fn data_delete_all(app: AppHandle) -> Result<(), String> {
+    use crate::agents::model::Agent;
+    for agent in [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Antigravity] {
+        if let Err(e) = crate::agents::installer::uninstall(agent) {
+            log::warn!("uninstall {agent:?}: {e}");
+        }
+    }
+    crate::account::clear_session(&app);
+    let images: Vec<String> = with_conn(&app, |c| {
+        let mut stmt = c.prepare("SELECT image_path FROM clips WHERE image_path IS NOT NULL").map_err(|e| e.to_string())?;
+        let rows = stmt.query_map([], |r| r.get(0)).map_err(|e| e.to_string())?;
+        Ok(rows.filter_map(Result::ok).collect())
+    })?;
+    for img in images {
+        let _ = std::fs::remove_file(img);
+    }
+    with_conn(&app, |c| {
+        c.execute_batch(&format!("{GAME_RESET_SQL} DELETE FROM clips; DELETE FROM notes; DELETE FROM settings;"))
+            .map_err(|e| e.to_string())
+    })?;
+    if let Ok(dir) = backups_dir(&app) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    reload_all(&app);
+    if let Some(w) = app.get_webview_window("welcome") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod reset_tests {
+    use super::*;
+    use crate::store::open_in_memory;
+
+    #[test]
+    fn reset_clears_game_but_keeps_notes_and_settings() {
+        let c = open_in_memory().unwrap();
+        c.execute_batch(
+            "UPDATE progress SET xp_total = 50, coins = 9 WHERE id = 1;
+             INSERT INTO inventory (item_id, acquired_at) VALUES ('a', 1);
+             INSERT INTO notes (title, created_at, updated_at) VALUES ('keep', 1, 1);
+             INSERT INTO settings (key, value) VALUES ('pet.main', 'nova');",
+        )
+        .unwrap();
+        c.execute_batch(GAME_RESET_SQL).unwrap();
+        let (xp, items, notes, settings): (i64, i64, i64, i64) = c
+            .query_row(
+                "SELECT (SELECT xp_total FROM progress), (SELECT COUNT(*) FROM inventory), (SELECT COUNT(*) FROM notes), (SELECT COUNT(*) FROM settings)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!((xp, items, notes, settings), (0, 0, 1, 1));
+    }
+}

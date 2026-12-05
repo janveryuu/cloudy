@@ -40,7 +40,7 @@ const VIEW_TITLE: Record<Exclude<View, "home">, string> = {
   reminders: "Reminders",
   agents: "Connect agents",
   pet: "Your pet",
-  data: "Backups & data",
+  data: "Data & privacy",
   help: "Help",
 };
 
@@ -236,7 +236,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
         <MenuItem icon={<Plug size={17} />} label="Connect agents" chevron onClick={() => go("agents")} />
         <MenuItem icon={<Bell size={17} />} label="Reminders" chevron onClick={() => go("reminders")} />
         <MenuItem icon={<Palette size={17} />} label="Menu theme" chevron onClick={() => go("theme")} />
-        <MenuItem icon={<DatabaseBackup size={17} />} label="Backups & data" chevron onClick={() => go("data")} />
+        <MenuItem icon={<DatabaseBackup size={17} />} label="Data & privacy" chevron onClick={() => go("data")} />
         <MenuItem icon={<LifeBuoy size={17} />} label="Help" chevron onClick={() => go("help")} />
         <MenuItem icon={<FlaskConical size={17} />} label="Pet lab" onClick={() => void invoke("open_window", { label: "lab" })} />
         <MenuItem icon={<Power size={17} />} label="Quit Cloudy" onClick={() => void invoke("app_quit")} />

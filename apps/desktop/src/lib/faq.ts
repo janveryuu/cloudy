@@ -39,13 +39,13 @@ export const FAQ: FaqItem[] = [
   {
     q: "How do I move my progress to a new PC?",
     a: "Sign in with GitHub or Google on both PCs and Cloudy keeps them in sync. Or save a backup file on the old PC and restore it on the new one.",
-    show: { label: "Backups & data", view: "data" },
+    show: { label: "Data & privacy", view: "data" },
     tags: "sync cloud account transfer backup restore",
   },
   {
     q: "What happens if I play on two PCs?",
     a: "Cloudy syncs every 10 minutes. If both PCs changed since the last sync, it asks which progress to keep, so nothing is replaced without asking.",
-    show: { label: "Backups & data", view: "data" },
+    show: { label: "Data & privacy", view: "data" },
     tags: "conflict sync",
   },
   {
@@ -84,7 +84,7 @@ export const FAQ: FaqItem[] = [
   {
     q: "Where is my data stored?",
     a: "On this PC, in Cloudy's app data folder. If you sign in, your level, coins, wardrobe, farm and settings are also kept in your cloud save. Notes, clipboard history and agent activity never leave this PC.",
-    show: { label: "Backups & data", view: "data" },
+    show: { label: "Data & privacy", view: "data" },
     tags: "privacy storage files",
   },
   {
@@ -95,8 +95,8 @@ export const FAQ: FaqItem[] = [
   },
   {
     q: "How do I delete my account?",
-    a: "Open Backups & data and choose Delete account. Your cloud save is deleted right away. Progress on this PC stays.",
-    show: { label: "Backups & data", view: "data" },
+    a: "Open Data & privacy and choose Delete account. Your cloud save is deleted right away. Progress on this PC stays.",
+    show: { label: "Data & privacy", view: "data" },
     tags: "account remove privacy",
   },
 ];
