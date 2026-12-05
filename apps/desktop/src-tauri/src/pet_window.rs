@@ -126,6 +126,136 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
     });
 }
 
+/// Drag progress sent to the pet UI: horizontal velocity in CSS px/s.
+#[derive(Clone, Serialize)]
+struct DragEvent {
+    vx: f64,
+    vy: f64,
+}
+
+/// Final resting spot after a drag, in physical pixels.
+#[derive(Clone, Serialize)]
+struct DragEndEvent {
+    x: i32,
+    y: i32,
+}
+
+/// Guards against two drag loops running at once.
+static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Move the pet window with the cursor until the mouse button is released.
+/// Replaces the OS drag, which shows an outline box and lags on Windows when
+/// "show window contents while dragging" is off.
+#[tauri::command]
+pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
+    use std::sync::atomic::Ordering;
+    if DRAGGING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (Some(cursor), Ok(origin), Ok(scale)) = (cursor_position(&app), window.outer_position(), window.scale_factor())
+    else {
+        DRAGGING.store(false, Ordering::SeqCst);
+        return;
+    };
+    let grab = (cursor.0 - origin.x as f64, cursor.1 - origin.y as f64);
+    let size = window.outer_size().ok();
+    thread::spawn(move || {
+        let mut pos = (origin.x, origin.y);
+        let mut last = (cursor, std::time::Instant::now());
+        let mut vel = (0.0f64, 0.0f64);
+        let mut last_emit = std::time::Instant::now();
+        while button_held() {
+            if let Some(c) = cursor_position(&app) {
+                let next = ((c.0 - grab.0).round() as i32, (c.1 - grab.1).round() as i32);
+                if next != pos {
+                    pos = next;
+                    move_window(&window, pos.0, pos.1);
+                }
+                let dt = last.1.elapsed().as_secs_f64();
+                if dt > 0.0 {
+                    // Smooth the velocity so the swing doesn't jitter.
+                    let inst = ((c.0 - last.0 .0) / scale / dt, (c.1 - last.0 .1) / scale / dt);
+                    vel = (vel.0 * 0.7 + inst.0 * 0.3, vel.1 * 0.7 + inst.1 * 0.3);
+                }
+                last = (c, std::time::Instant::now());
+            }
+            if last_emit.elapsed() >= Duration::from_millis(16) {
+                last_emit = std::time::Instant::now();
+                let _ = window.emit_to(EventTarget::webview_window(PET_LABEL), "pet://drag", DragEvent { vx: vel.0, vy: vel.1 });
+            }
+            thread::sleep(Duration::from_millis(4));
+        }
+        // Keep at least part of the pet on some screen.
+        if let (Some(size), Ok(monitors)) = (size, window.available_monitors()) {
+            let (w, h) = (size.width as i32, size.height as i32);
+            let visible = monitors.iter().any(|m| {
+                let (mx, my) = (m.position().x, m.position().y);
+                let (mw, mh) = (m.size().width as i32, m.size().height as i32);
+                pos.0 + w * 2 / 3 > mx && pos.0 + w / 3 < mx + mw && pos.1 + h * 2 / 3 > my && pos.1 + h / 3 < my + mh
+            });
+            if !visible {
+                if let Ok(Some(m)) = window.primary_monitor() {
+                    let a = m.work_area();
+                    pos = (
+                        pos.0.clamp(a.position.x - w / 3, a.position.x + a.size.width as i32 - w * 2 / 3),
+                        pos.1.clamp(a.position.y - h / 3, a.position.y + a.size.height as i32 - h),
+                    );
+                    move_window(&window, pos.0, pos.1);
+                }
+            }
+        }
+        DRAGGING.store(false, Ordering::SeqCst);
+        let _ = window.emit_to(EventTarget::webview_window(PET_LABEL), "pet://drag-end", DragEndEvent { x: pos.0, y: pos.1 });
+    });
+}
+
+#[cfg(windows)]
+fn button_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    // SAFETY: plain state queries with no pointers.
+    unsafe {
+        let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        (GetAsyncKeyState(key.0 as i32) as u16 & 0x8000) != 0
+    }
+}
+
+#[cfg(not(windows))]
+fn button_held() -> bool {
+    false
+}
+
+/// Move without activating or resizing; async so the drag thread never blocks on the UI thread.
+#[cfg(windows)]
+fn move_window<R: Runtime>(window: &WebviewWindow<R>, x: i32, y: i32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    };
+    let Ok(raw) = window.hwnd() else {
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+        return;
+    };
+    let hwnd = HWND(raw.0 as _);
+    // SAFETY: hwnd belongs to our live pet window; flags keep size and z-order.
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn move_window<R: Runtime>(window: &WebviewWindow<R>, x: i32, y: i32) {
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
 /// Physical cursor position in screen coordinates.
 #[cfg(windows)]
 fn cursor_position<R: Runtime>(_app: &AppHandle<R>) -> Option<(f64, f64)> {

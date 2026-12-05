@@ -99,6 +99,7 @@ export class PetEngine {
   private strokeTravel = 0;
   private dragging = false;
   private dragVX = 0;
+  private dragVY = 0;
   private dragReversals: number[] = [];
   private lastDragSign = 0;
   private dizzyUntil = 0;
@@ -183,9 +184,10 @@ export class PetEngine {
     kick(this.squash, -4);
   }
 
-  /** Horizontal pointer velocity in px/s while dragging. */
-  dragMove(vx: number): void {
+  /** Pointer velocity in px/s while dragging (vy optional, down is positive). */
+  dragMove(vx: number, vy = 0): void {
     this.dragVX = vx;
+    this.dragVY = vy;
     const sign = Math.sign(vx);
     if (Math.abs(vx) > 600 && sign !== 0 && sign !== this.lastDragSign) {
       this.lastDragSign = sign;
@@ -200,6 +202,7 @@ export class PetEngine {
   dragEnd(): void {
     this.dragging = false;
     this.dragVX = 0;
+    this.dragVY = 0;
     kick(this.squash, 7);
     this.spawn("dust", -7, 9, 0.6);
     this.spawn("dust", 7, 9, 0.6);
@@ -266,8 +269,11 @@ export class PetEngine {
     const action: PetAction =
       performing && !this.dragging ? performing.kind : chooseAction(inputs);
     const dizzy = t < this.dizzyUntil;
+    const dragSpeed = Math.hypot(this.dragVX, this.dragVY);
     const expression: Expression =
-      action === "drink" || action === "stretch" ? "happy" : action === "cheer" ? "joy" : chooseExpression(action, inputs, dizzy);
+      action === "drag" && !dizzy
+        ? dragSpeed > 900 ? "surprised" : "happy"
+        : action === "drink" || action === "stretch" ? "happy" : action === "cheer" ? "joy" : chooseExpression(action, inputs, dizzy);
 
     // Tempo: working pets move at the effort's pace.
     const tempo = action === "agent-work" || action === "type" ? profile.tempo : 1;
@@ -290,8 +296,12 @@ export class PetEngine {
         }
         break;
       case "drag":
-        bobTarget = 0;
-        tiltTarget = clamp(-this.dragVX * 0.025, -28, 28) * amp;
+        // Dangles like a held plushie: swings behind the pull, lags vertical moves,
+        // stretches a little while lifted, and sways gently when held still.
+        bobTarget = clamp(this.dragVY * 0.004, -3, 3) * amp;
+        tiltTarget =
+          (clamp(-this.dragVX * 0.03, -30, 30) + Math.sin(t * 4.2) * 5 * Math.max(0, 1 - dragSpeed / 500)) * amp;
+        squashTarget = -0.07 * amp + Math.sin(t * 6) * 0.02 * amp;
         break;
       case "pat":
         bobTarget = 0.6;
@@ -351,7 +361,7 @@ export class PetEngine {
         const phase = t * 7 * tempo + (i % 2) * Math.PI;
         target = Math.max(0, Math.sin(phase)) * 0.6 * profile.intensity;
       }
-      if (action === "drag") target = 0.5 + Math.sin(t * 12 + i) * 0.35;
+      if (action === "drag") target = 0.5 + Math.sin(t * (10 + Math.min(dragSpeed, 1500) / 150) + i * 1.3) * 0.35 * amp;
       leg.target = target;
     });
 
@@ -364,7 +374,7 @@ export class PetEngine {
       else if (action === "needs-you") target = 0.9;
       else if (action === "agent-work" || action === "type")
         target = Math.max(0, Math.sin(t * 9 * tempo + i * Math.PI)) * 0.7;
-      else if (action === "drag") target = 0.8;
+      else if (action === "drag") target = 0.75 + Math.sin(t * 7 + i * Math.PI) * 0.15 * amp;
       arm.target = target;
     });
 

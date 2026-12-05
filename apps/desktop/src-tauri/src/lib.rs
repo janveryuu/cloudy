@@ -33,6 +33,7 @@ pub fn run() {
         .manage(OverlayState::default())
         .invoke_handler(tauri::generate_handler![
             pet_window::set_hitboxes,
+            pet_window::pet_drag_start,
             agents::agents_snapshot,
             agents::permissions::permission_list,
             agents::permissions::permission_decide,

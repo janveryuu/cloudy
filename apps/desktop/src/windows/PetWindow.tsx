@@ -18,7 +18,6 @@ const PET_SIZE = 220;
 const BODY = { x0: -11, x1: 11, y0: -12, y1: 9 };
 const VB = { x: -26, y: -30, w: 52, h: 46 };
 const DRAG_THRESHOLD = 4;
-const DRAG_IDLE_MS = 160;
 const HOVER_OPEN_MS = 260;
 const HOVER_CLOSE_MS = 420;
 
@@ -206,36 +205,23 @@ export function PetWindow() {
     };
   }, [engine, bodyRect]);
 
-  // Native window drag: velocity comes from window move events.
+  // Drag runs in the Rust core (no OS outline box, no lag); it streams velocity here.
   useEffect(() => {
-    const win = getCurrentWindow();
-    let lastX: number | null = null;
-    let lastT = 0;
-    let idleTimer = 0;
-    const un = win.onMoved(({ payload }) => {
-      if (!press.current?.dragging) return;
-      const now = performance.now();
-      if (lastX !== null) {
-        const dt = Math.max(1, now - lastT) / 1000;
-        engine.dragMove((payload.x - lastX) / window.devicePixelRatio / dt);
-      }
-      lastX = payload.x;
-      lastT = now;
-      window.clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(() => {
-        if (press.current?.dragging) {
-          press.current = null;
-          lastX = null;
-          engine.dragEnd();
-          savePosition(payload.x, payload.y);
-        }
-      }, DRAG_IDLE_MS);
+    const unMove = listen<{ vx: number; vy: number }>("pet://drag", ({ payload }) => {
+      if (press.current?.dragging) engine.dragMove(payload.vx, payload.vy);
+    });
+    const unEnd = listen<{ x: number; y: number }>("pet://drag-end", ({ payload }) => {
+      press.current = null;
+      engine.dragEnd();
+      sfx("boing");
+      savePosition(payload.x, payload.y);
+      sendHitboxes();
     });
     return () => {
-      window.clearTimeout(idleTimer);
-      void un.then((f) => f());
+      void unMove.then((f) => f());
+      void unEnd.then((f) => f());
     };
-  }, [engine]);
+  }, [engine, sfx, sendHitboxes]);
 
   // System-wide typing and scrolling (counts only) from the Rust core.
   useEffect(() => {
@@ -266,7 +252,10 @@ export function PetWindow() {
       p.dragging = true;
       setCardsOpen(false);
       engine.dragStart();
-      void getCurrentWindow().startDragging();
+      void invoke("pet_drag_start").catch(() => {
+        press.current = null;
+        engine.dragEnd();
+      });
     }
   };
 
