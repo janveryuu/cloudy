@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ShieldCheck } from "lucide-react";
 import { AGENT_LABEL, isTauri, type AgentId, type HookStatus } from "../lib/agents";
+import { friendly } from "../lib/errors";
 
 // ----------------------------------------------------------------- agents
 
@@ -28,7 +29,7 @@ export function AgentsView() {
     setError(null);
     invoke<HookStatus>(row.installed ? "hooks_uninstall" : "hooks_install", { agent: row.agent })
       .then((s) => setRows((all) => all.map((r) => (r.agent === s.agent ? s : r))))
-      .catch((e: unknown) => setError(String(e)))
+      .catch((e: unknown) => setError(friendly(e)))
       .finally(() => setBusy(null));
   };
 

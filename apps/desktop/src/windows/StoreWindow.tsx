@@ -6,6 +6,7 @@ import { CATALOG, CloudyPet, ItemPreview, usePetEngine, type CatalogItem, type S
 import { useGame } from "../lib/game";
 import { useShop } from "../lib/shop";
 import { useTheme } from "../lib/theme";
+import { friendly } from "../lib/errors";
 
 const TABS: { id: string; label: string; slots: Slot[] }[] = [
   { id: "all", label: "All", slots: ["head", "face", "hands", "back", "friend", "aura"] },
@@ -66,7 +67,7 @@ export function StoreWindow() {
         await invoke("shop_equip", { itemId: selected.id, on: !equipped(selected.id) });
       }
     } catch (e) {
-      setError(String(e));
+      setError(friendly(e));
     } finally {
       setBusy(false);
     }

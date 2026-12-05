@@ -9,6 +9,7 @@ import { isTauri } from "../lib/agents";
 import { useSettings } from "../lib/settings";
 import { useShop } from "../lib/shop";
 import { useTheme } from "../lib/theme";
+import { friendly } from "../lib/errors";
 
 interface Crop {
   id: string;
@@ -112,7 +113,7 @@ export function FarmWindow() {
     try {
       return await invoke<unknown>(cmd, args);
     } catch (e) {
-      setToast(String(e));
+      setToast(friendly(e));
       return null;
     }
   };

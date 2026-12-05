@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Check, Link2, Pause, Pin, Play, Search, Trash2, Type, X } from "lucide-react";
 import { isTauri } from "../lib/agents";
 import { ago } from "../lib/time";
+import { friendly } from "../lib/errors";
 
 interface Clip {
   id: number;
@@ -49,7 +50,7 @@ export function ClipboardPage() {
     setError(null);
     invoke("clipboard_copy", { id })
       .then(() => setCopied(id))
-      .catch((e: unknown) => setError(String(e)));
+      .catch((e: unknown) => setError(friendly(e)));
   };
 
   const scrollSideways = (e: WheelEvent<HTMLDivElement>) => {

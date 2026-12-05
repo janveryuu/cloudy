@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { invoke } from "@tauri-apps/api/core";
 import { Mic, MicOff, Volume2, VolumeX } from "lucide-react";
 import { isTauri } from "../lib/agents";
+import { friendly } from "../lib/errors";
 
 interface AppVolume {
   pid: number;
@@ -42,7 +43,7 @@ function useMixer() {
           setState(s);
           setError(null);
         })
-        .catch((e: unknown) => alive && setError(String(e)));
+        .catch((e: unknown) => alive && setError(friendly(e)));
     };
     load();
     const id = window.setInterval(load, 1500);
@@ -60,7 +61,7 @@ function useMixer() {
     if (!c || !isTauri()) return;
     invoke<MixerState>("mixer_set", { change: c })
       .then(setState)
-      .catch((e: unknown) => setError(String(e)));
+      .catch((e: unknown) => setError(friendly(e)));
   }, []);
 
   /** Optimistic update; volume drags are throttled to ~25 sends per second. */
