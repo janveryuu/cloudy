@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import { MotionConfig } from "motion/react";
 import { createRoot } from "react-dom/client";
 import "./styles/app.css";
 import { PetLab } from "./windows/PetLab";
@@ -62,9 +63,11 @@ const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <RecoveringBoundary>
-        <App />
-      </RecoveringBoundary>
+      <MotionConfig reducedMotion="user">
+        <RecoveringBoundary>
+          <App />
+        </RecoveringBoundary>
+      </MotionConfig>
     </StrictMode>,
   );
 }

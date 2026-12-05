@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 export const THEMES = [
-  { id: "cream", label: "Cream", swatch: ["#fffcf6", "#b9612f"] },
+  { id: "cream", label: "Cream", swatch: ["#fffcf6", "#a8562a"] },
   { id: "dark", label: "Dark", swatch: ["#1b1b20", "#ff8a5b"] },
   { id: "glass", label: "Glass", swatch: ["#dfe7f2", "#3466d6"] },
   { id: "night", label: "Night", swatch: ["#1e1f42", "#a58bff"] },
   { id: "matcha", label: "Matcha", swatch: ["#f8fbf2", "#3f7a33"] },
-  { id: "sakura", label: "Sakura", swatch: ["#fff7f9", "#c8476f"] },
+  { id: "sakura", label: "Sakura", swatch: ["#fff7f9", "#b93d63"] },
   { id: "ocean", label: "Ocean", swatch: ["#f5fbfd", "#0f7c99"] },
   { id: "sunset", label: "Sunset", swatch: ["#3a2238", "#ffb35c"] },
   { id: "mono", label: "Mono", swatch: ["#fafafa", "#161616"] },

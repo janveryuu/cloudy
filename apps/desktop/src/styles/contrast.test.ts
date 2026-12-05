@@ -1,0 +1,69 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+type RGBA = [number, number, number, number];
+
+function parse(c: string): RGBA {
+  c = c.trim();
+  if (c.startsWith("#")) {
+    const h = c.slice(1);
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 1];
+  }
+  const m = c.match(/rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:\s*[/,]\s*([\d.]+))?\s*\)/);
+  if (!m) throw new Error(`can't parse ${c}`);
+  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ? Number(m[4]) : 1];
+}
+
+const mix = (f: number, b: number, a: number) => f * a + b * (1 - a);
+const over = (fg: RGBA, bg: RGBA): RGBA => [mix(fg[0], bg[0], fg[3]), mix(fg[1], bg[1], fg[3]), mix(fg[2], bg[2], fg[3]), 1];
+
+function lum([r, g, b]: RGBA) {
+  const f = (v: number) => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+const ratio = (a: RGBA, b: RGBA) => {
+  const hi = Math.max(lum(a), lum(b));
+  const lo = Math.min(lum(a), lum(b));
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
+const themes = [...css.matchAll(/\[data-theme="(\w+)"\]\s*\{([^}]*)\}/g)].map(([, name = "", body = ""]) => {
+  const vars: Record<string, string> = {};
+  for (const [, k, v] of body.matchAll(/--([\w-]+):\s*([^;]+);/g)) if (k && v) vars[k] = v;
+  return { name, vars };
+});
+
+describe("theme contrast (WCAG AA)", () => {
+  it("found all 10 themes", () => expect(themes.length).toBe(10));
+  for (const { name, vars } of themes) {
+    it(name, () => {
+      const get = (k: string) => vars[k] ?? "#000000";
+      const bg = parse(get("bg"));
+      const surface = over(parse(get("surface")), bg);
+      const surface2 = over(parse(get("surface-2")), surface);
+      const accentSoft = over(parse(get("accent-soft")), surface);
+      const text = parse(get("text"));
+      const muted = parse(get("text-muted"));
+      const accent = parse(get("accent"));
+      const onAccent = parse(get("on-accent"));
+      const checks: [string, number, number][] = [
+        ["text on surface", ratio(text, surface), 4.5],
+        ["text on surface-2", ratio(text, surface2), 4.5],
+        ["text on accent-soft", ratio(text, accentSoft), 4.5],
+        ["muted on surface", ratio(muted, surface), 4.5],
+        ["muted on surface-2", ratio(muted, surface2), 4.5],
+        ["on-accent on accent", ratio(onAccent, accent), 4.5],
+        ["accent text on surface", ratio(accent, surface), 4.5],
+        ["accent text on surface-2", ratio(accent, surface2), 3],
+      ];
+      const failing = checks.filter(([, r, min]) => r < min).map(([what, r, min]) => `${what}: ${r.toFixed(2)} < ${min}`);
+      expect(failing).toEqual([]);
+    });
+  }
+});

@@ -15,7 +15,9 @@ export interface UsePetEngineOptions {
  * Runs a PetEngine on requestAnimationFrame and returns the latest pose plus
  * the engine so callers can feed it input events.
  */
-export function usePetEngine({ agentStatus, effort, reducedMotion = false, paused = false }: UsePetEngineOptions) {
+const prefersReduced = () => typeof window !== "undefined" && (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
+
+export function usePetEngine({ agentStatus, effort, reducedMotion, paused = false }: UsePetEngineOptions) {
   const [engine] = useState(() => new PetEngine());
   const globallyPaused = useLoopsPaused();
   const stopped = paused || globallyPaused;
@@ -27,7 +29,16 @@ export function usePetEngine({ agentStatus, effort, reducedMotion = false, pause
   }, [engine, agentStatus, effort]);
 
   useEffect(() => {
-    engine.reducedMotion = reducedMotion;
+    // Follow the Windows "animation effects" setting unless the caller decides.
+    if (reducedMotion !== undefined) {
+      engine.reducedMotion = reducedMotion;
+      return;
+    }
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    engine.reducedMotion = prefersReduced();
+    const on = () => (engine.reducedMotion = prefersReduced());
+    mq?.addEventListener("change", on);
+    return () => mq?.removeEventListener("change", on);
   }, [engine, reducedMotion]);
 
   useEffect(() => {
