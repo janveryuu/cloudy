@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Cloud, CloudOff, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
+import { Cloud, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
 import { isTauri } from "../lib/agents";
 import { ago, formatLocalDate } from "../lib/time";
 
@@ -66,14 +66,8 @@ export function AccountSection() {
     return <div className="h-[92px] animate-pulse rounded-[12px] bg-surface-2" aria-label="Loading account" />;
   }
 
-  if (!status.configured) {
-    return (
-      <div className="flex items-start gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
-        <CloudOff size={16} className="mt-0.5 shrink-0 text-muted" aria-hidden />
-        <p className="text-[0.76rem] leading-snug text-muted">Cloud sync isn't available in this build yet. Backups below still work.</p>
-      </div>
-    );
-  }
+  // Folder sync covers this build; accounts only show when a server is configured.
+  if (!status.configured) return null;
 
   const error = localError ?? status.error;
 

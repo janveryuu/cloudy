@@ -4,7 +4,7 @@ import { Check, ClipboardX, LoaderCircle, RotateCcw, Trash2 } from "lucide-react
 
 const STORES: [string, string][] = [
   ["On this PC", "Level, coins, wardrobe, farm, settings, notes, clipboard history (7 days), and counts of agent events."],
-  ["In your cloud save (if signed in)", "Level, coins, wardrobe, farm and settings."],
+  ["In your sync folder (if you turn on sync)", "Level, coins, wardrobe, farm and settings, in your own OneDrive, Google Drive or Dropbox."],
   ["Never", "Your prompts, agent replies, file contents, or which keys you press."],
 ];
 
