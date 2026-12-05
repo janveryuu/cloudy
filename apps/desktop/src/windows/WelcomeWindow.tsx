@@ -8,6 +8,7 @@ import { isTauri } from "../lib/agents";
 import { CloudyPet, usePetEngine, type PetKind } from "@cloudy/pet-rig";
 import { PET_LABEL, useSettings } from "../lib/settings";
 import { useTheme } from "../lib/theme";
+import { useT, type StringKey } from "../lib/i18n";
 
 const STEPS = ["pet", "privacy", "typing", "nudges", "agents", "done"] as const;
 type Step = (typeof STEPS)[number];
@@ -17,6 +18,7 @@ const KINDS: PetKind[] = ["cloudy", "puff", "nova", "mochi"];
 export function WelcomeWindow() {
   useTheme();
   const [settings, set] = useSettings();
+  const t = useT();
   const saved = settings["onboarding.step"] as Step;
   const [step, setStepState] = useState<Step>("pet");
   // Resume where the user left off if they quit mid-setup.
@@ -48,14 +50,14 @@ export function WelcomeWindow() {
     <div className="h-full w-full p-3">
       <div className="flex h-full flex-col overflow-hidden rounded-[24px] border border-line bg-surface text-ink shadow-[var(--shadow)]">
         <header className="flex items-center justify-between px-6 pt-5" data-tauri-drag-region>
-          <div className="flex gap-1.5" aria-label={`Step ${index + 1} of ${STEPS.length}`}>
+          <div className="flex gap-1.5" aria-label={t("welcome.step", { a: index + 1, b: STEPS.length })}>
             {STEPS.map((s, i) => (
               <span key={s} className={`h-1.5 rounded-full transition-all duration-300 ${i <= index ? "w-6 bg-accent" : "w-1.5 bg-surface-2"}`} />
             ))}
           </div>
           {step !== "done" && (
             <button type="button" onClick={finish} className="text-[0.8rem] font-semibold text-muted hover:text-ink">
-              Skip setup
+              {t("welcome.skip")}
             </button>
           )}
         </header>
@@ -76,9 +78,9 @@ export function WelcomeWindow() {
             >
               {step === "pet" && (
                 <>
-                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">Pick your buddy</h1>
-                  <p className="mt-1 text-[0.9rem] text-muted">Each pet follows one AI agent. You can change this any time.</p>
-                  <div role="radiogroup" aria-label="Main pet" className="mt-4 grid grid-cols-2 gap-2">
+                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">{t("welcome.pet.title")}</h1>
+                  <p className="mt-1 text-[0.9rem] text-muted">{t("welcome.pet.body")}</p>
+                  <div role="radiogroup" aria-label={t("pet.main")} className="mt-4 grid grid-cols-2 gap-2">
                     {KINDS.map((k) => (
                       <button
                         key={k}
@@ -96,7 +98,7 @@ export function WelcomeWindow() {
                         <MiniPet kind={k} />
                         <span>
                           <span className="block text-[0.92rem] font-bold">{PET_LABEL[k].name}</span>
-                          <span className="block text-[0.74rem] leading-snug text-muted">{PET_LABEL[k].blurb}</span>
+                          <span className="block text-[0.74rem] leading-snug text-muted">{t(`blurb.${k}`)}</span>
                         </span>
                       </button>
                     ))}
@@ -106,12 +108,12 @@ export function WelcomeWindow() {
 
               {step === "privacy" && (
                 <>
-                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">Cloudy counts, it never reads</h1>
-                  <p className="mt-1 text-[0.9rem] text-muted">A quick promise before we start.</p>
+                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">{t("welcome.privacy.title")}</h1>
+                  <p className="mt-1 text-[0.9rem] text-muted">{t("welcome.privacy.body")}</p>
                   <ul className="mt-4 flex flex-col gap-2.5 text-[0.86rem] leading-snug">
-                    <Tip icon={<EyeOff size={17} />} text="Never your prompts, agent replies, code or which keys you press." />
-                    <Tip icon={<ShieldCheck size={17} />} text="Only counts and states, like 'Claude is working' or '12 key presses'." />
-                    <Tip icon={<Sparkles size={17} />} text="Free, no ads, no tracking. A cloud account is optional." />
+                    <Tip icon={<EyeOff size={17} />} text={t("welcome.privacy.1")} />
+                    <Tip icon={<ShieldCheck size={17} />} text={t("welcome.privacy.2")} />
+                    <Tip icon={<Sparkles size={17} />} text={t("welcome.privacy.3")} />
                   </ul>
                 </>
               )}
@@ -120,13 +122,13 @@ export function WelcomeWindow() {
 
               {step === "typing" && (
                 <>
-                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">Type along together?</h1>
+                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">{t("welcome.typing.title")}</h1>
                   <p className="mt-1 text-[0.9rem] leading-relaxed text-muted">
-                    Your pet can tap along when you type and ride along when you scroll.
+                    {t("welcome.typing.body")}
                   </p>
                   <p className="mt-4 flex gap-2.5 rounded-[14px] bg-accent-soft p-3.5 text-[0.84rem] leading-snug">
                     <ShieldCheck size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden />
-                    It only counts that a key was pressed. It never sees which key, and nothing leaves your PC.
+                    {t("welcome.typing.promise")}
                   </p>
                   <div className="mt-4 flex gap-2">
                     <button
@@ -137,7 +139,7 @@ export function WelcomeWindow() {
                       }}
                       className="flex h-11 flex-1 items-center justify-center gap-2 rounded-[12px] bg-accent font-bold text-on-accent transition-transform active:scale-[0.98]"
                     >
-                      <Keyboard size={17} aria-hidden /> Turn it on
+                      <Keyboard size={17} aria-hidden /> {t("welcome.typing.on")}
                     </button>
                     <button
                       type="button"
@@ -147,7 +149,7 @@ export function WelcomeWindow() {
                       }}
                       className="h-11 flex-1 rounded-[12px] border border-line font-bold transition-[background-color,transform] hover:bg-surface-2 active:scale-[0.98]"
                     >
-                      Not now
+                      {t("welcome.typing.off")}
                     </button>
                   </div>
                 </>
@@ -155,8 +157,8 @@ export function WelcomeWindow() {
 
               {step === "agents" && (
                 <>
-                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">Connect your agents</h1>
-                  <p className="mb-3 mt-1 text-[0.9rem] text-muted">Your pet reacts when they work, need you, or finish.</p>
+                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">{t("welcome.agents.title")}</h1>
+                  <p className="mb-3 mt-1 text-[0.9rem] text-muted">{t("welcome.agents.body")}</p>
                   <div className="-mx-1 min-h-0 flex-1 overflow-y-auto">
                     <AgentsView />
                   </div>
@@ -165,11 +167,11 @@ export function WelcomeWindow() {
 
               {step === "done" && (
                 <>
-                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">You're all set</h1>
+                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">{t("welcome.done.title")}</h1>
                   <ul className="mt-3 flex flex-col gap-2.5 text-[0.88rem]">
-                    <Tip icon={<MousePointerClick size={17} />} text={`Right-click ${settings["pet.name"]} for the menu, store and settings.`} />
-                    <Tip icon={<PanelTop size={17} />} text="Hover the top of your screen to open the island." />
-                    <Tip icon={<Check size={17} />} text="Drink water when it asks. You'll both level up." />
+                    <Tip icon={<MousePointerClick size={17} />} text={t("welcome.done.menu", { name: settings["pet.name"] })} />
+                    <Tip icon={<PanelTop size={17} />} text={t("welcome.done.island")} />
+                    <Tip icon={<Check size={17} />} text={t("welcome.done.water")} />
                   </ul>
                 </>
               )}
@@ -180,16 +182,16 @@ export function WelcomeWindow() {
         <footer className="flex justify-end gap-2 px-6 pb-5 pt-3">
           {step !== "pet" && step !== "done" && (
             <button type="button" onClick={() => setStep(STEPS[Math.max(0, index - 1)] ?? "pet")} className="h-11 rounded-[12px] px-4 font-semibold text-muted hover:bg-surface-2 hover:text-ink">
-              Back
+              {t("welcome.back")}
             </button>
           )}
           {step === "pet" || step === "privacy" || step === "nudges" || step === "agents" ? (
             <button type="button" onClick={next} className="h-11 rounded-[12px] bg-accent px-6 font-bold text-on-accent transition-transform active:scale-[0.98]">
-              Continue
+              {t("welcome.continue")}
             </button>
           ) : step === "done" ? (
             <button type="button" onClick={finish} className="h-11 rounded-[12px] bg-accent px-6 font-bold text-on-accent transition-transform active:scale-[0.98]">
-              Start with {settings["pet.name"]}
+              {t("welcome.start", { name: settings["pet.name"] })}
             </button>
           ) : null}
         </footer>
@@ -204,15 +206,16 @@ interface Rule {
   intervalMin: number;
 }
 
-const NUDGE_LABEL: Record<Rule["kind"], string> = {
-  water: "Drink water",
-  stretch: "Stretch",
-  eyes: "Rest your eyes",
-  posture: "Posture check",
+const NUDGE_LABEL: Record<Rule["kind"], StringKey> = {
+  water: "reminder.water",
+  stretch: "reminder.stretch",
+  eyes: "reminder.eyes",
+  posture: "reminder.posture",
 };
 
 function Nudges({ autostart, onAutostart }: { autostart: boolean; onAutostart: (on: boolean) => void }) {
   const [rules, setRules] = useState<Rule[] | null>(null);
+  const t = useT();
   useEffect(() => {
     if (!isTauri()) return;
     void invoke<Rule[]>("reminders_get").then(setRules).catch(() => setRules([]));
@@ -223,24 +226,24 @@ function Nudges({ autostart, onAutostart }: { autostart: boolean; onAutostart: (
   };
   return (
     <>
-      <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">Pick your nudges</h1>
-      <p className="mt-1 text-[0.9rem] text-muted">Gentle reminders. They pause while you're away or in full-screen.</p>
+      <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">{t("welcome.nudges.title")}</h1>
+      <p className="mt-1 text-[0.9rem] text-muted">{t("welcome.nudges.body")}</p>
       <ul className="mt-3 flex flex-col gap-1.5">
         {rules === null
           ? [0, 1, 2, 3].map((i) => <li key={i} className="h-11 animate-pulse rounded-[12px] bg-surface-2" />)
           : rules.map((r) => (
               <li key={r.kind} className="flex h-11 items-center justify-between rounded-[12px] bg-surface-2 px-3">
                 <span className="text-[0.88rem] font-semibold">
-                  {NUDGE_LABEL[r.kind]} <span className="font-normal text-muted">· every {r.intervalMin} min</span>
+                  {t(NUDGE_LABEL[r.kind])} <span className="font-normal text-muted">· {t("welcome.nudges.every", { n: r.intervalMin })}</span>
                 </span>
-                <Switch on={r.enabled} label={NUDGE_LABEL[r.kind]} onChange={(on) => toggle(r, on)} />
+                <Switch on={r.enabled} label={t(NUDGE_LABEL[r.kind])} onChange={(on) => toggle(r, on)} />
               </li>
             ))}
         <li className="mt-1 flex h-11 items-center justify-between rounded-[12px] bg-surface-2 px-3">
           <span className="flex items-center gap-2 text-[0.88rem] font-semibold">
-            <Power size={15} className="text-muted" aria-hidden /> Start with Windows
+            <Power size={15} className="text-muted" aria-hidden /> {t("pet.autostart")}
           </span>
-          <Switch on={autostart} label="Start with Windows" onChange={onAutostart} />
+          <Switch on={autostart} label={t("pet.autostart")} onChange={onAutostart} />
         </li>
       </ul>
     </>

@@ -13,6 +13,7 @@ export interface Settings {
   "sounds.enabled": string;
   "island.enabled": string;
   autostart: string;
+  lang: string;
 }
 
 const DEFAULTS: Settings = {
@@ -24,6 +25,7 @@ const DEFAULTS: Settings = {
   "sounds.enabled": "1",
   "island.enabled": "1",
   autostart: "1",
+  lang: "auto",
 };
 
 /** User settings from the core, live across windows. */
