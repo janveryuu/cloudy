@@ -1,0 +1,83 @@
+name: Release
+
+# Push a tag like v0.1.0 to build signed-for-update installers and a draft
+# GitHub Release (with latest.json for the in-app updater), plus an MSIX for
+# the Microsoft Store. Everything here runs on free GitHub Actions minutes.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  direct:
+    name: Installer + updater
+    runs-on: windows-latest
+    env:
+      CLOUDY_REPO: ${{ github.repository }}
+      CLOUDY_UPDATER_PUBKEY: ${{ vars.CLOUDY_UPDATER_PUBKEY }}
+      CLOUDY_SUPABASE_URL: ${{ vars.CLOUDY_SUPABASE_URL }}
+      CLOUDY_SUPABASE_ANON_KEY: ${{ vars.CLOUDY_SUPABASE_ANON_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/cloudy-hook
+            apps/desktop/src-tauri
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Write updater config
+        shell: pwsh
+        run: |
+          @{ bundle = @{ createUpdaterArtifacts = $true }; plugins = @{ updater = @{ pubkey = $env:CLOUDY_UPDATER_PUBKEY; endpoints = @("https://github.com/$env:CLOUDY_REPO/releases/latest/download/latest.json") } } } |
+            ConvertTo-Json -Depth 5 | Set-Content apps/desktop/src-tauri/tauri.release.json
+      - uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm tauri
+          args: --config src-tauri/tauri.release.json
+          tagName: ${{ github.ref_name }}
+          releaseName: Cloudy ${{ github.ref_name }}
+          releaseBody: See the changelog below. Windows may warn that this installer is unrecognised; choose More info, then Run anyway. The Microsoft Store version has no warning.
+          releaseDraft: true
+          includeUpdaterJson: true
+
+  store:
+    name: Microsoft Store package
+    runs-on: windows-latest
+    env:
+      CLOUDY_MSIX: "1"
+      CLOUDY_REPO: ${{ github.repository }}
+      CLOUDY_SUPABASE_URL: ${{ vars.CLOUDY_SUPABASE_URL }}
+      CLOUDY_SUPABASE_ANON_KEY: ${{ vars.CLOUDY_SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/cloudy-hook
+            apps/desktop/src-tauri
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cloudy/desktop exec tauri build --no-bundle
+      - name: Package MSIX
+        shell: pwsh
+        run: ./packaging/msix/build-msix.ps1 -IdentityName "${{ vars.MSSTORE_IDENTITY_NAME }}" -Publisher "${{ vars.MSSTORE_PUBLISHER }}" -PublisherDisplayName "${{ vars.MSSTORE_PUBLISHER_DISPLAY }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudy-msix
+          path: dist/*.msix

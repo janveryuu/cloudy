@@ -15,6 +15,7 @@ mod reminders;
 mod settings;
 mod shop;
 mod store;
+mod updates;
 mod pet_window;
 
 use tauri::{
@@ -27,8 +28,11 @@ use pet_window::{OverlayState, PET_LABEL};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(diagnostics::log_plugin())
+    let mut builder = tauri::Builder::default().plugin(diagnostics::log_plugin());
+    if let Some(updater) = updates::plugin() {
+        builder = builder.plugin(updater);
+    }
+    builder
         // A second launch just brings up the menu of the running Cloudy.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = island::menu_open(app.clone());
@@ -37,6 +41,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(account::AccountState::default())
+        .manage(updates::UpdateState::default())
         .manage(OverlayState::default())
         .invoke_handler(tauri::generate_handler![
             pet_window::set_hitboxes,
@@ -101,7 +106,9 @@ pub fn run() {
             diagnostics::diagnostics_take_crash,
             diagnostics::diagnostics_can_file_issue,
             diagnostics::diagnostics_file_issue,
-            diagnostics::diagnostics_log
+            diagnostics::diagnostics_log,
+            updates::update_available,
+            updates::update_install
         ])
         .setup(|app| {
             diagnostics::install_panic_hook(app.handle());
@@ -125,6 +132,7 @@ pub fn run() {
             reminders::start(app.handle());
             backup::start(app.handle());
             account::start(app.handle());
+            updates::start(app.handle());
             if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
                 island::place_notch(&island)?;
                 island.show()?;

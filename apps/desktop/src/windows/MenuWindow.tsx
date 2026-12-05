@@ -31,6 +31,7 @@ import { useGame, type GameState } from "../lib/game";
 import { THEMES, useTheme } from "../lib/theme";
 import { DataView } from "../components/DataView";
 import { HelpView } from "../components/HelpView";
+import { UpdateBanner } from "../components/UpdateBanner";
 import { listen } from "@tauri-apps/api/event";
 import { isHeldOpen } from "../lib/menuHold";
 import { LANGS, useT, type StringKey } from "../lib/i18n";
@@ -199,6 +200,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
   };
   return (
     <>
+      <UpdateBanner />
       {game && (
         <section className="px-2 pb-1 pt-2.5" aria-labelledby="tasks-h">
           <h2 id="tasks-h" className="mb-1.5 text-[0.76rem] font-bold text-muted">{t("tasks.today")}</h2>

@@ -72,6 +72,10 @@ const en = {
   "welcome.done.menu": "Right-click {name} for the menu, store and settings.",
   "welcome.done.island": "Hover the top of your screen to open the island.",
   "welcome.done.water": "Drink water when it asks. You'll both level up.",
+  "update.ready": "Cloudy {version} is ready",
+  "update.install": "Update",
+  "update.installing": "Updating",
+  "update.failed": "The update didn't install. Try again later.",
 };
 
 export type StringKey = keyof typeof en;
@@ -143,6 +147,10 @@ const fil: Record<StringKey, string> = {
   "welcome.done.menu": "I-right-click si {name} para sa menu, tindahan at settings.",
   "welcome.done.island": "Itapat ang mouse sa itaas ng screen para buksan ang island.",
   "welcome.done.water": "Uminom ng tubig kapag pinaalala. Sabay kayong magle-level up.",
+  "update.ready": "Handa na ang Cloudy {version}",
+  "update.install": "I-update",
+  "update.installing": "Nag-a-update",
+  "update.failed": "Hindi na-install ang update. Subukan ulit mamaya.",
 };
 
 export type Lang = "en" | "fil";
