@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 interface Props {
   children: ReactNode;
@@ -18,7 +19,9 @@ export class RecoveringBoundary extends Component<Props, { failed: boolean }> {
   }
 
   componentDidCatch(error: unknown) {
-    console.error("Cloudy window crashed; reloading", error);
+    const message = error instanceof Error ? `${error.name}: ${error.message}
+${error.stack ?? ""}` : String(error);
+    void invoke("diagnostics_log", { message: `window crashed, reloading: ${message}` }).catch(() => undefined);
     const key = "cloudy.reloadedAt";
     let last = 0;
     try {

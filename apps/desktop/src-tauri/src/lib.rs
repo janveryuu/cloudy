@@ -9,6 +9,7 @@ mod island;
 mod media;
 mod mixer;
 mod clipboard;
+mod diagnostics;
 mod notes;
 mod reminders;
 mod settings;
@@ -27,6 +28,7 @@ use pet_window::{OverlayState, PET_LABEL};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(diagnostics::log_plugin())
         // A second launch just brings up the menu of the running Cloudy.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = island::menu_open(app.clone());
@@ -92,9 +94,16 @@ pub fn run() {
             account::account_sync,
             account::account_resolve,
             account::account_sign_out,
-            account::account_delete
+            account::account_delete,
+            diagnostics::diagnostics_report,
+            diagnostics::diagnostics_take_crash,
+            diagnostics::diagnostics_can_file_issue,
+            diagnostics::diagnostics_file_issue,
+            diagnostics::diagnostics_log
         ])
         .setup(|app| {
+            diagnostics::install_panic_hook(app.handle());
+            log::info!("Cloudy {} starting", env!("CARGO_PKG_VERSION"));
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let conn = store::open(&data_dir.join("cloudy.db"))
@@ -135,6 +144,11 @@ pub fn run() {
                 std::thread::sleep(std::time::Duration::from_millis(1600));
                 if let Some(s) = handle.get_webview_window("splash") {
                     let _ = s.hide();
+                }
+                if diagnostics::has_crash(&handle) && settings::get(&handle, "onboarded") == "1" {
+                    let _ = island::menu_open(handle.clone());
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    let _ = tauri::Emitter::emit_to(&handle, "menu", "menu://go", "help");
                 }
                 if settings::get(&handle, "onboarded") != "1" {
                     if let Some(w) = handle.get_webview_window("welcome") {

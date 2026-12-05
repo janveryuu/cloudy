@@ -11,6 +11,7 @@ import {
   DatabaseBackup,
   Flame,
   FlaskConical,
+  LifeBuoy,
   Minus,
   Palette,
   Plug,
@@ -28,9 +29,11 @@ import { AgentsView, Switch } from "../components/AgentsView";
 import { useGame, type GameState } from "../lib/game";
 import { THEMES, useTheme } from "../lib/theme";
 import { DataView } from "../components/DataView";
+import { HelpView } from "../components/HelpView";
+import { listen } from "@tauri-apps/api/event";
 import { isHeldOpen } from "../lib/menuHold";
 
-type View = "home" | "theme" | "reminders" | "agents" | "pet" | "data";
+type View = "home" | "theme" | "reminders" | "agents" | "pet" | "data" | "help";
 
 const VIEW_TITLE: Record<Exclude<View, "home">, string> = {
   theme: "Menu theme",
@@ -38,6 +41,7 @@ const VIEW_TITLE: Record<Exclude<View, "home">, string> = {
   agents: "Connect agents",
   pet: "Your pet",
   data: "Backups & data",
+  help: "Help",
 };
 
 /** Static idle pose for the avatar tile. */
@@ -47,6 +51,14 @@ export function MenuWindow() {
   const [theme, setTheme] = useTheme();
   const game = useGame();
   const [view, setView] = useState<View>("home");
+
+  // The core can open a page directly (e.g. Help after a crash).
+  useEffect(() => {
+    const un = listen<View>("menu://go", ({ payload }) => setView(payload));
+    return () => {
+      void un.then((f) => f());
+    };
+  }, []);
 
   // Close when the user clicks anywhere else.
   useEffect(() => {
@@ -118,6 +130,7 @@ export function MenuWindow() {
               {view === "agents" && <AgentsView />}
               {view === "pet" && <PetView />}
               {view === "data" && <DataView />}
+              {view === "help" && <HelpView go={setView} />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -224,6 +237,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
         <MenuItem icon={<Bell size={17} />} label="Reminders" chevron onClick={() => go("reminders")} />
         <MenuItem icon={<Palette size={17} />} label="Menu theme" chevron onClick={() => go("theme")} />
         <MenuItem icon={<DatabaseBackup size={17} />} label="Backups & data" chevron onClick={() => go("data")} />
+        <MenuItem icon={<LifeBuoy size={17} />} label="Help" chevron onClick={() => go("help")} />
         <MenuItem icon={<FlaskConical size={17} />} label="Pet lab" onClick={() => void invoke("open_window", { label: "lab" })} />
         <MenuItem icon={<Power size={17} />} label="Quit Cloudy" onClick={() => void invoke("app_quit")} />
       </ul>
