@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { CloudyPet, usePetEngine, type PetKind } from "@cloudy/pet-rig";
+import { CloudyPet, anchorsOf, lookFor, usePetEngine, type PetKind } from "@cloudy/pet-rig";
 import { SessionsCard, UsageCard } from "../components/AgentCards";
 import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble";
 import { focusFor, useAgentSnapshot, type PetFocus } from "../lib/agents";
@@ -15,7 +15,11 @@ import { useTheme } from "../lib/theme";
 
 const PET_SIZE = 220;
 /** Pet body bounds in viewBox units (viewBox is -26 -30 52 46). */
-const BODY = { x0: -11, x1: 11, y0: -12, y1: 9 };
+/** Grab area around the pet's sprite, in pet units (with room for its float and bounce). */
+function bodyOf(kind: PetKind, classic: string) {
+  const b = anchorsOf(lookFor(kind, classic)).box;
+  return { x0: b.x - 1, x1: b.x + b.w + 1, y0: b.y - 3, y1: b.y + b.h + 1 };
+}
 const VB = { x: -26, y: -30, w: 52, h: 46 };
 const DRAG_THRESHOLD = 4;
 const HOVER_OPEN_MS = 260;
@@ -48,6 +52,7 @@ export function PetWindow() {
   const shop = useShop();
   const [settings] = useSettings();
   const mainKind = settings["pet.main"];
+  const classic = settings["pet.classic"];
   const mainAgent = PET_AGENT[mainKind];
   const busy = (f: PetFocus) => f.status !== "idle" || f.workingCount > 0;
   const geminiFocus = [focusFor(snapshot, "gemini"), focusFor(snapshot, "antigravity")].find(busy) ?? focusFor(snapshot, "gemini");
@@ -100,13 +105,14 @@ export function PetWindow() {
     const r = el.getBoundingClientRect();
     const sx = r.width / VB.w;
     const sy = r.height / VB.h;
+    const BODY = bodyOf(mainKind, classic);
     return {
       x: r.left + (BODY.x0 - VB.x) * sx,
       y: r.top + (BODY.y0 - VB.y) * sy,
       width: (BODY.x1 - BODY.x0) * sx,
       height: (BODY.y1 - BODY.y0) * sy,
     };
-  }, []);
+  }, [mainKind, classic]);
 
   // Report interactive regions so the core can make everything else click-through.
   const sendHitboxes = useCallback(() => {
@@ -316,7 +322,7 @@ export function PetWindow() {
           void invoke("menu_open").catch(() => undefined);
         }}
       >
-        <CloudyPet pose={pose} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} title={settings["pet.name"]} />
+        <CloudyPet pose={pose} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} classic={classic} title={settings["pet.name"]} />
       </div>
       <div className="flex h-full w-[200px] items-end justify-start pb-6">
         <AnimatePresence>

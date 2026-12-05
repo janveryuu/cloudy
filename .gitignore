@@ -12,3 +12,5 @@ target/
 assets/raw/
 .impeccable/
 !.impeccable/config.json
+__pycache__/
+*.pyc

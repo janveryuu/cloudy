@@ -6,6 +6,7 @@ import { CATALOG, CloudyPet, ItemPreview, usePetEngine, type CatalogItem, type S
 import { useGame } from "../lib/game";
 import { useShop } from "../lib/shop";
 import { useTheme } from "../lib/theme";
+import { useSettings } from "../lib/settings";
 import { friendly } from "../lib/errors";
 
 const TABS: { id: string; label: string; slots: Slot[] }[] = [
@@ -27,6 +28,7 @@ const SLOT_LABEL: Record<Slot, string> = {
 export function StoreWindow() {
   useTheme();
   const shop = useShop();
+  const [settings] = useSettings();
   const game = useGame();
   const [tab, setTab] = useState("all");
   const [selected, setSelected] = useState<CatalogItem | null>(null);
@@ -115,7 +117,7 @@ export function StoreWindow() {
               />
             )}
           </AnimatePresence>
-          <div className="pointer-events-none -my-10 scale-[1.35]"><CloudyPet pose={pose} size={240} equipped={preview} /></div>
+          <div className="pointer-events-none -my-10 scale-[1.35]"><CloudyPet pose={pose} size={240} equipped={preview} kind={settings["pet.main"]} classic={settings["pet.classic"]} /></div>
         </div>
 
         {selected ? (

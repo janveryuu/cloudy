@@ -31,6 +31,7 @@ import { useGame, type GameState } from "../lib/game";
 import { THEMES, useTheme } from "../lib/theme";
 import { DataView } from "../components/DataView";
 import { HelpView } from "../components/HelpView";
+import { ClassicPicker } from "../components/ClassicPicker";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { listen } from "@tauri-apps/api/event";
 import { isHeldOpen } from "../lib/menuHold";
@@ -153,7 +154,7 @@ function Header({ game }: { game: GameState | null }) {
     <div className="border-b border-line px-4 pb-3 pt-3.5">
       <div className="flex items-center gap-3">
         <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-accent-soft">
-          <CloudyPet pose={AVATAR_POSE} size={38} portrait kind={settings["pet.main"]} />
+          <CloudyPet pose={AVATAR_POSE} size={38} portrait kind={settings["pet.main"]} classic={settings["pet.classic"]} />
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[1rem] font-extrabold leading-tight">{settings["pet.name"] || "Cloudy"}</p>
@@ -351,7 +352,7 @@ function PetView() {
                 settings["pet.main"] === k ? "bg-accent-soft" : "hover:bg-surface-2"
               }`}
             >
-              <CloudyPet pose={AVATAR_POSE} size={30} portrait kind={k} />
+              <CloudyPet pose={AVATAR_POSE} size={30} portrait kind={k} classic={settings["pet.classic"]} />
               <span className="min-w-0 flex-1">
                 <span className="block text-[0.88rem] font-bold">{PET_LABEL[k].name}</span>
                 <span className="block truncate text-[0.72rem] text-muted">{t(`blurb.${k}`)}</span>
@@ -361,6 +362,10 @@ function PetView() {
           </li>
         ))}
       </ul>
+      <div className="px-1 pt-0.5">
+        <p className="mb-1 px-1 text-[0.72rem] font-bold text-muted">{t("pet.classic")}</p>
+        <ClassicPicker size={30} />
+      </div>
       <div className="mt-1 flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
         <div className="min-w-0 flex-1">
           <p className="text-[0.86rem] font-semibold">{t("pet.typeAlong")}</p>

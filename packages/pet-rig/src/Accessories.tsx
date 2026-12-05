@@ -331,10 +331,10 @@ export function BackLayer({ id, t, moving }: { id: string | undefined; t: number
   return id && BACK[id] ? <g>{BACK[id](t, moving)}</g> : null;
 }
 
-/** Held item rides the right arm. */
-export function HandsLayer({ id, t, arm }: { id: string | undefined; t: number; arm: number }) {
+/** Held item rides the right arm; (x, y) is the pet's paw. */
+export function HandsLayer({ id, t, arm, x = 10.4, y = -0.4 }: { id: string | undefined; t: number; arm: number; x?: number; y?: number }) {
   if (!id || !HANDS[id]) return null;
-  return <g transform={`translate(${10.4 + arm * 0.6} ${-0.4 - arm * 3.2})`}>{HANDS[id](t)}</g>;
+  return <g transform={`translate(${x + arm * 0.6} ${y - arm * 3.2})`}>{HANDS[id](t)}</g>;
 }
 
 /** Companion hops beside the pet on the ground. */

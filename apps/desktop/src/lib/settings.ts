@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { PetKind } from "@cloudy/pet-rig";
+import type { ClassicLook, PetKind } from "@cloudy/pet-rig";
 import { isTauri, type AgentId } from "./agents";
 
 export interface Settings {
@@ -10,6 +10,8 @@ export interface Settings {
   "activity.enabled": string;
   "pet.main": PetKind;
   "pet.name": string;
+  /** Classic pet's look. Missing in older saves, which then get Vanilla Bun. */
+  "pet.classic": ClassicLook;
   "sounds.enabled": string;
   "island.enabled": string;
   autostart: string;
@@ -22,6 +24,7 @@ const DEFAULTS: Settings = {
   "activity.enabled": "0",
   "pet.main": "cloudy",
   "pet.name": "Cloudy",
+  "pet.classic": "vanilla",
   "sounds.enabled": "1",
   "island.enabled": "1",
   autostart: "1",
@@ -54,7 +57,7 @@ export function useSettings() {
   return [settings, set] as const;
 }
 
-/** Which agent each pet represents. Mochi follows whichever agent is busiest. */
+/** Which agent each pet represents. Classic (mochi) follows whichever agent is busiest, or none. */
 export const PET_AGENT: Record<PetKind, AgentId | null> = {
   cloudy: "claude",
   puff: "codex",
@@ -63,8 +66,8 @@ export const PET_AGENT: Record<PetKind, AgentId | null> = {
 };
 
 export const PET_LABEL: Record<PetKind, { name: string; blurb: string }> = {
-  cloudy: { name: "Cloudy", blurb: "Claude's blue buddy" },
-  puff: { name: "Puff", blurb: "Codex's cloud with a cursor" },
-  nova: { name: "Nova", blurb: "Gemini's floating star" },
-  mochi: { name: "Mochi", blurb: "A classic, follows every agent" },
+  cloudy: { name: "Cloudy", blurb: "Claude's tangerine bun" },
+  puff: { name: "Puff", blurb: "Codex's mallow bunny" },
+  nova: { name: "Nova", blurb: "Gemini's comet axolotl" },
+  mochi: { name: "Mochi", blurb: "Pick a look. Works with or without agents" },
 };

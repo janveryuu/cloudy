@@ -14,6 +14,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("activity.enabled", "0"),
     ("pet.main", "cloudy"),
     ("pet.name", "Cloudy"),
+    ("pet.classic", "vanilla"),
     ("sounds.enabled", "1"),
     ("island.enabled", "1"),
     ("autostart", "1"),
@@ -34,12 +35,26 @@ pub fn settings_get(app: AppHandle) -> serde_json::Map<String, serde_json::Value
         .collect()
 }
 
+/// Settings with a fixed set of choices; anything else is rejected.
+fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
+    match key {
+        "pet.main" => Some(&["cloudy", "puff", "nova", "mochi"]),
+        "pet.classic" => Some(&["vanilla", "seal", "pup", "turtle", "mouse"]),
+        _ => None,
+    }
+}
+
 #[tauri::command]
 pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
     if !KEYS.iter().any(|(k, _)| *k == key) {
         return Err("Unknown setting.".into());
     }
     let value: String = value.chars().take(40).collect();
+    if let Some(allowed) = allowed_values(&key) {
+        if !allowed.contains(&value.as_str()) {
+            return Err("That choice isn't available.".into());
+        }
+    }
     {
         let store = app.try_state::<Store>().ok_or(STARTING)?;
         let conn = store.0.lock().map_err(|e| e.to_string())?;
@@ -57,4 +72,18 @@ pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), St
     }
     let _ = app.emit("settings://changed", serde_json::json!({ "key": key, "value": value }));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allowed_values;
+
+    #[test]
+    fn pet_choices_are_checked() {
+        let classic = allowed_values("pet.classic").unwrap();
+        assert!(classic.contains(&"vanilla") && classic.contains(&"mouse"));
+        assert!(!classic.contains(&"axolotl"));
+        assert!(allowed_values("pet.main").unwrap().contains(&"mochi"));
+        assert!(allowed_values("pet.name").is_none());
+    }
 }

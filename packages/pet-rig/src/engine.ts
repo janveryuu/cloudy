@@ -1,4 +1,4 @@
-import { chooseAction, chooseExpression } from "./brain";
+import { SLEEP_AFTER_SECONDS, chooseAction, chooseExpression } from "./brain";
 import { effortProfile } from "./effort";
 import { SPRINGS, createSpring, kick, stepSpring, type Spring } from "./spring";
 import type {
@@ -66,7 +66,24 @@ export interface Pose {
   bell: number;
   particles: Particle[];
   time: number;
+  /** Pointer velocity while dragging, px/s (down is positive). */
+  dragVX: number;
+  dragVY: number;
+  /** Seconds since the current action started. */
+  actionTime: number;
+  /** Keys per second, smoothed. */
+  typingRate: number;
+  /** 0..1 how bored the pet is: the idle beat just before it naps. */
+  bored: number;
+  /** Softer motion requested. */
+  reducedMotion: boolean;
 }
+
+/** Actions Pet Lab can hold on, to check each pet's motion. */
+export type LabAction = "drag" | "type" | "play" | "bored" | "sleep";
+
+/** Idle this long and the pet gets bored, then sleeps at SLEEP_AFTER_SECONDS. */
+export const BORED_AFTER_SECONDS = SLEEP_AFTER_SECONDS - 25;
 
 const PAT_DECAY_PER_SECOND = 0.22;
 const PAT_PER_STROKE = 0.28;
@@ -117,11 +134,25 @@ export class PetEngine {
   private lastBellRing = 0;
   private performing: { kind: Performance; until: number; since: number } | null = null;
 
+  private lastAction: PetAction = "idle";
+  private actionSince = 0;
+  private lastLabKey = 0;
+
   reducedMotion = false;
+  private lab: LabAction | null = null;
   /** Completed pat strokes since start (for quests). */
   patCount = 0;
 
   // ---------------------------------------------------------------- inputs
+
+  /** Pet Lab: hold one action on so it can be inspected (null releases it). */
+  setLab(action: LabAction | null): void {
+    if (this.lab === "drag" && action !== "drag") this.dragEnd();
+    if (action === "drag") this.dragStart();
+    if (action === null || action === "drag" || action === "type" || action === "play") this.touch();
+    if (action !== "play") this.patLevel = 0;
+    this.lab = action;
+  }
 
   setAgent(status: AgentStatus, effort: Effort): void {
     if (status !== this.status) {
@@ -242,6 +273,20 @@ export class PetEngine {
     const profile = effortProfile(this.effort);
     const rm = this.reducedMotion;
 
+    // Pet Lab holds: fake the inputs that lead to each action.
+    if (this.lab === "drag") {
+      this.dragging = true;
+      this.dragVX = Math.sin(t * 1.3) * 700;
+      this.dragVY = Math.cos(t * 1.1) * 200;
+    }
+    if (this.lab === "type" && t - this.lastLabKey > 0.16) {
+      this.lastLabKey = t;
+      this.key();
+    }
+    if (this.lab === "play") this.patLevel = Math.max(this.patLevel, 0.5);
+    if (this.lab === "bored") this.lastActivity = t - (BORED_AFTER_SECONDS + 4);
+    if (this.lab === "sleep") this.lastActivity = t - (SLEEP_AFTER_SECONDS + 1);
+
     // Smoothed activity signals.
     this.keyTimes = this.keyTimes.filter((k) => t - k < 1.5);
     const typingRate = this.keyTimes.length / 1.5;
@@ -268,7 +313,13 @@ export class PetEngine {
     const performing = this.performing;
     const action: PetAction =
       performing && !this.dragging ? performing.kind : chooseAction(inputs);
-    const dizzy = t < this.dizzyUntil;
+    if (action !== this.lastAction) {
+      this.lastAction = action;
+      this.actionSince = t;
+    }
+    const idleSeconds = t - this.lastActivity;
+    const bored = action === "idle" ? clamp((idleSeconds - BORED_AFTER_SECONDS) / 2, 0, 1) : 0;
+    const dizzy = t < this.dizzyUntil && this.lab !== "drag";
     const dragSpeed = Math.hypot(this.dragVX, this.dragVY);
     const expression: Expression =
       action === "drag" && !dizzy
@@ -437,6 +488,12 @@ export class PetEngine {
       bell: this.bell.value,
       particles: this.particles,
       time: t,
+      dragVX: this.dragVX,
+      dragVY: this.dragVY,
+      actionTime: t - this.actionSince,
+      typingRate,
+      bored,
+      reducedMotion: rm,
     };
   }
 

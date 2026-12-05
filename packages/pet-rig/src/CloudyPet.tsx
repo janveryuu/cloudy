@@ -1,33 +1,21 @@
 import { memo, useId, type CSSProperties } from "react";
 import type { Particle, Pose } from "./engine";
-import type { Expression, PetKind } from "./types";
+import type { PetKind } from "./types";
 import { effortProfile } from "./effort";
 import { AuraLayer, BackLayer, FaceLayer, FriendLayer, HandsLayer, HeadLayer, slotOf, type Slot } from "./Accessories";
+import { LOOK_NAME, RIGS, lookFor, type ClassicLook } from "./sprites/looks";
+import { SpritePet, anchorsOf } from "./sprites/SpritePet";
 
 /**
- * Cloudy — the Claude pet. Pixel-creature body plan (blocky body, side arms,
- * four short legs, tall eyes) in sky blue, with a cloud tuft, blush and our
- * own expression set. Drawn on a 1-unit pixel grid centred on (0, 0);
- * feet rest on y = 8, the ground shadow sits on y = 10.
+ * A pet: sprite art cut into movable parts (see sprites/), plus the shared
+ * props, particles and accessories. Drawn in pet units centred on x = 0;
+ * feet rest on y = 8, the ground shadow sits just below.
  */
 
 const C = {
-  body: "#6EA8FF",
-  bodyLight: "#A9CCFF",
-  bodyShade: "#4E86DD",
   ink: "#1C2747",
-  blush: "#FF7FA8",
-  cloud: "#FFFFFF",
-  cloudShade: "#DCE9FF",
-  tongue: "#FF7A8A",
   shadow: "#1C2747",
 };
-
-/** Body outline with one-pixel stepped corners. */
-const BODY_PATH =
-  "M -7 -7 H 7 V -6 H 8 V 4 H 7 V 5 H -7 V 4 H -8 V -6 H -7 Z";
-
-const LEG_X = [-7, -4, 2, 5] as const;
 
 export interface CloudyPetProps {
   pose: Pose;
@@ -38,19 +26,25 @@ export interface CloudyPetProps {
   portrait?: boolean;
   /** Equipped accessory ids (one per slot). */
   equipped?: readonly string[];
-  /** Which pet to draw. Cloudy (Claude), Puff (Codex), Nova (Gemini), Mochi (default). */
+  /** Which pet to draw. Cloudy (Claude), Puff (Codex), Nova (Gemini), Mochi (Classic). */
   kind?: PetKind;
+  /** Classic pet's look; used when kind is "mochi". Defaults to Vanilla Bun. */
+  classic?: ClassicLook | string | null;
 }
 
 export const CloudyPet = memo(function CloudyPet({
   pose,
   size = 192,
   className,
-  title = "Cloudy",
+  title,
   portrait = false,
   equipped = [],
   kind = "cloudy",
+  classic,
 }: CloudyPetProps) {
+  const look = lookFor(kind, classic);
+  const rig = RIGS[look];
+  const anchors = anchorsOf(look);
   const wear: Partial<Record<Slot, string>> = {};
   for (const id of equipped) {
     const slot = slotOf(id);
@@ -58,23 +52,26 @@ export const CloudyPet = memo(function CloudyPet({
   }
   const moving = pose.action !== "idle" && pose.action !== "sleep";
   const uid = useId().replace(/:/g, "");
-  // Nova never touches the ground: it hovers and drifts.
-  const hover = kind === "nova" ? -2.6 + Math.sin(pose.time * 1.8) * 0.9 : 0;
+  // Swimmers never touch the ground: they hover and drift.
+  const hover = rig.hover ? -2.2 + Math.sin(pose.time * 1.8) * 0.9 * (pose.reducedMotion ? 0.35 : 1) : 0;
   const lift = Math.max(0, -(pose.bob + hover));
   const shadowScale = Math.max(0.55, 1 - lift * 0.05);
-  const effort = effortProfile(pose.effort);
   const typing =
     pose.action === "type" ||
     (pose.action === "agent-work" && pose.agentStatus === "writing");
 
+  const b = anchors.box;
+  const pad = 0.6;
+  const pw = Math.max(b.w, b.h) + pad * 2;
+  const portraitBox = `${b.x + b.w / 2 - pw / 2} ${b.y + b.h / 2 - pw / 2} ${pw} ${pw}`;
   return (
     <svg
-      viewBox={portrait ? "-12.5 -12 25 22" : "-26 -30 52 46"}
+      viewBox={portrait ? portraitBox : "-26 -30 52 46"}
       width={size}
-      height={portrait ? (size * 22) / 25 : (size * 46) / 52}
+      height={portrait ? size : (size * 46) / 52}
       className={className}
       role="img"
-      aria-label={`${title}, ${describe(pose)}`}
+      aria-label={`${title ?? LOOK_NAME[look]}, ${describe(pose)}`}
       style={{ overflow: "visible" }}
     >
       <defs>
@@ -116,16 +113,30 @@ export const CloudyPet = memo(function CloudyPet({
 
       <g transform={`translate(${pose.shakeX} ${pose.bob + hover})`}>
         <g transform={`rotate(${pose.tilt} 0 8) translate(0 8) scale(${pose.squashX} ${pose.squashY}) translate(0 -8)`}>
-          <BackLayer id={wear.back} t={pose.time} moving={moving} />
-          <Body kind={kind} pose={pose} hideTuft={!!wear.head} />
-
-          <Face expression={pose.expression} pose={pose} browAngle={effort.brow} />
-          <FaceLayer id={wear.face} />
-          <HeadLayer id={wear.head} t={pose.time} />
-          {pose.action !== "drink" && <HandsLayer id={wear.hands} t={pose.time} arm={pose.arms[1] ?? 0} />}
+          {wear.back && (
+            <g transform={`translate(${anchors.back.x} ${anchors.back.y}) scale(${anchors.back.k})`}>
+              <BackLayer id={wear.back} t={pose.time} moving={moving} />
+            </g>
+          )}
+          <SpritePet
+            look={look}
+            pose={pose}
+            hide={wear.head ? rig.hatHides : undefined}
+            faceLayer={wear.face ? <FaceLayer id={wear.face} /> : undefined}
+            headLayer={wear.head ? <HeadLayer id={wear.head} t={pose.time} /> : undefined}
+          />
+          {pose.action !== "drink" && (
+            <HandsLayer id={wear.hands} t={pose.time} arm={pose.arms[1] ?? 0} x={anchors.hand.x} y={anchors.hand.y} />
+          )}
 
           {pose.sweat && (
-            <path d="M 9.2 -5.6 q 1 1.4 0 2.2 q -1 -0.8 0 -2.2 z" fill="#8FD3FF" stroke={C.ink} strokeWidth={0.4} />
+            <path
+              transform={`translate(${anchors.head.x + anchors.head.k * 8} ${anchors.head.y + 3})`}
+              d="M 0 0 q 1 1.4 0 2.2 q -1 -0.8 0 -2.2 z"
+              fill="#8FD3FF"
+              stroke={C.ink}
+              strokeWidth={0.4}
+            />
           )}
         </g>
 
@@ -146,246 +157,6 @@ export const CloudyPet = memo(function CloudyPet({
   );
 });
 
-
-// ------------------------------------------------------------------ bodies
-
-const PALETTE: Record<PetKind, { body: string; light: string; shade: string }> = {
-  cloudy: { body: C.body, light: C.bodyLight, shade: C.bodyShade },
-  puff: { body: "#A8EBCB", light: "#D3F7E6", shade: "#74CFA4" },
-  nova: { body: "#9D8CFF", light: "#C9BFFF", shade: "#7462E8" },
-  mochi: { body: "#FFFFFF", light: "#FFFFFF", shade: "#E9E4F5" },
-};
-
-function Body({ kind, pose, hideTuft }: { kind: PetKind; pose: Pose; hideTuft: boolean }) {
-  const p = PALETTE[kind];
-  const armL = pose.arms[0] ?? 0;
-  const armR = pose.arms[1] ?? 0;
-  switch (kind) {
-    case "puff":
-      return (
-        <g>
-          {/* stubby feet */}
-          {[-4.5, 2.5].map((x, i) => (
-            <rect key={x} x={x} y={4.6 - (pose.legs[i * 2] ?? 0) * 1.6} width={2.4} height={2.6} rx={1} fill={p.shade} stroke={C.ink} strokeWidth={0.7} />
-          ))}
-          <circle cx={-9} cy={-0.6 - armL * 3} r={1.5} fill={p.body} stroke={C.ink} strokeWidth={0.7} />
-          <circle cx={9} cy={-0.6 - armR * 3} r={1.5} fill={p.body} stroke={C.ink} strokeWidth={0.7} />
-          {/* cloud body: overlapping puffs */}
-          <path
-            d="M -7.6 5 Q -9.8 5 -9.6 2 Q -10.4 -1.6 -7.4 -2.6 Q -7.6 -7 -3.4 -7.2 Q -1.4 -9.8 1.8 -8.4 Q 5.4 -9 6.4 -5.4 Q 10 -4.6 9.4 -0.8 Q 10.6 2.4 7.8 5 Z"
-            fill={p.body}
-            stroke={C.ink}
-            strokeWidth={0.85}
-            strokeLinejoin="round"
-          />
-          <path d="M -5.6 -5.2 Q -3.4 -7 -1 -6.4" fill="none" stroke={p.light} strokeWidth={1.1} strokeLinecap="round" />
-          <path d="M -7.4 3.6 H 7.2" stroke={p.shade} strokeWidth={1} strokeLinecap="round" />
-          {/* terminal-cursor tuft */}
-          {!hideTuft && (
-            <g transform="translate(1.6 -9.6)">
-              <rect x={-0.4} y={-2.2} width={2.6} height={0.9} fill={C.ink} opacity={Math.floor(pose.time * 1.6) % 2 === 0 ? 1 : 0.25} />
-              <path d="M -2.6 -3 L -1 -1.8 L -2.6 -0.6" fill="none" stroke={C.ink} strokeWidth={0.7} strokeLinecap="round" strokeLinejoin="round" />
-            </g>
-          )}
-        </g>
-      );
-    case "nova": {
-      const twinkle = 0.5 + Math.sin(pose.time * 3) * 0.5;
-      return (
-        <g>
-          {/* sparkle trail instead of feet */}
-          {[0, 1, 2].map((i) => (
-            <circle key={i} cx={Math.sin(pose.time * 2 + i) * 2} cy={7 + i * 1.6} r={0.7 - i * 0.18} fill={p.light} opacity={0.8 - i * 0.25} />
-          ))}
-          <circle cx={-9.6} cy={-1 - armL * 3} r={1.3} fill={p.body} stroke={C.ink} strokeWidth={0.6} />
-          <circle cx={9.6} cy={-1 - armR * 3} r={1.3} fill={p.body} stroke={C.ink} strokeWidth={0.6} />
-          {/* four-point star body with a round middle */}
-          <path
-            d="M 0 -12 Q 1.8 -6.6 5.6 -6 Q 8.8 -5.2 11 -1 Q 8.8 3 5.6 3.8 Q 1.8 4.6 0 8 Q -1.8 4.6 -5.6 3.8 Q -8.8 3 -11 -1 Q -8.8 -5.2 -5.6 -6 Q -1.8 -6.6 0 -12 Z"
-            fill={p.body}
-            stroke={C.ink}
-            strokeWidth={0.85}
-            strokeLinejoin="round"
-          />
-          <ellipse cx={0} cy={-1} rx={6.4} ry={5.2} fill={p.light} opacity={0.35} />
-          <path d="M -0.4 -10 Q 0.6 -7.4 2 -6.8" fill="none" stroke="#fff" strokeWidth={0.7} strokeLinecap="round" opacity={0.8} />
-          {!hideTuft && (
-            <path
-              d="M 7 -9 l 0.5 1.2 l 1.2 0.5 l -1.2 0.5 l -0.5 1.2 l -0.5 -1.2 l -1.2 -0.5 l 1.2 -0.5 Z"
-              fill="#FFE066"
-              opacity={0.5 + twinkle * 0.5}
-            />
-          )}
-        </g>
-      );
-    }
-    case "mochi":
-      return (
-        <g>
-          <path
-            d="M -8 6 V -1 Q -8 -8 0 -8 Q 8 -8 8 -1 V 6 Q 6 4.4 4 6 Q 2 4.4 0 6 Q -2 4.4 -4 6 Q -6 4.4 -8 6 Z"
-            fill={p.body}
-            stroke="#3B2A25"
-            strokeWidth={0.9}
-            strokeLinejoin="round"
-          />
-          <circle cx={-8.6} cy={0.4 - armL * 3} r={1.3} fill={p.body} stroke="#3B2A25" strokeWidth={0.7} />
-          <circle cx={8.6} cy={0.4 - armR * 3} r={1.3} fill={p.body} stroke="#3B2A25" strokeWidth={0.7} />
-        </g>
-      );
-    default:
-      return (
-        <g>
-          {/* Legs */}
-          {LEG_X.map((x, i) => (
-            <rect
-              key={x}
-              x={x}
-              y={5 - (pose.legs[i] ?? 0) * 1.8}
-              width={2}
-              height={3}
-              fill={p.shade}
-              stroke={C.ink}
-              strokeWidth={0.8}
-              strokeLinejoin="miter"
-            />
-          ))}
-
-          {/* Arms (pivot at the shoulder) */}
-          <rect
-            x={-10.4}
-            y={-2}
-            width={2.6}
-            height={2.4}
-            fill={p.body}
-            stroke={C.ink}
-            strokeWidth={0.8}
-            transform={`translate(${-(pose.arms[0] ?? 0) * 0.6} ${-(pose.arms[0] ?? 0) * 3.2})`}
-          />
-          <rect
-            x={7.8}
-            y={-2}
-            width={2.6}
-            height={2.4}
-            fill={p.body}
-            stroke={C.ink}
-            strokeWidth={0.8}
-            transform={`translate(${(pose.arms[1] ?? 0) * 0.6} ${-(pose.arms[1] ?? 0) * 3.2})`}
-          />
-
-          {/* Body */}
-          <path d={BODY_PATH} fill={p.body} stroke={C.ink} strokeWidth={0.9} strokeLinejoin="miter" />
-          <rect x={-7} y={-6} width={14} height={1} fill={p.light} />
-          <rect x={-6} y={-5} width={2} height={1} fill={p.light} />
-          <rect x={-7} y={3} width={14} height={1} fill={p.shade} />
-
-          {/* Cloud tuft (hidden under hats) */}
-          <g display={hideTuft ? "none" : undefined} transform={`translate(3.5 -8.2) rotate(${Math.sin(pose.time * 2.4) * 4})`}>
-            <path
-              d="M -2.5 0 H -3 V -1 H -2 V -2 H 0 V -2.6 H 1.6 V -1.6 H 2.6 V -0.6 H 3 V 0.6 H -2.5 Z"
-              fill={C.cloud}
-              stroke={C.ink}
-              strokeWidth={0.6}
-              strokeLinejoin="miter"
-            />
-            <rect x={-2} y={-0.4} width={4.4} height={0.7} fill={C.cloudShade} />
-          </g>
-
-        </g>
-      );
-  }
-}
-
-// ------------------------------------------------------------------- face
-
-function Face({ expression, pose, browAngle }: { expression: Expression; pose: Pose; browAngle: number }) {
-  const lx = pose.lookX * 0.6;
-  const ly = pose.lookY * 0.4;
-  const blush = (
-    <g opacity={pose.blush}>
-      <rect x={-6.6} y={0.4} width={2} height={0.9} fill={C.blush} />
-      <rect x={4.6} y={0.4} width={2} height={0.9} fill={C.blush} />
-    </g>
-  );
-
-  switch (expression) {
-    case "happy":
-    case "joy":
-    case "melt":
-      return (
-        <g>
-          {blush}
-          <path d={`M ${-4.6 + lx} -1.4 l 1 -1.2 l 1 1.2`} fill="none" stroke={C.ink} strokeWidth={0.8} strokeLinecap="square" strokeLinejoin="miter" />
-          <path d={`M ${2.6 + lx} -1.4 l 1 -1.2 l 1 1.2`} fill="none" stroke={C.ink} strokeWidth={0.8} strokeLinecap="square" strokeLinejoin="miter" />
-          {expression === "joy" ? (
-            <g>
-              <path d="M -1.6 0.6 H 1.6 V 1.6 H 1 V 2.4 H -1 V 1.6 H -1.6 Z" fill={C.ink} />
-              <rect x={-0.6} y={1.7} width={1.2} height={0.7} fill={C.tongue} />
-            </g>
-          ) : (
-            <path d="M -1.2 0.8 v 0.7 h 2.4 v -0.7" fill="none" stroke={C.ink} strokeWidth={0.7} />
-          )}
-        </g>
-      );
-    case "sleepy":
-      return (
-        <g>
-          {blush}
-          <rect x={-4.4} y={-1.2} width={2} height={0.7} fill={C.ink} />
-          <rect x={2.4} y={-1.2} width={2} height={0.7} fill={C.ink} />
-          <rect x={-0.4} y={1.1} width={0.9} height={0.8} fill={C.ink} />
-        </g>
-      );
-    case "dizzy":
-      return (
-        <g>
-          {blush}
-          <g transform={`rotate(${pose.time * 400} -3.4 -1.4)`}>
-            <circle cx={-3.4} cy={-1.4} r={1.2} fill="none" stroke={C.ink} strokeWidth={0.6} strokeDasharray="5 2" />
-          </g>
-          <g transform={`rotate(${pose.time * 400} 3.4 -1.4)`}>
-            <circle cx={3.4} cy={-1.4} r={1.2} fill="none" stroke={C.ink} strokeWidth={0.6} strokeDasharray="5 2" />
-          </g>
-          <path d="M -1.6 1.4 l 0.8 -0.5 l 0.8 0.5 l 0.8 -0.5 l 0.8 0.5" fill="none" stroke={C.ink} strokeWidth={0.6} />
-        </g>
-      );
-    default: {
-      const open = expression === "surprised" ? 1.15 : 1;
-      const h = 3.4 * open * Math.max(0.12, pose.eyeOpen);
-      const top = -1.6 - h / 2 + ly;
-      const brows = expression === "focused" || expression === "fierce";
-      const angle = expression === "fierce" ? browAngle + 6 : browAngle;
-      return (
-        <g>
-          {blush}
-          <rect x={-4.3 + lx} y={top} width={1.7} height={h} fill={C.ink} />
-          <rect x={2.6 + lx} y={top} width={1.7} height={h} fill={C.ink} />
-          {pose.eyeOpen > 0.5 && (
-            <>
-              <rect x={-4.1 + lx} y={top + 0.3} width={0.6} height={0.6} fill="#fff" />
-              <rect x={2.8 + lx} y={top + 0.3} width={0.6} height={0.6} fill="#fff" />
-            </>
-          )}
-          {brows && (
-            <>
-              <rect x={-5} y={-4.6} width={2.6} height={0.7} fill={C.ink} transform={`rotate(${angle} -3.6 -4.2)`} />
-              <rect x={2.4} y={-4.6} width={2.6} height={0.7} fill={C.ink} transform={`rotate(${-angle} 3.6 -4.2)`} />
-            </>
-          )}
-          {expression === "surprised" ? (
-            <rect x={-0.6} y={0.7} width={1.2} height={1.4} fill={C.ink} />
-          ) : expression === "fierce" ? (
-            <path d="M -1.6 0.9 H 1.6 V 1.9 H -1.6 Z" fill={C.ink} />
-          ) : expression === "focused" ? (
-            <rect x={-1} y={1.1} width={2} height={0.6} fill={C.ink} />
-          ) : (
-            <path d="M -1.2 0.8 v 0.7 h 2.4 v -0.7" fill="none" stroke={C.ink} strokeWidth={0.7} />
-          )}
-        </g>
-      );
-    }
-  }
-}
 
 // ------------------------------------------------------------------ props
 

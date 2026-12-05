@@ -274,7 +274,7 @@ export function FarmWindow() {
         animate={{ left: `${petX}%` }}
         transition={{ duration: 4, ease: "easeInOut" }}
       >
-        <CloudyPet pose={pose} size={110} kind={settings["pet.main"]} equipped={shop.equipped} />
+        <CloudyPet pose={pose} size={110} kind={settings["pet.main"]} classic={settings["pet.classic"]} equipped={shop.equipped} />
       </motion.div>
 
       {/* Seed picker */}

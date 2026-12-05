@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Check, EyeOff, Keyboard, MousePointerClick, PanelTop, Power, ShieldCheck, Sparkles } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { AgentsView, Switch } from "../components/AgentsView";
+import { ClassicPicker } from "../components/ClassicPicker";
 import { isTauri } from "../lib/agents";
 import { CloudyPet, usePetEngine, type PetKind } from "@cloudy/pet-rig";
 import { PET_LABEL, useSettings } from "../lib/settings";
@@ -63,7 +64,7 @@ export function WelcomeWindow() {
         </header>
 
         <div className="grid place-items-center pt-2">
-          <CloudyPet pose={pose} size={170} kind={kind} />
+          <CloudyPet pose={pose} size={170} kind={kind} classic={settings["pet.classic"]} />
         </div>
 
         <div className="relative min-h-0 flex-1 px-6">
@@ -95,7 +96,7 @@ export function WelcomeWindow() {
                           kind === k ? "border-accent bg-accent-soft" : "border-line hover:bg-surface-2"
                         }`}
                       >
-                        <MiniPet kind={k} />
+                        <MiniPet kind={k} classic={settings["pet.classic"]} />
                         <span>
                           <span className="block text-[0.92rem] font-bold">{PET_LABEL[k].name}</span>
                           <span className="block text-[0.74rem] leading-snug text-muted">{t(`blurb.${k}`)}</span>
@@ -103,6 +104,8 @@ export function WelcomeWindow() {
                       </button>
                     ))}
                   </div>
+                  <p className="mb-1 mt-3 text-[0.78rem] font-bold text-muted">{t("pet.classic")}</p>
+                  <ClassicPicker size={36} />
                 </>
               )}
 
@@ -261,8 +264,8 @@ function Tip({ icon, text }: { icon: ReactNode; text: string }) {
   );
 }
 
-function MiniPet({ kind }: { kind: PetKind }) {
+function MiniPet({ kind, classic }: { kind: PetKind; classic: string }) {
   const { pose } = usePetEngine({ agentStatus: "idle", effort: "low" });
-  return <CloudyPet pose={pose} size={52} kind={kind} portrait />;
+  return <CloudyPet pose={pose} size={52} kind={kind} classic={classic} portrait />;
 }
 

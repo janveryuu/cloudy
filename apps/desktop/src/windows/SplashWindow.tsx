@@ -23,7 +23,7 @@ export function SplashWindow() {
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ type: "spring", stiffness: 380, damping: 28 }}
       >
-        <CloudyPet pose={pose} size={180} kind={settings["pet.main"]} />
+        <CloudyPet pose={pose} size={180} kind={settings["pet.main"]} classic={settings["pet.classic"]} />
         <p className="mt-1 text-[1.5rem] font-black tracking-[-0.02em]">{settings["pet.name"] || "Cloudy"}</p>
         <div className="mt-3 h-1.5 w-36 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Starting up">
           <motion.div
