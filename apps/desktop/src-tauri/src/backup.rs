@@ -31,7 +31,7 @@ pub const SLOTS: &[(&str, &[&str])] = &[
 
 /// Settings that belong to this PC only and never travel.
 fn device_only(key: &str) -> bool {
-    key == "autostart" || key == "onboarded" || key.starts_with("sync.") || key.starts_with("device.") || key.contains("token")
+    key == "autostart" || key.starts_with("onboard") || key.starts_with("sync.") || key.starts_with("device.") || key.contains("token")
 }
 
 fn now_ms() -> i64 {

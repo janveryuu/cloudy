@@ -6,6 +6,7 @@ import { isTauri, type AgentId } from "./agents";
 
 export interface Settings {
   onboarded: string;
+  "onboarding.step": string;
   "activity.enabled": string;
   "pet.main": PetKind;
   "pet.name": string;
@@ -16,6 +17,7 @@ export interface Settings {
 
 const DEFAULTS: Settings = {
   onboarded: "0",
+  "onboarding.step": "pet",
   "activity.enabled": "0",
   "pet.main": "cloudy",
   "pet.name": "Cloudy",

@@ -10,6 +10,7 @@ const STARTING: &str = "Cloudy is still starting up. Try again in a moment.";
 /// (key, default)
 pub const KEYS: &[(&str, &str)] = &[
     ("onboarded", "0"),
+    ("onboarding.step", "pet"),
     ("activity.enabled", "0"),
     ("pet.main", "cloudy"),
     ("pet.name", "Cloudy"),

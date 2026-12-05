@@ -1,13 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Check, Keyboard, MousePointerClick, PanelTop, ShieldCheck } from "lucide-react";
+import { Check, EyeOff, Keyboard, MousePointerClick, PanelTop, Power, ShieldCheck, Sparkles } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { AgentsView, Switch } from "../components/AgentsView";
+import { isTauri } from "../lib/agents";
 import { CloudyPet, usePetEngine, type PetKind } from "@cloudy/pet-rig";
-import { AgentsView } from "../components/AgentsView";
 import { PET_LABEL, useSettings } from "../lib/settings";
 import { useTheme } from "../lib/theme";
 
-const STEPS = ["pet", "typing", "agents", "done"] as const;
+const STEPS = ["pet", "privacy", "typing", "nudges", "agents", "done"] as const;
 type Step = (typeof STEPS)[number];
 const KINDS: PetKind[] = ["cloudy", "puff", "nova", "mochi"];
 
@@ -15,7 +17,18 @@ const KINDS: PetKind[] = ["cloudy", "puff", "nova", "mochi"];
 export function WelcomeWindow() {
   useTheme();
   const [settings, set] = useSettings();
-  const [step, setStep] = useState<Step>("pet");
+  const saved = settings["onboarding.step"] as Step;
+  const [step, setStepState] = useState<Step>("pet");
+  // Resume where the user left off if they quit mid-setup.
+  const [resumed, setResumed] = useState(false);
+  if (!resumed && saved !== "pet" && STEPS.includes(saved)) {
+    setResumed(true);
+    setStepState(saved);
+  }
+  const setStep = (s: Step) => {
+    setStepState(s);
+    set("onboarding.step", s);
+  };
   const index = STEPS.indexOf(step);
   const { pose, engine } = usePetEngine({ agentStatus: "idle", effort: "medium" });
   const kind = settings["pet.main"];
@@ -27,6 +40,7 @@ export function WelcomeWindow() {
   const next = () => setStep(STEPS[Math.min(STEPS.length - 1, index + 1)] ?? "done");
   const finish = () => {
     set("onboarded", "1");
+    set("onboarding.step", "pet");
     void getCurrentWindow().hide();
   };
 
@@ -90,6 +104,20 @@ export function WelcomeWindow() {
                 </>
               )}
 
+              {step === "privacy" && (
+                <>
+                  <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">Cloudy counts, it never reads</h1>
+                  <p className="mt-1 text-[0.9rem] text-muted">A quick promise before we start.</p>
+                  <ul className="mt-4 flex flex-col gap-2.5 text-[0.86rem] leading-snug">
+                    <Tip icon={<EyeOff size={17} />} text="Never your prompts, agent replies, code or which keys you press." />
+                    <Tip icon={<ShieldCheck size={17} />} text="Only counts and states, like 'Claude is working' or '12 key presses'." />
+                    <Tip icon={<Sparkles size={17} />} text="Free, no ads, no tracking. A cloud account is optional." />
+                  </ul>
+                </>
+              )}
+
+              {step === "nudges" && <Nudges autostart={settings.autostart === "1"} onAutostart={(on) => set("autostart", on ? "1" : "0")} />}
+
               {step === "typing" && (
                 <>
                   <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">Type along together?</h1>
@@ -150,7 +178,12 @@ export function WelcomeWindow() {
         </div>
 
         <footer className="flex justify-end gap-2 px-6 pb-5 pt-3">
-          {step === "pet" || step === "agents" ? (
+          {step !== "pet" && step !== "done" && (
+            <button type="button" onClick={() => setStep(STEPS[Math.max(0, index - 1)] ?? "pet")} className="h-11 rounded-[12px] px-4 font-semibold text-muted hover:bg-surface-2 hover:text-ink">
+              Back
+            </button>
+          )}
+          {step === "pet" || step === "privacy" || step === "nudges" || step === "agents" ? (
             <button type="button" onClick={next} className="h-11 rounded-[12px] bg-accent px-6 font-bold text-on-accent transition-transform active:scale-[0.98]">
               Continue
             </button>
@@ -162,6 +195,55 @@ export function WelcomeWindow() {
         </footer>
       </div>
     </div>
+  );
+}
+
+interface Rule {
+  kind: "water" | "stretch" | "eyes" | "posture";
+  enabled: boolean;
+  intervalMin: number;
+}
+
+const NUDGE_LABEL: Record<Rule["kind"], string> = {
+  water: "Drink water",
+  stretch: "Stretch",
+  eyes: "Rest your eyes",
+  posture: "Posture check",
+};
+
+function Nudges({ autostart, onAutostart }: { autostart: boolean; onAutostart: (on: boolean) => void }) {
+  const [rules, setRules] = useState<Rule[] | null>(null);
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke<Rule[]>("reminders_get").then(setRules).catch(() => setRules([]));
+  }, []);
+  const toggle = (r: Rule, on: boolean) => {
+    setRules((all) => all?.map((x) => (x.kind === r.kind ? { ...x, enabled: on } : x)) ?? null);
+    void invoke<Rule[]>("reminders_set", { kind: r.kind, enabled: on, intervalMin: r.intervalMin }).then(setRules).catch(() => undefined);
+  };
+  return (
+    <>
+      <h1 className="text-[1.5rem] font-black tracking-[-0.02em]">Pick your nudges</h1>
+      <p className="mt-1 text-[0.9rem] text-muted">Gentle reminders. They pause while you're away or in full-screen.</p>
+      <ul className="mt-3 flex flex-col gap-1.5">
+        {rules === null
+          ? [0, 1, 2, 3].map((i) => <li key={i} className="h-11 animate-pulse rounded-[12px] bg-surface-2" />)
+          : rules.map((r) => (
+              <li key={r.kind} className="flex h-11 items-center justify-between rounded-[12px] bg-surface-2 px-3">
+                <span className="text-[0.88rem] font-semibold">
+                  {NUDGE_LABEL[r.kind]} <span className="font-normal text-muted">· every {r.intervalMin} min</span>
+                </span>
+                <Switch on={r.enabled} label={NUDGE_LABEL[r.kind]} onChange={(on) => toggle(r, on)} />
+              </li>
+            ))}
+        <li className="mt-1 flex h-11 items-center justify-between rounded-[12px] bg-surface-2 px-3">
+          <span className="flex items-center gap-2 text-[0.88rem] font-semibold">
+            <Power size={15} className="text-muted" aria-hidden /> Start with Windows
+          </span>
+          <Switch on={autostart} label="Start with Windows" onChange={onAutostart} />
+        </li>
+      </ul>
+    </>
   );
 }
 
