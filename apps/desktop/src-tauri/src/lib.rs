@@ -1,3 +1,4 @@
+mod account;
 mod activity;
 mod agents;
 mod backup;
@@ -32,6 +33,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(account::AccountState::default())
         .manage(OverlayState::default())
         .invoke_handler(tauri::generate_handler![
             pet_window::set_hitboxes,
@@ -83,7 +86,13 @@ pub fn run() {
             backup::backup_export,
             backup::backup_pick,
             backup::backup_restore,
-            backup::backup_folder
+            backup::backup_folder,
+            account::account_status,
+            account::account_sign_in,
+            account::account_sync,
+            account::account_resolve,
+            account::account_sign_out,
+            account::account_delete
         ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -104,6 +113,7 @@ pub fn run() {
             clipboard::start(app.handle());
             reminders::start(app.handle());
             backup::start(app.handle());
+            account::start(app.handle());
             if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
                 island::place_notch(&island)?;
                 island.show()?;

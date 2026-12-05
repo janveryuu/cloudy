@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Check, Download, LoaderCircle, Upload } from "lucide-react";
 import { formatLocalDate } from "../lib/time";
 import { holdOpen } from "../lib/menuHold";
+import { AccountSection } from "./AccountSection";
 
 interface Preview {
   createdAt: number;
@@ -56,7 +57,8 @@ export function DataView() {
 
   return (
     <div className="flex flex-col gap-1.5 px-1">
-      <p className="px-2 pb-1 text-[0.74rem] leading-snug text-muted">
+      <AccountSection />
+      <p className="px-2 pb-1 pt-2 text-[0.74rem] leading-snug text-muted">
         A backup holds your level, coins, wardrobe, farm, settings and notes. Clipboard history and agent activity are never included.
       </p>
 
