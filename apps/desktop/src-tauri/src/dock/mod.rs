@@ -47,6 +47,25 @@ fn app() -> Option<&'static AppHandle<Wry>> {
     APP.get()
 }
 
+/// WebView2 flags for dock windows: Cloudy's usual lean flags, but with the
+/// GPU on, because liquid glass is drawn with WebGL.
+pub fn dock_browser_args() -> String {
+    crate::windows::BROWSER_ARGS.split_whitespace().filter(|a| *a != "--disable-gpu").collect::<Vec<_>>().join(" ")
+}
+
+/// Builder for dock-family windows (docks, launcher, mini player).
+///
+/// Every webview sharing a WebView2 profile must use identical flags, and the
+/// rest of Cloudy runs with `--disable-gpu`. So dock windows get their own
+/// profile folder: one extra browser process, shared by all dock windows.
+pub fn dock_webview<'a>(app: &'a AppHandle<Wry>, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, Wry, AppHandle<Wry>> {
+    let mut b = WebviewWindowBuilder::new(app, label, url).additional_browser_args(&dock_browser_args());
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        b = b.data_directory(dir.join("EBWebView-dock"));
+    }
+    b
+}
+
 /// Called once from setup.
 pub fn setup(app: &AppHandle<Wry>) {
     let _ = APP.set(app.clone());
@@ -172,7 +191,7 @@ fn sync_windows(app: &AppHandle<Wry>) {
             Some(w) => w,
             None => {
                 let url = WebviewUrl::App(format!("index.html?window=dock&mon={i}").into());
-                let built = WebviewWindowBuilder::new(app, &label, url)
+                let built = dock_webview(app, &label, url)
                     .title("Cloudy dock")
                     .transparent(true)
                     .decorations(false)
@@ -284,6 +303,16 @@ pub fn on_fullscreen(hwnd: isize, entering: bool) {
 // ---------------------------------------------------------------- commands
 
 /// The dock painted its first frame: show it now (no white flash).
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dock_keeps_lean_flags_but_enables_the_gpu() {
+        let args = super::dock_browser_args();
+        assert!(!args.contains("--disable-gpu"));
+        assert!(args.contains("--renderer-process-limit=2"));
+    }
+}
+
 #[tauri::command]
 pub fn dock_ready(window: tauri::WebviewWindow) {
     if enabled() && is_dock_label(window.label()) {

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, Wry};
 
 pub const LABEL: &str = "launcher";
 const W: f64 = 400.0;
@@ -29,7 +29,7 @@ fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
     if let Some(w) = app.get_webview_window(LABEL) {
         return Ok(w);
     }
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?window=launcher".into()))
+    super::dock_webview(app, LABEL, WebviewUrl::App("index.html?window=launcher".into()))
         .title("Cloudy menu")
         .transparent(true)
         .decorations(false)
