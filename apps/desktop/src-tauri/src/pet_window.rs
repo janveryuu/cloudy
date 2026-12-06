@@ -30,6 +30,16 @@ pub struct OverlayState {
 /// Overlay windows that are click-through outside their hitboxes.
 pub const OVERLAYS: [&str; 2] = [PET_LABEL, "island"];
 
+/// Fixed overlays plus one dock window per monitor and the floating player.
+fn is_overlay(label: &str) -> bool {
+    OVERLAYS.contains(&label) || crate::dock::is_dock_label(label) || label == "miniplayer"
+}
+
+/// Overlays that get `overlay://press` (to close their menus on outside clicks).
+fn wants_press(label: &str) -> bool {
+    crate::dock::is_dock_label(label) || label == "miniplayer"
+}
+
 /// Cursor position relative to an overlay window, in CSS pixels.
 #[derive(Clone, Serialize)]
 struct CursorEvent {
@@ -41,7 +51,7 @@ struct CursorEvent {
 #[tauri::command(async)]
 pub fn set_hitboxes(window: tauri::Window, state: tauri::State<'_, OverlayState>, hitboxes: Vec<Hitbox>) {
     if let Ok(mut guard) = state.hitboxes.lock() {
-        guard.insert(window.label().to_owned(), hitboxes.into_iter().take(12).collect());
+        guard.insert(window.label().to_owned(), hitboxes.into_iter().take(16).collect());
     }
 }
 
@@ -87,22 +97,40 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
     thread::spawn(move || {
         let mut handles = native::Handles::default();
         // Last click-through value we asked for, and when (requests are async).
-        let mut asked: HashMap<&str, (bool, Instant)> = HashMap::new();
-        let mut last_cursor: HashMap<&str, (f64, f64)> = HashMap::new();
-        let mut last_sent: HashMap<&str, Instant> = HashMap::new();
-        let mut was_near: HashMap<&str, bool> = HashMap::new();
+        let mut asked: HashMap<String, (bool, Instant)> = HashMap::new();
+        let mut last_cursor: HashMap<String, (f64, f64)> = HashMap::new();
+        let mut last_sent: HashMap<String, Instant> = HashMap::new();
+        let mut was_near: HashMap<String, bool> = HashMap::new();
         let mut any_near = true;
         let mut last_raw = (f64::MAX, f64::MAX);
+        // Dock windows come and go with monitors; refresh the list twice a second.
+        let mut labels: Vec<String> = OVERLAYS.iter().map(|s| s.to_string()).collect();
+        let mut labels_at = Instant::now() - Duration::from_secs(1);
+        let mut was_down = false;
         loop {
             // Fast while the cursor is near Cloudy, relaxed otherwise.
             thread::sleep(Duration::from_millis(if any_near { 16 } else { 50 }));
             let Some(cursor) = cursor_position(&app) else { continue };
-            if cursor == last_raw && !any_near {
+            if labels_at.elapsed() >= Duration::from_millis(500) {
+                labels_at = Instant::now();
+                labels = app.webview_windows().into_keys().filter(|l| is_overlay(l)).collect();
+                asked.retain(|l, _| labels.contains(l));
+                last_cursor.retain(|l, _| labels.contains(l));
+                last_sent.retain(|l, _| labels.contains(l));
+                was_near.retain(|l, _| labels.contains(l));
+                handles.retain(&labels);
+            }
+            // A fresh mouse press anywhere: docks close menus when it's outside them.
+            let down = mouse_down();
+            let press = down && !was_down;
+            was_down = down;
+            if cursor == last_raw && !any_near && !press {
                 continue;
             }
             last_raw = cursor;
             any_near = false;
-            for label in OVERLAYS {
+            for label in &labels {
+                let label = label.as_str();
                 let Some(window) = app.get_webview_window(label) else { continue };
                 let Some(g) = native::geometry(&window, label, &mut handles) else { continue };
                 if !g.visible {
@@ -129,7 +157,11 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 let current = g.ignoring.or(pending.map(|p| p.0));
                 let just_asked = pending.is_some_and(|(v, t)| v == want && t.elapsed() < Duration::from_millis(120));
                 if current != Some(want) && !just_asked && window.set_ignore_cursor_events(want).is_ok() {
-                    asked.insert(label, (want, Instant::now()));
+                    asked.insert(label.to_owned(), (want, Instant::now()));
+                }
+
+                if press && wants_press(label) {
+                    let _ = app.emit_to(EventTarget::webview_window(label), "overlay://press", CursorEvent { x: rel_x, y: rel_y, inside });
                 }
 
                 // "Near" = within 160 px of the window. Far away, only the pet's
@@ -137,13 +169,13 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 let (w, h) = (g.width as f64 / g.scale, g.height as f64 / g.scale);
                 let near = rel_x > -160.0 && rel_y > -160.0 && rel_x < w + 160.0 && rel_y < h + 160.0;
                 any_near |= near;
-                let left = was_near.insert(label, near) == Some(true) && !near;
+                let left = was_near.insert(label.to_owned(), near) == Some(true) && !near;
                 let since = last_sent.get(label).map(|t| t.elapsed()).unwrap_or(Duration::MAX);
                 let wants = near || left || (label == PET_LABEL && since >= Duration::from_millis(100));
                 let last = last_cursor.get(label).copied().unwrap_or((f64::MAX, f64::MAX));
                 if wants && ((rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5) {
-                    last_cursor.insert(label, (rel_x, rel_y));
-                    last_sent.insert(label, Instant::now());
+                    last_cursor.insert(label.to_owned(), (rel_x, rel_y));
+                    last_sent.insert(label.to_owned(), Instant::now());
                     let _ = app.emit_to(
                         EventTarget::webview_window(label),
                         "overlay://cursor",
@@ -173,10 +205,17 @@ mod native {
 
     /// Native handles, fetched once per window (that one fetch uses the UI thread).
     #[derive(Default)]
-    pub struct Handles(#[allow(dead_code)] HashMap<&'static str, isize>);
+    pub struct Handles(#[allow(dead_code)] HashMap<String, isize>);
+
+    impl Handles {
+        /// Forget handles of windows that no longer exist.
+        pub fn retain(&mut self, labels: &[String]) {
+            self.0.retain(|l, _| labels.contains(l));
+        }
+    }
 
     #[cfg(windows)]
-    pub fn geometry<R: Runtime>(w: &WebviewWindow<R>, label: &'static str, handles: &mut Handles) -> Option<Geometry> {
+    pub fn geometry<R: Runtime>(w: &WebviewWindow<R>, label: &str, handles: &mut Handles) -> Option<Geometry> {
         use windows::Win32::Foundation::{HWND, RECT};
         use windows::Win32::UI::HiDpi::GetDpiForWindow;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -186,7 +225,7 @@ mod native {
             Some(h) => *h,
             None => {
                 let h = w.hwnd().ok()?.0 as isize;
-                handles.0.insert(label, h);
+                handles.0.insert(label.to_owned(), h);
                 h
             }
         };
@@ -215,7 +254,7 @@ mod native {
     }
 
     #[cfg(not(windows))]
-    pub fn geometry<R: Runtime>(w: &WebviewWindow<R>, _label: &'static str, _: &mut Handles) -> Option<Geometry> {
+    pub fn geometry<R: Runtime>(w: &WebviewWindow<R>, _label: &str, _: &mut Handles) -> Option<Geometry> {
         let pos = w.outer_position().ok()?;
         let size = w.outer_size().ok()?;
         Some(Geometry {
@@ -339,6 +378,19 @@ fn button_held() -> bool {
 
 #[cfg(not(windows))]
 fn button_held() -> bool {
+    false
+}
+
+/// Whether the left or right mouse button is held.
+#[cfg(windows)]
+fn mouse_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    // SAFETY: reads global key state only.
+    unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(windows))]
+fn mouse_down() -> bool {
     false
 }
 

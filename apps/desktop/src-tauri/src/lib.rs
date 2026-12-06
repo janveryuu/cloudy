@@ -11,6 +11,7 @@ mod mixer;
 mod clipboard;
 mod companions;
 mod diagnostics;
+pub mod dock;
 mod notes;
 mod reminders;
 mod settings;
@@ -121,7 +122,28 @@ pub fn run() {
             companions::home_open,
             companions::home_take_section,
             companions::companions_state,
-            companions::companions_launch
+            companions::companions_launch,
+            dock::dock_ready,
+            dock::dock_restore_quit,
+            dock::dock_launch,
+            dock::dock_volume,
+            dock::apps::dock_apps,
+            dock::apps::dock_app_click,
+            dock::apps::dock_window_focus,
+            dock::apps::dock_app_action,
+            dock::apps::dock_pins_reorder,
+            dock::apps::dock_icon,
+            dock::apps::dock_show_desktop,
+            dock::stats::dock_stats,
+            dock::wallpaper::dock_wallpaper,
+            dock::wallpaper::dock_wallpaper_image,
+            dock::start::dock_pick_start_image,
+            dock::start::dock_start_image,
+            dock::dock_open_notifications,
+            dock::launcher::dock_toggle_launcher,
+            dock::launcher::launcher_hide,
+            dock::launcher::dock_app_index,
+            dock::launcher::dock_user_name
         ])
         // Closing Cloudy Home (however it's closed) brings out the companions.
         .on_window_event(|window, event| {
@@ -156,6 +178,7 @@ pub fn run() {
                 island::place_notch(&island)?;
             }
             build_tray(app)?;
+            dock::setup(app.handle());
 
             // Start with Windows (release builds only, so dev builds never register).
             #[cfg(not(debug_assertions))]
@@ -184,8 +207,14 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Cloudy");
+        .build(tauri::generate_context!())
+        .expect("error while building Cloudy")
+        .run(|_app, event| {
+            // Whatever ends the process, the Windows taskbar comes back.
+            if let tauri::RunEvent::Exit = event {
+                dock::shutdown();
+            }
+        });
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {

@@ -9,6 +9,8 @@ import { CutInWindow } from "./windows/CutInWindow";
 import { MenuWindow } from "./windows/MenuWindow";
 import { SplashWindow } from "./windows/SplashWindow";
 import { HomeWindow } from "./home/HomeWindow";
+import { DockWindow } from "./dock/DockWindow";
+import { LauncherWindow } from "./dock/LauncherWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 import { setLoopsPaused } from "@cloudy/pet-rig";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -36,6 +38,10 @@ function App() {
       return <SplashWindow />;
     case "home":
       return <HomeWindow />;
+    case "dock":
+      return <DockWindow />;
+    case "launcher":
+      return <LauncherWindow />;
     default:
       return <PetLab />;
   }

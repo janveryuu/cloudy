@@ -8,7 +8,9 @@
     "cutin",
     "menu",
     "splash",
-    "home"
+    "home",
+    "dock-*",
+    "launcher"
   ],
   "permissions": [
     "core:default",

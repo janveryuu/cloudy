@@ -48,6 +48,16 @@ pub async fn mixer_set(change: MixerChange) -> Result<MixerState, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Apply a change from the core (dock volume pill).
+pub fn apply(change: MixerChange) -> Result<(), String> {
+    platform::apply(change)
+}
+
+/// Master volume (0..=1) and mute of the default output, if any.
+pub fn master() -> Option<(f32, bool)> {
+    platform::master()
+}
+
 /// "chrome" → "Chrome", "msedge" → "Edge", "Spotify" → "Spotify".
 pub fn pretty_name(exe_stem: &str) -> String {
     let lower = exe_stem.to_ascii_lowercase();
@@ -193,6 +203,16 @@ mod platform {
         Ok(MixerState { device: device_name(&dev), master, muted, mic_muted, apps })
     }
 
+    /// Master volume and mute only: cheap enough to sample every second.
+    pub fn master() -> Option<(f32, bool)> {
+        init();
+        let dev = output().ok()?;
+        let ep: IAudioEndpointVolume = unsafe { dev.Activate(CLSCTX_ALL, None) }.ok()?;
+        let v = unsafe { ep.GetMasterVolumeLevelScalar() }.ok()?;
+        let m = unsafe { ep.GetMute() }.map(|b| b.as_bool()).unwrap_or(false);
+        Some((v, m))
+    }
+
     pub fn apply(change: MixerChange) -> Result<(), String> {
         init();
         let clamp = |v: f32| v.clamp(0.0, 1.0);
@@ -238,6 +258,9 @@ mod platform {
     use super::{MixerChange, MixerState};
     pub fn read() -> Result<MixerState, String> {
         Err("The volume mixer isn't available on this platform yet.".into())
+    }
+    pub fn master() -> Option<(f32, bool)> {
+        None
     }
     pub fn apply(_: MixerChange) -> Result<(), String> {
         Err("The volume mixer isn't available on this platform yet.".into())

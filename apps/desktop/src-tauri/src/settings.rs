@@ -27,7 +27,25 @@ pub const KEYS: &[(&str, &str)] = &[
     ("menu.theme", ""),
     ("menu.theme.light", ""),
     ("menu.theme.dark", ""),
+    // Dock (replaces the Windows taskbar while on).
+    ("dock.enabled", "0"),
+    ("dock.theme", "oat"),
+    ("dock.bulge", "1"),
+    ("dock.monitors", "all"),
+    ("dock.startWidth", "48"),
+    ("dock.startImage", ""),
+    ("dock.startFit", "fill"),
+    ("dock.playerDetached", "0"),
+    ("dock.playerPos", ""),
+    ("dock.autohide", "0"),
+    ("dock.winkey", "1"),
 ];
+
+/// Keys the core writes but the UI may only read.
+const INTERNAL: &[&str] = &["dock.taskbarHidden", "dock.taskbarState", "dock.seeded"];
+
+/// Dock theme ids; must match DOCK_THEMES in src/dock/themes.ts.
+const DOCK_THEME_IDS: &[&str] = &["oat", "obsidian", "porcelain", "cobalt", "amethyst", "teal", "lagoon", "rose", "tangerine", "glass"];
 
 /// Menu theme ids; must match THEMES in src/lib/theme.ts.
 const THEME_IDS: &[&str] =
@@ -60,8 +78,48 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "menu.theme.light" | "menu.theme.dark" => Some(THEME_IDS),
         "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" => Some(&["0", "1"]),
         "onboarding.step" => Some(&["signin", "pet", "companions", "typing", "nudges", "agents", "launch"]),
+        "dock.enabled" | "dock.bulge" | "dock.playerDetached" | "dock.autohide" | "dock.winkey" => Some(&["0", "1"]),
+        "dock.theme" => Some(DOCK_THEME_IDS),
+        "dock.monitors" => Some(&["all", "primary"]),
+        "dock.startFit" => Some(&["fill", "whole"]),
         _ => None,
     }
+}
+
+/// Free-form dock values: normalise, or reject.
+fn dock_value(key: &str, value: String) -> Result<String, String> {
+    let bad = || "That value isn't allowed.".to_string();
+    match key {
+        "dock.startWidth" => value.parse::<u32>().map(|w| w.clamp(40, 260).to_string()).map_err(|_| bad()),
+        // Only the core points at files (after validating the image); the UI can only clear it.
+        "dock.startImage" if !value.is_empty() => Err(bad()),
+        "dock.playerPos" => {
+            let parts: Vec<&str> = value.split(',').collect();
+            if value.is_empty() || (parts.len() == 2 && parts.iter().all(|n| n.trim().parse::<i32>().is_ok())) {
+                Ok(value)
+            } else {
+                Err(bad())
+            }
+        }
+        _ => Ok(value),
+    }
+}
+
+/// Write a setting from the core and tell every window.
+pub fn set_value<R: Runtime>(app: &AppHandle<R>, key: &str, value: &str) -> Result<(), String> {
+    if !KEYS.iter().any(|(k, _)| *k == key) && !INTERNAL.contains(&key) {
+        return Err("Unknown setting.".into());
+    }
+    let value: String = value.chars().take(40).collect();
+    {
+        let store = app.try_state::<Store>().ok_or(STARTING)?;
+        let conn = store.0.lock().map_err(|e| e.to_string())?;
+        store::set_setting(&conn, key, &value).map_err(|e| e.to_string())?;
+    }
+    if !INTERNAL.contains(&key) {
+        let _ = app.emit("settings://changed", serde_json::json!({ "key": key, "value": value }));
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -75,6 +133,7 @@ pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), St
             return Err("That choice isn't available.".into());
         }
     }
+    let value = dock_value(&key, value)?;
     {
         let store = app.try_state::<Store>().ok_or(STARTING)?;
         let conn = store.0.lock().map_err(|e| e.to_string())?;
@@ -92,6 +151,11 @@ pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), St
     }
     if key == "app.mode" {
         crate::companions::apply(&app);
+    }
+    if key == "dock.enabled" || key == "dock.monitors" {
+        // Creating windows from the IPC thread can deadlock on Windows.
+        let a = app.clone();
+        std::thread::spawn(move || crate::dock::apply(&a));
     }
     let _ = app.emit("settings://changed", serde_json::json!({ "key": key, "value": value }));
     Ok(())
@@ -112,6 +176,27 @@ mod tests {
         assert!(!allowed_values("home.onLaunch").unwrap().contains(&"yes"));
         assert!(allowed_values("menu.theme").unwrap().contains(&"auto"));
         assert!(!allowed_values("menu.theme.dark").unwrap().contains(&"auto"));
+    }
+
+    #[test]
+    fn dock_values_are_checked() {
+        assert!(allowed_values("dock.theme").unwrap().contains(&"glass"));
+        assert!(!allowed_values("dock.theme").unwrap().contains(&"cream"));
+        assert_eq!(super::dock_value("dock.startWidth", "999".into()).unwrap(), "260");
+        assert!(super::dock_value("dock.startWidth", "wide".into()).is_err());
+        assert!(super::dock_value("dock.startImage", "C:/evil.exe".into()).is_err());
+        assert_eq!(super::dock_value("dock.startImage", String::new()).unwrap(), "");
+        assert!(super::dock_value("dock.playerPos", "10,-20".into()).is_ok());
+        assert!(super::dock_value("dock.playerPos", "a,b".into()).is_err());
+    }
+
+    #[test]
+    fn dock_theme_ids_match_the_ui() {
+        let ui = include_str!("../../src/dock/themes.ts");
+        for id in super::DOCK_THEME_IDS {
+            assert!(ui.contains(&format!("id: \"{id}\"")), "{id} missing from dock/themes.ts");
+        }
+        assert_eq!(ui.matches("    id: \"").count(), super::DOCK_THEME_IDS.len(), "dock/themes.ts has a theme the core doesn't know");
     }
 
     #[test]

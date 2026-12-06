@@ -22,6 +22,17 @@ export interface Settings {
   /** "1": open Cloudy Home every launch; "0": go straight to the companions. */
   "home.onLaunch": string;
   "home.look": HomeLook;
+  "dock.enabled": string;
+  "dock.theme": string;
+  "dock.bulge": string;
+  "dock.monitors": string;
+  "dock.startWidth": string;
+  "dock.startImage": string;
+  "dock.startFit": string;
+  "dock.playerDetached": string;
+  "dock.playerPos": string;
+  "dock.autohide": string;
+  "dock.winkey": string;
 }
 
 export type AppMode = "both" | "pet" | "island";
@@ -42,6 +53,17 @@ const DEFAULTS: Settings = {
   "app.mode": "both",
   "home.onLaunch": "1",
   "home.look": "light",
+  "dock.enabled": "0",
+  "dock.theme": "oat",
+  "dock.bulge": "1",
+  "dock.monitors": "all",
+  "dock.startWidth": "48",
+  "dock.startImage": "",
+  "dock.startFit": "fill",
+  "dock.playerDetached": "0",
+  "dock.playerPos": "",
+  "dock.autohide": "0",
+  "dock.winkey": "1",
 };
 
 /** User settings from the core, live across windows. */
