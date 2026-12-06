@@ -390,7 +390,22 @@ function DockView() {
           ))}
         </div>
       </div>
+      <DockSwitch label={t("dock.autohide")} note={t("dock.autohideNote")} on={settings["dock.autohide"] === "1"} onChange={(v) => set("dock.autohide", v ? "1" : "0")} />
+      <DockSwitch label={t("dock.winkey")} note={t("dock.winkeyNote")} on={settings["dock.winkey"] !== "0"} onChange={(v) => set("dock.winkey", v ? "1" : "0")} />
+      <DockSwitch label={t("dock.genie")} note={t("dock.genieNote")} on={settings["dock.genie"] !== "0"} onChange={(v) => set("dock.genie", v ? "1" : "0")} />
       <p className="px-2 pb-1 pt-0.5 text-[0.72rem] leading-snug text-muted">{t("dock.tip")}</p>
+    </div>
+  );
+}
+
+function DockSwitch({ label, note, on, onChange }: { label: string; note: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-[0.86rem] font-semibold">{label}</p>
+        <p className="text-[0.72rem] leading-snug text-muted">{note}</p>
+      </div>
+      <Switch on={on} label={label} onChange={onChange} />
     </div>
   );
 }

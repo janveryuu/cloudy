@@ -10,7 +10,9 @@
     "splash",
     "home",
     "dock-*",
-    "launcher"
+    "launcher",
+    "miniplayer",
+    "genie"
   ],
   "permissions": [
     "core:default",

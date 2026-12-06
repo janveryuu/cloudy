@@ -6,7 +6,11 @@
 
 pub mod appbar;
 pub mod apps;
+pub mod genie;
 pub mod launcher;
+pub mod player;
+pub mod quick;
+pub mod winkey;
 pub mod start;
 pub mod stats;
 pub mod sys;
@@ -24,7 +28,7 @@ pub const INJECTED_TAG: usize = 0xC10_D0C;
 
 /// Bar height plus the gap under it, plus room for the liquid bump: the
 /// strip maximised windows never cover (CSS px).
-const RESERVE_CSS: f64 = 64.0;
+pub(crate) const RESERVE_CSS: f64 = 64.0;
 /// Full window height: bar, bump, tooltips and menus (CSS px). Everything
 /// outside the visible shapes is click-through.
 const WINDOW_CSS: f64 = 320.0;
@@ -45,6 +49,29 @@ pub fn is_dock_label(label: &str) -> bool {
 
 fn app() -> Option<&'static AppHandle<Wry>> {
     APP.get()
+}
+
+/// Win-key takeover follows the dock and its setting.
+pub fn refresh_winkey(app: &AppHandle<Wry>) {
+    winkey::set_active(enabled() && crate::settings::get(app, "dock.winkey") != "0");
+}
+
+/// "Visible in captures" off: dock windows are left out of screenshots,
+/// recordings and screen sharing.
+pub fn apply_capture_policy(w: &tauri::WebviewWindow) {
+    let hidden = app().map(|a| crate::settings::get(a, "dock.capture") == "0").unwrap_or(false);
+    if let Ok(h) = w.hwnd() {
+        quick::set_capture_excluded(h.0 as isize, hidden);
+    }
+}
+
+/// Re-apply the capture policy to every dock-family window.
+pub fn apply_capture_policy_all(app: &AppHandle<Wry>) {
+    for (label, w) in app.webview_windows() {
+        if is_dock_label(&label) || label == launcher::LABEL || label == player::LABEL {
+            apply_capture_policy(&w);
+        }
+    }
 }
 
 /// WebView2 flags for dock windows: Cloudy's usual lean flags, but with the
@@ -109,16 +136,24 @@ fn enable(app: &AppHandle<Wry>) {
         *wd = taskbar::spawn_watchdog(prev);
     }
     sync_windows(app);
+    player::restore(app);
+    winkey::start(app.clone());
+    refresh_winkey(app);
     repark_pet(app);
 }
 
 fn disable(app: &AppHandle<Wry>) {
     let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     ENABLED.store(false, Ordering::SeqCst);
+    winkey::set_active(false);
     for (label, w) in app.webview_windows() {
         if is_dock_label(&label) {
             close_dock(&w);
         }
+    }
+    player::close(app);
+    if let Some(l) = app.get_webview_window(launcher::LABEL) {
+        let _ = l.hide();
     }
     appbar::release_all();
     taskbar::restore();
@@ -207,6 +242,7 @@ fn sync_windows(app: &AppHandle<Wry>) {
                     .build();
                 match built {
                     Ok(w) => {
+                        apply_capture_policy(&w);
                         if let Ok(h) = w.hwnd() {
                             let hwnd = h.0 as isize;
                             let _ = w.run_on_main_thread(move || appbar::subclass(hwnd));
@@ -220,7 +256,10 @@ fn sync_windows(app: &AppHandle<Wry>) {
                 }
             }
         };
-        let reserve = (RESERVE_CSS * scale).round() as i32;
+        // Auto-hide: keep a 1 px registration (for full-screen notices) and give
+        // apps the whole screen; the dock slides in when the cursor reaches the edge.
+        let autohide = crate::settings::get(app, "dock.autohide") == "1";
+        let reserve = if autohide { 1 } else { (RESERVE_CSS * scale).round() as i32 };
         let bottom = window.hwnd().map(|h| appbar::reserve(h.0 as isize, mon, reserve)).unwrap_or(mon.bottom);
         let _ = window.set_size(PhysicalSize::new(width, height));
         let _ = window.set_position(PhysicalPosition::new(mon.left, bottom - height as i32));

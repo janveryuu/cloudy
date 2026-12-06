@@ -39,6 +39,11 @@ pub const KEYS: &[(&str, &str)] = &[
     ("dock.playerPos", ""),
     ("dock.autohide", "0"),
     ("dock.winkey", "1"),
+    ("dock.capture", "1"),
+    ("dock.clear", "0"),
+    ("dock.ambience", "1"),
+    ("dock.dnd", "0"),
+    ("dock.genie", "1"),
 ];
 
 /// Keys the core writes but the UI may only read.
@@ -78,7 +83,8 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "menu.theme.light" | "menu.theme.dark" => Some(THEME_IDS),
         "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" => Some(&["0", "1"]),
         "onboarding.step" => Some(&["signin", "pet", "companions", "typing", "nudges", "agents", "launch"]),
-        "dock.enabled" | "dock.bulge" | "dock.playerDetached" | "dock.autohide" | "dock.winkey" => Some(&["0", "1"]),
+        "dock.enabled" | "dock.bulge" | "dock.playerDetached" | "dock.autohide" | "dock.winkey" | "dock.capture"
+        | "dock.clear" | "dock.ambience" | "dock.dnd" | "dock.genie" => Some(&["0", "1"]),
         "dock.theme" => Some(DOCK_THEME_IDS),
         "dock.monitors" => Some(&["all", "primary"]),
         "dock.startFit" => Some(&["fill", "whole"]),
@@ -152,7 +158,13 @@ pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), St
     if key == "app.mode" {
         crate::companions::apply(&app);
     }
-    if key == "dock.enabled" || key == "dock.monitors" {
+    if key == "dock.winkey" {
+        crate::dock::refresh_winkey(&app);
+    }
+    if key == "dock.capture" {
+        crate::dock::apply_capture_policy_all(&app);
+    }
+    if key == "dock.enabled" || key == "dock.monitors" || key == "dock.autohide" {
         // Creating windows from the IPC thread can deadlock on Windows.
         let a = app.clone();
         std::thread::spawn(move || crate::dock::apply(&a));

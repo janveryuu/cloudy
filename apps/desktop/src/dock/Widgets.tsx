@@ -7,7 +7,7 @@ import { useMinuteClock } from "./useDock";
 
 // ------------------------------------------------------------------ search
 
-export const SearchField = memo(function SearchField({ onOpen }: { onOpen: () => void }) {
+export const SearchField = memo(function SearchField({ onOpen, label }: { onOpen: () => void; label: string }) {
   return (
     <button
       type="button"
@@ -16,7 +16,7 @@ export const SearchField = memo(function SearchField({ onOpen }: { onOpen: () =>
     >
       <Search size={14} strokeWidth={2.2} aria-hidden style={{ color: "var(--d-muted)" }} />
       <span className="text-[12.5px]" style={{ color: "var(--d-muted)" }}>
-        Search or open
+        {label}
       </span>
     </button>
   );

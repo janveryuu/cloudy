@@ -134,6 +134,7 @@ fn refresh<R: Runtime>(app: &AppHandle<R>) {
     }
     let pins = app.try_state::<Store>().and_then(|s| s.0.lock().ok().map(|c| list_pins(&c))).unwrap_or_default();
     let wins = platform::windows();
+    crate::dock::genie::prune(&wins.iter().map(|w| w.hwnd).collect::<Vec<_>>());
     let fg = LAST_FG.load(Ordering::Relaxed);
     let (apps, targets) = build(&pins, &wins, fg);
     if let Ok(mut t) = TARGETS.lock() {
@@ -311,20 +312,41 @@ pub fn dock_apps() -> Vec<DockApp> {
 }
 
 /// Click on an app: launch it, bring it forward, or minimise it.
+/// `icon` is the icon's rect in the dock window (CSS px) for the genie effect.
 #[tauri::command]
-pub fn dock_app_click(id: String) -> Result<(), String> {
+pub fn dock_app_click(window: tauri::WebviewWindow, id: String, icon: Option<[f64; 4]>, genie: Option<bool>) -> Result<(), String> {
     let app = LIST.lock().ok().and_then(|l| l.iter().find(|a| a.id == id).cloned()).ok_or("That app is no longer on the dock.")?;
     if app.windows.is_empty() {
         let target = TARGETS.lock().ok().and_then(|t| t.as_ref().and_then(|m| m.get(&id).cloned())).ok_or("Nothing to open.")?;
         return platform::launch(&target);
     }
+    let handle = window.app_handle().clone();
+    let target = icon.filter(|_| genie.unwrap_or(false)).and_then(|r| {
+        let p = window.outer_position().ok()?;
+        let s = window.scale_factor().ok()?;
+        Some(crate::dock::genie::Target { x: p.x as f64 + r[0] * s, y: p.y as f64 + r[1] * s, w: r[2] * s, h: r[3] * s })
+    });
+    let bring = |h: isize, minimized: bool| {
+        let animated = minimized && target.is_some_and(|t| crate::dock::genie::restore(&handle, h, t));
+        if !animated {
+            platform::activate(h);
+        }
+    };
     let fg = LAST_FG.load(Ordering::Relaxed);
     let hwnds: Vec<isize> = app.windows.iter().map(|w| w.hwnd as isize).collect();
     match hwnds.iter().position(|h| *h == fg) {
         // Focused and alone: minimise. Focused among several: cycle to the next.
-        Some(i) if hwnds.len() == 1 && !app.windows[i].minimized => platform::minimize(hwnds[i]),
-        Some(i) => platform::activate(hwnds[(i + 1) % hwnds.len()]),
-        None => platform::activate(hwnds[0]),
+        Some(i) if hwnds.len() == 1 && !app.windows[i].minimized => {
+            let animated = target.is_some_and(|t| crate::dock::genie::minimize(&handle, hwnds[i], t));
+            if !animated {
+                platform::minimize(hwnds[i]);
+            }
+        }
+        Some(i) => {
+            let n = (i + 1) % hwnds.len();
+            bring(hwnds[n], app.windows[n].minimized);
+        }
+        None => bring(hwnds[0], app.windows[0].minimized),
     }
     mark_dirty();
     Ok(())
@@ -418,6 +440,26 @@ pub fn dock_show_desktop() {
 /// came through the non-activating dock.
 pub fn force_foreground(hwnd: isize) {
     platform::activate(hwnd);
+}
+
+/// Primary mouse button held (respects swapped buttons).
+pub fn button_held() -> bool {
+    platform::button_held()
+}
+
+/// Cursor position in physical screen pixels.
+pub fn cursor() -> Option<(f64, f64)> {
+    platform::cursor()
+}
+
+/// Move a window without activating it; never blocks on the UI thread.
+pub fn move_window_async(w: &tauri::WebviewWindow, x: i32, y: i32) {
+    match w.hwnd() {
+        Ok(h) => platform::move_async(h.0 as isize, x, y),
+        Err(_) => {
+            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
 }
 
 pub fn open_notifications() {
@@ -761,6 +803,33 @@ mod platform {
         }
     }
 
+    pub fn button_held() -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+        // SAFETY: plain state queries.
+        unsafe {
+            let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+            (GetAsyncKeyState(key.0 as i32) as u16 & 0x8000) != 0
+        }
+    }
+
+    pub fn cursor() -> Option<(f64, f64)> {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut p = POINT::default();
+        // SAFETY: writes into the POINT only.
+        unsafe { GetCursorPos(&mut p) }.ok()?;
+        Some((p.x as f64, p.y as f64))
+    }
+
+    pub fn move_async(hwnd: isize, x: i32, y: i32) {
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
+        // SAFETY: our own window; keeps size and z-order.
+        unsafe {
+            let _ = SetWindowPos(HWND(hwnd as *mut _), None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        }
+    }
+
     pub fn minimize(hwnd: isize) {
         // SAFETY: as above.
         unsafe {
@@ -848,6 +917,13 @@ mod platform {
         Err("The dock is only available on Windows.".into())
     }
     pub fn activate(_: isize) {}
+    pub fn button_held() -> bool {
+        false
+    }
+    pub fn cursor() -> Option<(f64, f64)> {
+        None
+    }
+    pub fn move_async(_: isize, _: i32, _: i32) {}
     pub fn minimize(_: isize) {}
     pub fn close(_: isize) {}
     pub fn show_desktop() {}

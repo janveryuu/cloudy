@@ -270,7 +270,8 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         .spawn(move || loop {
             thread::sleep(Duration::from_millis(TICK_MS));
             let idle = platform::idle_ms();
-            let quiet = platform::quiet();
+            // Full-screen apps, or "Do not disturb" in the Cloudy menu.
+            let quiet = platform::quiet() || crate::settings::get(&app, "dock.dnd") == "1";
             let outcome = app
                 .state::<Reminders>()
                 .0

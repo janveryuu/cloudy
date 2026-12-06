@@ -3,11 +3,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Search, Settings, Sparkles } from "lucide-react";
+import { Bluetooth, Camera, Eraser, Lock, LogOut, Moon, Music2, Power, RotateCw, Search, Settings, Sparkles, Wifi } from "lucide-react";
 import { CloudyPet, PetEngine } from "@cloudy/pet-rig";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
 import { isTauri } from "../lib/agents";
+import { useT, type StringKey } from "../lib/i18n";
 import { dockTheme, glassVariant, themeVars } from "./themes";
 import { useDockApps, useIcon, type DockApp } from "./useDock";
 import { rank } from "./search";
@@ -18,6 +19,19 @@ interface IndexedApp {
 }
 
 const AVATAR = new PetEngine().tick(0);
+
+interface Radios {
+  wifi: boolean | null;
+  bluetooth: boolean | null;
+}
+
+type PowerAction = "lock" | "sleep" | "signout" | "restart" | "shutdown";
+/** These end the session: ask for a second click first. */
+const CONFIRM: Partial<Record<PowerAction, StringKey>> = {
+  signout: "power.confirmSignout",
+  restart: "power.confirmRestart",
+  shutdown: "power.confirmShutdown",
+};
 
 /**
  * Cloudy's start menu. Type to search every installed app; otherwise shows
@@ -31,6 +45,12 @@ export function LauncherWindow() {
   const [query, setQuery] = useState("");
   const [sel, setSel] = useState(0);
   const [user, setUser] = useState("");
+  const t = useT();
+  const [radios, setRadios] = useState<Radios | null>(null);
+  const [radioBusy, setRadioBusy] = useState<string | null>(null);
+  const [powerOpen, setPowerOpen] = useState(false);
+  const [confirming, setConfirming] = useState<PowerAction | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -43,9 +63,15 @@ export function LauncherWindow() {
     if (!isTauri()) return;
     const first = window.setTimeout(loadIndex, 0);
     void invoke<string>("dock_user_name").then(setUser).catch(() => undefined);
+    const loadRadios = () => void invoke<Radios>("dock_radios").then(setRadios).catch(() => setRadios({ wifi: null, bluetooth: null }));
+    loadRadios();
     const un = listen("launcher://open", () => {
       setQuery("");
       setSel(0);
+      setPowerOpen(false);
+      setConfirming(null);
+      setNotice(null);
+      loadRadios();
       setOpenKey((k) => k + 1);
       loadIndex();
       // The window gains focus a moment after it shows; keep trying briefly.
@@ -64,6 +90,31 @@ export function LauncherWindow() {
 
   const results = useMemo(() => (query.trim() && index ? rank(index, query, 8) : []), [index, query]);
   const pinned = useMemo(() => (apps ?? []).filter((a) => a.pinned).slice(0, 15), [apps]);
+
+  const setRadio = (kind: "wifi" | "bluetooth", on: boolean) => {
+    setRadioBusy(kind);
+    setNotice(null);
+    // Optimistic: flip now, settle with what Windows reports.
+    setRadios((r) => (r ? { ...r, [kind]: on } : r));
+    invoke<Radios>("dock_radio_set", { kind, on })
+      .then(setRadios)
+      .catch((e: unknown) => {
+        setNotice(String(e));
+        void invoke<Radios>("dock_radios").then(setRadios).catch(() => undefined);
+      })
+      .finally(() => setRadioBusy(null));
+  };
+
+  const power = (action: PowerAction) => {
+    if (CONFIRM[action] && confirming !== action) {
+      setConfirming(action);
+      return;
+    }
+    setConfirming(null);
+    setPowerOpen(false);
+    void invoke("launcher_hide");
+    invoke("dock_power", { action }).catch((e: unknown) => setNotice(String(e)));
+  };
 
   const launch = (target: string) => {
     void invoke("dock_launch", { target }).catch(() => undefined);
@@ -108,8 +159,8 @@ export function LauncherWindow() {
                 setSel(0);
               }}
               onKeyDown={onKey}
-              placeholder="Search apps"
-              aria-label="Search apps"
+              placeholder={t("launcher.search")}
+              aria-label={t("launcher.search")}
               spellCheck={false}
               autoComplete="off"
               autoFocus
@@ -132,7 +183,7 @@ export function LauncherWindow() {
                   ))}
                 {index !== null && results.length === 0 && (
                   <li className="px-2 py-6 text-center text-[13px]" style={{ opacity: 0.65 }}>
-                    No apps match “{query.trim()}”.
+                    {t("launcher.none", { q: query.trim() })}
                   </li>
                 )}
                 {results.map((r, i) => (
@@ -142,7 +193,7 @@ export function LauncherWindow() {
             ) : (
               <motion.div key="home" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}>
                 <h2 className="px-1 pb-2 text-[12px] font-semibold" style={{ opacity: 0.6 }}>
-                  Pinned
+                  {t("launcher.pinned")}
                 </h2>
                 {apps === null ? (
                   <div className="grid grid-cols-5 gap-1">
@@ -155,7 +206,7 @@ export function LauncherWindow() {
                   </div>
                 ) : pinned.length === 0 ? (
                   <p className="px-1 pb-4 text-[12.5px] leading-snug" style={{ opacity: 0.65 }}>
-                    Right-click an app on the dock and choose Pin to dock to see it here.
+                    {t("launcher.noPins")}
                   </p>
                 ) : (
                   <div className="grid grid-cols-5 gap-1">
@@ -166,12 +217,39 @@ export function LauncherWindow() {
                 )}
 
                 <h2 className="px-1 pb-2 pt-4 text-[12px] font-semibold" style={{ opacity: 0.6 }}>
-                  Quick settings
+                  {t("launcher.quick")}
                 </h2>
                 <div className="grid grid-cols-2 gap-1.5 pb-3">
-                  <Toggle label="Liquid bulge" icon={<Sparkles size={15} />} on={settings["dock.bulge"] !== "0"} onChange={(on) => set("dock.bulge", on ? "1" : "0")} />
-                  <ActionTile label="Windows settings" icon={<Settings size={15} />} onClick={() => launch("ms-settings:")} />
+                  <Toggle
+                    label={t("quick.wifi")}
+                    icon={<Wifi size={15} />}
+                    on={!!radios?.wifi}
+                    busy={radioBusy === "wifi" || radios === null}
+                    disabled={radios !== null && radios.wifi === null}
+                    note={radios !== null && radios.wifi === null ? t("quick.unavailable") : undefined}
+                    onChange={(on) => setRadio("wifi", on)}
+                  />
+                  <Toggle
+                    label={t("quick.bluetooth")}
+                    icon={<Bluetooth size={15} />}
+                    on={!!radios?.bluetooth}
+                    busy={radioBusy === "bluetooth" || radios === null}
+                    disabled={radios !== null && radios.bluetooth === null}
+                    note={radios !== null && radios.bluetooth === null ? t("quick.unavailable") : undefined}
+                    onChange={(on) => setRadio("bluetooth", on)}
+                  />
+                  <Toggle label={t("quick.clear")} icon={<Eraser size={15} />} on={settings["dock.clear"] === "1"} onChange={(on) => set("dock.clear", on ? "1" : "0")} />
+                  <Toggle label={t("quick.ambience")} icon={<Music2 size={15} />} on={settings["dock.ambience"] !== "0"} onChange={(on) => set("dock.ambience", on ? "1" : "0")} />
+                  <Toggle label={t("quick.dnd")} icon={<Moon size={15} />} on={settings["dock.dnd"] === "1"} onChange={(on) => set("dock.dnd", on ? "1" : "0")} />
+                  <Toggle label={t("quick.bulge")} icon={<Sparkles size={15} />} on={settings["dock.bulge"] !== "0"} onChange={(on) => set("dock.bulge", on ? "1" : "0")} />
+                  <Toggle label={t("quick.capture")} icon={<Camera size={15} />} on={settings["dock.capture"] !== "0"} onChange={(on) => set("dock.capture", on ? "1" : "0")} />
+                  <ActionTile label={t("quick.settings")} icon={<Settings size={15} />} onClick={() => launch("ms-settings:")} />
                 </div>
+                {notice && (
+                  <p role="status" className="px-1 pb-3 text-[12px] leading-snug" style={{ color: "#e5484d" }}>
+                    {notice}
+                  </p>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -181,16 +259,71 @@ export function LauncherWindow() {
           <span className="grid h-8 w-8 place-items-center overflow-hidden rounded-full" style={{ background: "var(--d-well)" }}>
             <CloudyPet pose={AVATAR} size={28} portrait kind={settings["pet.main"]} title="" />
           </span>
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{user || "You"}</span>
+          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{user || t("launcher.you")}</span>
           <button
             type="button"
-            aria-label="Windows settings"
+            aria-label={t("quick.settings")}
             onClick={() => launch("ms-settings:")}
             className="grid h-9 w-9 place-items-center rounded-[10px] outline-none transition-colors hover:bg-[var(--d-hover)] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
           >
             <Settings size={16} aria-hidden />
           </button>
+          <button
+            type="button"
+            aria-label={t("power.label")}
+            aria-expanded={powerOpen}
+            onClick={() => {
+              setPowerOpen((o) => !o);
+              setConfirming(null);
+            }}
+            className="grid h-9 w-9 place-items-center rounded-[10px] outline-none transition-colors hover:bg-[var(--d-hover)] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+            style={{ background: powerOpen ? "var(--d-hover)" : undefined }}
+          >
+            <Power size={16} aria-hidden />
+          </button>
         </div>
+
+        <AnimatePresence>
+          {powerOpen && (
+            <motion.div
+              role="menu"
+              aria-label={t("power.label")}
+              className="absolute bottom-[60px] right-3 w-[208px] rounded-[14px] p-1.5"
+              style={{ background: "var(--d-popover)", boxShadow: "inset 0 1px 0 var(--d-hl), 0 14px 32px -12px rgb(0 0 0 / 0.45), 0 0 0 1px var(--d-divider)" }}
+              initial={{ opacity: 0, y: 6, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4, transition: { duration: 0.1 } }}
+              transition={{ type: "spring", stiffness: 520, damping: 34 }}
+            >
+              {(
+                [
+                  ["lock", <Lock key="l" size={14} />, "power.lock"],
+                  ["sleep", <Moon key="s" size={14} />, "power.sleep"],
+                  ["signout", <LogOut key="o" size={14} />, "power.signout"],
+                  ["restart", <RotateCw key="r" size={14} />, "power.restart"],
+                  ["shutdown", <Power key="d" size={14} />, "power.shutdown"],
+                ] as const
+              ).map(([action, icon, label]) => {
+                const asking = confirming === action;
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => power(action)}
+                    className="dock-menu-item"
+                    style={asking ? { background: "#e5484d", color: "#fff" } : undefined}
+                  >
+                    <span className="grid w-4 place-items-center opacity-80" aria-hidden>
+                      {icon}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{asking ? t(CONFIRM[action]!) : t(label)}</span>
+                  </button>
+                );
+              })}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.div>
     </div>
   );
@@ -231,15 +364,38 @@ function PinnedTile({ app }: { app: DockApp }) {
   );
 }
 
-function Toggle({ label, icon, on, onChange }: { label: string; icon: React.ReactNode; on: boolean; onChange: (on: boolean) => void }) {
+function Toggle({
+  label,
+  icon,
+  on,
+  onChange,
+  busy,
+  disabled,
+  note,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  busy?: boolean;
+  disabled?: boolean;
+  note?: string;
+}) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
+      aria-busy={busy}
+      disabled={disabled || busy}
+      title={note}
       onClick={() => onChange(!on)}
       className="flex h-12 items-center gap-2.5 rounded-[14px] px-3 text-left text-[12.5px] font-semibold outline-none transition-[background-color,color,transform] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-      style={{ background: on ? "var(--d-accent)" : "var(--d-well)", color: on ? "var(--d-on-accent)" : undefined }}
+      style={{
+        background: on ? "var(--d-accent)" : "var(--d-well)",
+        color: on ? "var(--d-on-accent)" : undefined,
+        opacity: disabled ? 0.45 : busy ? 0.75 : 1,
+      }}
     >
       <span aria-hidden>{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>

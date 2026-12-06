@@ -143,7 +143,17 @@ pub fn run() {
             dock::launcher::dock_toggle_launcher,
             dock::launcher::launcher_hide,
             dock::launcher::dock_app_index,
-            dock::launcher::dock_user_name
+            dock::launcher::dock_user_name,
+            dock::player::dock_player_detach,
+            dock::player::miniplayer_drag_start,
+            dock::player::miniplayer_redock,
+            dock::player::miniplayer_set_visible,
+            dock::quick::dock_radios,
+            dock::quick::dock_radio_set,
+            dock::quick::dock_power,
+            dock::genie::genie_ready,
+            dock::genie::genie_done,
+            dock::genie::genie_frame
         ])
         // Closing Cloudy Home (however it's closed) brings out the companions.
         .on_window_event(|window, event| {

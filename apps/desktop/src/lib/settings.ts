@@ -33,6 +33,11 @@ export interface Settings {
   "dock.playerPos": string;
   "dock.autohide": string;
   "dock.winkey": string;
+  "dock.capture": string;
+  "dock.clear": string;
+  "dock.ambience": string;
+  "dock.dnd": string;
+  "dock.genie": string;
 }
 
 export type AppMode = "both" | "pet" | "island";
@@ -64,6 +69,11 @@ const DEFAULTS: Settings = {
   "dock.playerPos": "",
   "dock.autohide": "0",
   "dock.winkey": "1",
+  "dock.capture": "1",
+  "dock.clear": "0",
+  "dock.ambience": "1",
+  "dock.dnd": "0",
+  "dock.genie": "1",
 };
 
 /** User settings from the core, live across windows. */

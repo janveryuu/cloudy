@@ -6,7 +6,7 @@ import { useIcon } from "./useDock";
 interface AppIconProps {
   app: DockApp;
   reducedMotion: boolean;
-  onActivate: (app: DockApp) => void;
+  onActivate: (app: DockApp, rect: DOMRect) => void;
   onContextMenu: (app: DockApp, x: number) => void;
   onHover: (app: DockApp | null, x: number) => void;
 }
@@ -51,9 +51,9 @@ export const AppIcon = memo(function AppIcon({ app, reducedMotion, onActivate, o
       aria-label={label}
       aria-pressed={app.active}
       className="dock-item w-10"
-      onClick={() => {
+      onClick={(e) => {
         if (!app.running) setLaunching(true);
-        onActivate(app);
+        onActivate(app, e.currentTarget.getBoundingClientRect());
       }}
       onContextMenu={(e) => {
         e.preventDefault();

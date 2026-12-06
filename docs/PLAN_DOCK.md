@@ -137,3 +137,15 @@ Each phase ends with typecheck + lint + cargo build + a manual run checklist; ou
 
 ## 7. Scale
 Hardened, all of D0–D9: large (multi-session). D0–D5 are the core; D6–D9 follow.
+
+## 8. Progress (2026-12-06)
+
+| Phase | State |
+|---|---|
+| D0–D5 | Done, run-tested on Windows 11 (taskbar swap + watchdog, apps, themes, glass + bulge, stretch, launcher). |
+| D6 Detachable player | Built: drag the pill off the dock, floating art-tinted card, drop on the dock to re-attach, position remembered. |
+| D7 Cloudy menu + Win key | Built: Wi-Fi/Bluetooth radios, Clear mode, Music ambience, Do not disturb (Cloudy reminders stay quiet), Bulge, Visible in captures, power menu with confirm; lone Win tap opens Cloudy, second tap opens Start. |
+| D8 Genie | Built for minimise/restore started from the dock (capture → overlay → instant minimise → warp). Title-bar minimise keeps Windows' animation. |
+| D9 Polish | Auto-hide, dock/launcher/player strings in EN + FIL, reduced motion respected. Not done: 14 languages + RTL (needs the whole app translated and a native-speaker check), tray icons (no public API; needs a spike). |
+| Merge note | Dock windows use their own WebView2 profile with the GPU on; the rest of Cloudy keeps `--disable-gpu`. |
+

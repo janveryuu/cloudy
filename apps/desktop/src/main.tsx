@@ -11,6 +11,8 @@ import { SplashWindow } from "./windows/SplashWindow";
 import { HomeWindow } from "./home/HomeWindow";
 import { DockWindow } from "./dock/DockWindow";
 import { LauncherWindow } from "./dock/LauncherWindow";
+import { MiniPlayerWindow } from "./dock/MiniPlayerWindow";
+import { GenieWindow } from "./dock/GenieWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 import { setLoopsPaused } from "@cloudy/pet-rig";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -42,6 +44,10 @@ function App() {
       return <DockWindow />;
     case "launcher":
       return <LauncherWindow />;
+    case "miniplayer":
+      return <MiniPlayerWindow />;
+    case "genie":
+      return <GenieWindow />;
     default:
       return <PetLab />;
   }

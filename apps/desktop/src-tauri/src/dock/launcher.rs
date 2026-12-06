@@ -22,6 +22,17 @@ pub struct IndexedApp {
     pub target: String,
 }
 
+/// Whether the launcher is showing (read by the Win-key hook, so it must be cheap).
+static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn is_open() -> bool {
+    OPEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn set_open(on: bool) {
+    OPEN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 static INDEX: Mutex<Option<(Instant, Vec<IndexedApp>)>> = Mutex::new(None);
 const INDEX_TTL: Duration = Duration::from_secs(90);
 
@@ -40,6 +51,7 @@ fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
         .visible(false)
         .inner_size(W, H)
         .build()
+        .inspect(super::apply_capture_policy)
         .map_err(|e| e.to_string())
 }
 
@@ -48,6 +60,7 @@ pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor_
     let w = ensure_window(app)?;
     if w.is_visible().unwrap_or(false) {
         w.hide().map_err(|e| e.to_string())?;
+        set_open(false);
         return Ok(false);
     }
     // Which dock: the caller, else the one on the monitor under the cursor.
@@ -87,6 +100,7 @@ pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor_
     }
     let _ = app.emit_to(LABEL, "launcher://open", ());
     w.show().map_err(|e| e.to_string())?;
+    set_open(true);
     // Win the foreground first (the click came through the non-activating
     // dock), then hand keyboard focus to the web view inside.
     if let Ok(h) = w.hwnd() {
@@ -104,6 +118,7 @@ pub async fn dock_toggle_launcher(app: AppHandle, window: tauri::WebviewWindow, 
 
 #[tauri::command]
 pub fn launcher_hide(app: AppHandle) {
+    set_open(false);
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.hide();
     }

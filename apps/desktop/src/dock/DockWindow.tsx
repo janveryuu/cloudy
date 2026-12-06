@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Check, ImagePlus, LogOut, Maximize2, Minimize2, PawPrint, Pin, PinOff, Plus, Power, RotateCcw, Sparkles, X } from "lucide-react";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
+import { useT, type StringKey } from "../lib/i18n";
 import { useMedia } from "../lib/media";
 import { isTauri } from "../lib/agents";
 import { DOCK_THEMES, dockTheme, glassVariant, hexToRgb, themeVars, type DockTheme } from "./themes";
@@ -14,12 +15,41 @@ import { BUMP_LIFT, DockEngine } from "./engine";
 import { useDockApps, useDockStats, useOverlayCursor, useOverlayPress, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
 import { AppIcon } from "./AppIcon";
 import { StartSlot } from "./StartSlot";
-import { Clock, MusicPill, SearchField, ShowDesktop, StatPills } from "./Widgets";
+import { Clock, MusicPill, SearchField, ShowDesktop, StatPills, useArtTint } from "./Widgets";
 
 /** Gap between the bar and the bottom of the screen (CSS px). */
 const BOTTOM_GAP = 8;
 const BAR_H = 48;
 const MENU_W = 236;
+/** How far the bar slides down when auto-hidden (CSS px). */
+const HIDE_SHIFT = BAR_H + BOTTOM_GAP + 24;
+/** Pointer travel that turns a press on the music pill into a detach. */
+const DETACH_PX = 12;
+
+type T = (k: StringKey, v?: Record<string, string | number>) => string;
+
+/** Mix two #rrggbb colours (t = share of b). */
+function mixHex(a: string, b: [number, number, number], t: number): string {
+  const [r, g, bl] = hexToRgb(a).map((c) => c * 255);
+  const m = (x: number, y: number) => Math.round(x + (y - x) * t);
+  const hex = (n: number) => n.toString(16).padStart(2, "0");
+  return `#${hex(m(r!, b[0]))}${hex(m(g!, b[1]))}${hex(m(bl!, b[2]))}`;
+}
+
+/**
+ * Music ambience: while something plays, the bar takes on a little of the
+ * cover art's colour. Dark themes take a deeper share (white ink stays
+ * legible); light themes a pastel one (dark ink stays legible).
+ */
+function withAmbience(t: DockTheme, art: [number, number, number] | null): DockTheme {
+  if (!art || t.id === "glass") return t;
+  if (t.dark) {
+    const deep: [number, number, number] = [art[0] * 0.55, art[1] * 0.55, art[2] * 0.55];
+    return { ...t, fill: mixHex(t.fill, deep, 0.42), well: mixHex(t.well, deep, 0.42), hover: mixHex(t.hover, deep, 0.36) };
+  }
+  const pastel: [number, number, number] = [art[0] * 0.35 + 255 * 0.65, art[1] * 0.35 + 255 * 0.65, art[2] * 0.35 + 255 * 0.65];
+  return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
+}
 
 type MenuSpec = { kind: "app"; app: DockApp; x: number } | { kind: "start"; x: number } | { kind: "bar"; x: number };
 
@@ -33,13 +63,19 @@ interface WallpaperInfo {
 
 export function DockWindow() {
   const [settings, set] = useSettings();
+  const t = useT();
   const apps = useDockApps();
   const stats = useDockStats();
   const { media, send } = useMedia();
   const reducedMotion = usePrefersReducedMotion();
   const [wallLuma, setWallLuma] = useState(0.4);
   const base = dockTheme(settings["dock.theme"]);
-  const theme = glassVariant(base, wallLuma);
+  const artTint = useArtTint(media.artwork);
+  const ambience = settings["dock.ambience"] !== "0" && media.available && media.playing ? artTint : null;
+  const theme = withAmbience(glassVariant(base, wallLuma), ambience);
+  const clear = settings["dock.clear"] === "1";
+  const autohide = settings["dock.autohide"] === "1";
+  const genieOn = settings["dock.genie"] !== "0" && !reducedMotion;
   const bulgeOn = settings["dock.bulge"] !== "0" && !reducedMotion;
   const [startWidthLive, setStartWidthLive] = useState<number | null>(null);
   const startWidth = startWidthLive ?? (Number(settings["dock.startWidth"]) || 48);
@@ -54,6 +90,9 @@ export function DockWindow() {
   const [tip, setTip] = useState<{ app: DockApp; x: number } | null>(null);
   /** Distance from the window bottom to the bar's top edge (for menus/tooltips). */
   const [barTopFromBottom, setBarTopFromBottom] = useState(BOTTOM_GAP + BAR_H);
+  const [hiddenState, setHidden] = useState(false);
+  const hidden = autohide && hiddenState;
+  const stageRef = useRef<HTMLDivElement>(null);
 
   // ------------------------------------------------------------- renderer
   useEffect(() => {
@@ -74,7 +113,7 @@ export function DockWindow() {
 
   useEffect(() => engine.setTheme(theme), [engine, theme]);
   useEffect(() => engine.setBulgeEnabled(bulgeOn), [engine, bulgeOn]);
-  useEffect(() => engine.setSuppressed(!!menu), [engine, menu]);
+  useEffect(() => engine.setSuppressed(!!menu || hidden), [engine, menu, hidden]);
 
   // ------------------------------------------------------------- hitboxes
   const publishHitboxes = useCallback(() => {
@@ -83,13 +122,15 @@ export function DockWindow() {
     const boxes: { x: number; y: number; width: number; height: number }[] = [];
     if (dragging) {
       boxes.push({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
+    } else if (hidden) {
+      // Tucked away: nothing to click; the cursor at the screen edge brings it back.
     } else {
       boxes.push({ x: s.x0 - 2, y: s.y0 - 4, width: s.x1 - s.x0 + 4, height: s.y1 - s.y0 + 6 });
       const m = menuRef.current?.getBoundingClientRect();
       if (m) boxes.push({ x: m.left - 4, y: m.top - 4, width: m.width + 8, height: m.height + 8 });
     }
     void invoke("set_hitboxes", { hitboxes: boxes }).catch(() => undefined);
-  }, [engine, dragging]);
+  }, [engine, dragging, hidden]);
 
   // The shape follows the content on every frame it changes (incl. while
   // icons animate in or out), so outline and content never drift apart.
@@ -97,9 +138,12 @@ export function DockWindow() {
     const el = barRef.current;
     if (!el) return;
     const measure = () => {
+      // Relative to the stage, which slides as a whole when auto-hiding.
       const r = el.getBoundingClientRect();
-      engine.setRect(r.left, r.top, r.right, r.bottom);
-      setBarTopFromBottom(Math.round(window.innerHeight - r.top));
+      const st = stageRef.current?.getBoundingClientRect();
+      const dy = st ? st.top : 0;
+      engine.setRect(r.left, r.top - dy, r.right, r.bottom - dy);
+      setBarTopFromBottom(Math.round(window.innerHeight - (r.top - dy)));
       publishHitboxes();
     };
     const ro = new ResizeObserver(measure);
@@ -116,8 +160,44 @@ export function DockWindow() {
     publishHitboxes();
   }, [menu, publishHitboxes]);
 
+  // ------------------------------------------------------------- auto-hide
+  const hideTimer = useRef(0);
+  const keepShown = !!menu || dragging;
+  const onEdge = useCallback(
+    (p: CursorPayload) => {
+      if (!autohide) return;
+      const s = engine.shape;
+      const atEdge = p.y >= window.innerHeight - 3;
+      const overBar = p.x >= s.x0 - 24 && p.x <= s.x1 + 24 && p.y >= s.y0 - 40;
+      if (atEdge || overBar || keepShown) {
+        window.clearTimeout(hideTimer.current);
+        hideTimer.current = 0;
+        if (atEdge || keepShown) setHidden(false);
+      } else if (!hideTimer.current) {
+        hideTimer.current = window.setTimeout(() => {
+          hideTimer.current = 0;
+          setHidden(true);
+        }, 700);
+      }
+    },
+    [autohide, engine, keepShown],
+  );
+  useEffect(() => {
+    if (!autohide) return;
+    const first = window.setTimeout(() => setHidden(true), 1200);
+    return () => window.clearTimeout(first);
+  }, [autohide]);
+
   // ------------------------------------------------------------- liquid bulge
-  useOverlayCursor(useCallback((p: CursorPayload) => engine.setCursor(p.x < -9000 ? null : { x: p.x, y: p.y }), [engine]));
+  useOverlayCursor(
+    useCallback(
+      (p: CursorPayload) => {
+        engine.setCursor(p.x < -9000 ? null : { x: p.x, y: p.y });
+        onEdge(p);
+      },
+      [engine, onEdge],
+    ),
+  );
 
   // ------------------------------------------------------------- wallpaper (glass)
   const loadWallpaper = useCallback(async () => {
@@ -212,9 +292,38 @@ export function DockWindow() {
   }
   const byId = useMemo(() => new Map((apps ?? []).map((a) => [a.id, a])), [apps]);
 
-  const activate = useCallback((app: DockApp) => {
-    if (dragMoved.current) return;
-    void invoke("dock_app_click", { id: app.id }).catch(() => undefined);
+  const activate = useCallback(
+    (app: DockApp, r: DOMRect) => {
+      if (dragMoved.current) return;
+      // Icon rect for the genie: the window pours into (or out of) this spot.
+      const icon = [r.left + 4, r.top + 4, r.width - 8, r.height - 8];
+      void invoke("dock_app_click", { id: app.id, icon, genie: genieOn }).catch(() => undefined);
+    },
+    [genieOn],
+  );
+
+  // ------------------------------------------------------------- detach the music player
+  const onPillDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    const pill = e.currentTarget.getBoundingClientRect();
+    const start = { x: e.clientX, y: e.clientY };
+    const grab = { grabX: e.clientX - pill.left, grabY: e.clientY - pill.top };
+    // Keep pointer events while it's held, even outside the bar.
+    setDragging(true);
+    const move = (ev: PointerEvent) => {
+      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DETACH_PX) return;
+      done();
+      void invoke("dock_player_detach", grab).catch(() => undefined);
+    };
+    const done = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", done);
+      window.removeEventListener("pointercancel", done);
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", done);
+    window.addEventListener("pointercancel", done);
   }, []);
   const openAppMenu = useCallback((app: DockApp, x: number) => setMenu({ kind: "app", app, x }), []);
 
@@ -238,6 +347,14 @@ export function DockWindow() {
 
   return (
     <div className="dock-root" style={vars} data-theme={theme.id} onContextMenu={(e) => e.preventDefault()}>
+      <div
+        ref={stageRef}
+        className="absolute inset-0"
+        style={{
+          transform: hidden ? `translateY(${HIDE_SHIFT}px)` : "translateY(0)",
+          transition: reducedMotion ? "none" : "transform 380ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+      >
       <canvas ref={canvasRef} className="dock-canvas" aria-hidden />
 
       <div className="pointer-events-none absolute inset-x-0 flex justify-center" style={{ bottom: BOTTOM_GAP }}>
@@ -246,7 +363,7 @@ export function DockWindow() {
           className="dock-bar"
           data-fallback={fallback}
           role="toolbar"
-          aria-label="Cloudy dock"
+          aria-label={t("dock.label")}
           onContextMenu={(e) => {
             // Anywhere that isn't a control of its own: the dock menu.
             const t = e.target as HTMLElement;
@@ -325,9 +442,20 @@ export function DockWindow() {
 
           <span className="dock-divider" aria-hidden />
 
-          <div className="mx-[2px] flex shrink-0">
-            <SearchField onOpen={openLauncher} />
-          </div>
+          <AnimatePresence initial={false}>
+            {!clear && (
+              <motion.div
+                key="search"
+                className="flex shrink-0 justify-center overflow-hidden"
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 180, opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 38 }}
+              >
+                <SearchField onOpen={openLauncher} label={t("search.placeholder")} />
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <AnimatePresence initial={false}>
             {media.available && settings["dock.playerDetached"] !== "1" && (
@@ -339,18 +467,32 @@ export function DockWindow() {
                 exit={{ width: 0, opacity: 0 }}
                 transition={{ type: "spring", stiffness: 420, damping: 38 }}
               >
-                <MusicPill media={media} send={send} />
+                <MusicPill media={media} send={send} onBodyPointerDown={onPillDown} />
               </motion.div>
             )}
           </AnimatePresence>
 
-          <div className="mx-[2px] flex shrink-0">
-            <StatPills stats={stats} colorful={colorfulStats} />
-          </div>
+          <AnimatePresence initial={false}>
+            {!clear && (
+              <motion.div
+                key="stats"
+                className="flex shrink-0 justify-center overflow-hidden"
+                initial={{ opacity: 0, maxWidth: 0 }}
+                animate={{ opacity: 1, maxWidth: 320 }}
+                exit={{ opacity: 0, maxWidth: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 38 }}
+              >
+                <div className="mx-[2px] flex shrink-0">
+                  <StatPills stats={stats} colorful={colorfulStats} />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <Clock onClick={() => void invoke("dock_open_notifications").catch(() => undefined)} />
           <ShowDesktop />
         </div>
+      </div>
       </div>
 
       {/* Tooltip */}
@@ -391,9 +533,9 @@ export function DockWindow() {
             transition={{ type: "spring", stiffness: 520, damping: 34 }}
             onAnimationComplete={publishHitboxes}
           >
-            {menu.kind === "app" && <AppMenu app={byId.get(menu.app.id) ?? menu.app} close={closeMenu} />}
-            {menu.kind === "start" && <StartMenu settings={settings} set={set} close={closeMenu} />}
-            {menu.kind === "bar" && <BarMenu theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} close={closeMenu} />}
+            {menu.kind === "app" && <AppMenu t={t} app={byId.get(menu.app.id) ?? menu.app} close={closeMenu} />}
+            {menu.kind === "start" && <StartMenu t={t} settings={settings} set={set} close={closeMenu} />}
+            {menu.kind === "bar" && <BarMenu t={t} theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} close={closeMenu} />}
           </motion.div>
         )}
       </AnimatePresence>
@@ -416,7 +558,7 @@ function MenuItem({ icon, label, onClick, disabled, checked }: { icon?: React.Re
 
 const Sep = () => <div className="mx-2 my-1 h-px" style={{ background: "var(--d-divider)" }} />;
 
-function AppMenu({ app, close }: { app: DockApp; close: () => void }) {
+function AppMenu({ t, app, close }: { t: T; app: DockApp; close: () => void }) {
   const act = (action: string) => {
     close();
     void invoke("dock_app_action", { id: app.id, action }).catch(() => undefined);
@@ -442,14 +584,14 @@ function AppMenu({ app, close }: { app: DockApp; close: () => void }) {
           <Sep />
         </>
       )}
-      <MenuItem icon={<Plus size={14} />} label={app.running ? "Open new window" : "Open"} onClick={() => act("new")} />
-      {app.pinned ? <MenuItem icon={<PinOff size={14} />} label="Unpin from dock" onClick={() => act("unpin")} /> : <MenuItem icon={<Pin size={14} />} label="Pin to dock" onClick={() => act("pin")} />}
-      {app.running && <MenuItem icon={<X size={14} />} label={app.windows.length > 1 ? "Close all windows" : "Close window"} onClick={() => act("close")} />}
+      <MenuItem icon={<Plus size={14} />} label={app.running ? t("app.openNew") : t("app.open")} onClick={() => act("new")} />
+      {app.pinned ? <MenuItem icon={<PinOff size={14} />} label={t("app.unpin")} onClick={() => act("unpin")} /> : <MenuItem icon={<Pin size={14} />} label={t("app.pin")} onClick={() => act("pin")} />}
+      {app.running && <MenuItem icon={<X size={14} />} label={app.windows.length > 1 ? t("app.closeAll") : t("app.close")} onClick={() => act("close")} />}
     </>
   );
 }
 
-function StartMenu({ settings, set, close }: { settings: ReturnType<typeof useSettings>[0]; set: ReturnType<typeof useSettings>[1]; close: () => void }) {
+function StartMenu({ t, settings, set, close }: { t: T; settings: ReturnType<typeof useSettings>[0]; set: ReturnType<typeof useSettings>[1]; close: () => void }) {
   const hasImage = settings["dock.startImage"] !== "";
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -457,7 +599,7 @@ function StartMenu({ settings, set, close }: { settings: ReturnType<typeof useSe
     <>
       <MenuItem
         icon={<ImagePlus size={14} />}
-        label={picking ? "Choosing…" : "Choose image or GIF…"}
+        label={picking ? t("start.choosing") : t("start.choose")}
         disabled={picking}
         onClick={() => {
           setPicking(true);
@@ -468,12 +610,12 @@ function StartMenu({ settings, set, close }: { settings: ReturnType<typeof useSe
             .finally(() => setPicking(false));
         }}
       />
-      <MenuItem icon={<Maximize2 size={14} />} label="Fill" checked={settings["dock.startFit"] !== "whole"} disabled={!hasImage} onClick={() => set("dock.startFit", "fill")} />
-      <MenuItem icon={<Minimize2 size={14} />} label="Whole image" checked={settings["dock.startFit"] === "whole"} disabled={!hasImage} onClick={() => set("dock.startFit", "whole")} />
+      <MenuItem icon={<Maximize2 size={14} />} label={t("start.fill")} checked={settings["dock.startFit"] !== "whole"} disabled={!hasImage} onClick={() => set("dock.startFit", "fill")} />
+      <MenuItem icon={<Minimize2 size={14} />} label={t("start.whole")} checked={settings["dock.startFit"] === "whole"} disabled={!hasImage} onClick={() => set("dock.startFit", "whole")} />
       {hasImage && (
         <MenuItem
           icon={<PawPrint size={14} />}
-          label="Show my pet instead"
+          label={t("start.pet")}
           onClick={() => {
             set("dock.startImage", "");
             close();
@@ -483,7 +625,7 @@ function StartMenu({ settings, set, close }: { settings: ReturnType<typeof useSe
       <Sep />
       <MenuItem
         icon={<RotateCcw size={14} />}
-        label="Reset size"
+        label={t("start.reset")}
         disabled={settings["dock.startWidth"] === "48"}
         onClick={() => {
           set("dock.startWidth", "48");
@@ -495,13 +637,13 @@ function StartMenu({ settings, set, close }: { settings: ReturnType<typeof useSe
   );
 }
 
-function BarMenu({ theme, set, bulge, close }: { theme: DockTheme; set: ReturnType<typeof useSettings>[1]; bulge: boolean; close: () => void }) {
+function BarMenu({ t, theme, set, bulge, close }: { t: T; theme: DockTheme; set: ReturnType<typeof useSettings>[1]; bulge: boolean; close: () => void }) {
   return (
     <>
       <p className="px-2.5 pb-1.5 pt-1.5 text-[11px] font-semibold" style={{ opacity: 0.6 }}>
-        Theme · {theme.label}
+        {t("bar.theme", { name: theme.label })}
       </p>
-      <div className="grid grid-cols-5 gap-1.5 px-2 pb-2" role="radiogroup" aria-label="Dock theme">
+      <div className="grid grid-cols-5 gap-1.5 px-2 pb-2" role="radiogroup" aria-label={t("bar.theme", { name: theme.label })}>
         {DOCK_THEMES.map((t) => (
           <button
             key={t.id}
@@ -521,11 +663,11 @@ function BarMenu({ theme, set, bulge, close }: { theme: DockTheme; set: ReturnTy
           </button>
         ))}
       </div>
-      <MenuItem icon={<Sparkles size={14} />} label="Liquid bulge" checked={bulge} onClick={() => set("dock.bulge", bulge ? "0" : "1")} />
+      <MenuItem icon={<Sparkles size={14} />} label={t("dock.bulge")} checked={bulge} onClick={() => set("dock.bulge", bulge ? "0" : "1")} />
       <Sep />
       <MenuItem
         icon={<Power size={14} />}
-        label="Turn off dock"
+        label={t("bar.off")}
         onClick={() => {
           close();
           set("dock.enabled", "0");
@@ -533,7 +675,7 @@ function BarMenu({ theme, set, bulge, close }: { theme: DockTheme; set: ReturnTy
       />
       <MenuItem
         icon={<LogOut size={14} />}
-        label="Restore taskbar and quit"
+        label={t("bar.quit")}
         onClick={() => {
           close();
           void invoke("dock_restore_quit");

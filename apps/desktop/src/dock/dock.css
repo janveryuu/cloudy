@@ -2,7 +2,8 @@
 
 html[data-window="dock"] body,
 html[data-window="launcher"] body,
-html[data-window="miniplayer"] body {
+html[data-window="miniplayer"] body,
+html[data-window="genie"] body {
   background: transparent;
   overflow: hidden;
 }
