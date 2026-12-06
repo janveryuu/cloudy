@@ -1,0 +1,337 @@
+//! Cloudy dock: a themed, liquid-glass replacement for the Windows taskbar.
+//!
+//! One transparent window per monitor (`dock-<n>`) sits on the bottom edge and
+//! reserves space as an AppBar. The window never moves or resizes to animate;
+//! the UI animates inside it, so nothing flickers.
+
+pub mod appbar;
+pub mod apps;
+pub mod launcher;
+pub mod start;
+pub mod stats;
+pub mod sys;
+pub mod taskbar;
+pub mod wallpaper;
+
+use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, Wry};
+
+/// Tag on keyboard input Cloudy injects itself, so its own hooks ignore it.
+pub const INJECTED_TAG: usize = 0xC10_D0C;
+
+/// Bar height plus the gap under it, plus room for the liquid bump: the
+/// strip maximised windows never cover (CSS px).
+const RESERVE_CSS: f64 = 64.0;
+/// Full window height: bar, bump, tooltips and menus (CSS px). Everything
+/// outside the visible shapes is click-through.
+const WINDOW_CSS: f64 = 320.0;
+
+static APP: OnceLock<AppHandle<Wry>> = OnceLock::new();
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static WATCHDOG: Mutex<Option<Child>> = Mutex::new(None);
+/// Serialises enable/disable/sync so overlapping triggers can't race.
+static BUSY: Mutex<()> = Mutex::new(());
+
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::SeqCst)
+}
+
+pub fn is_dock_label(label: &str) -> bool {
+    label.starts_with("dock-")
+}
+
+fn app() -> Option<&'static AppHandle<Wry>> {
+    APP.get()
+}
+
+/// Called once from setup.
+pub fn setup(app: &AppHandle<Wry>) {
+    let _ = APP.set(app.clone());
+    taskbar::install_panic_hook();
+    // A previous run died with the taskbar hidden and no watchdog: put it back first.
+    if crate::settings::get(app, "dock.taskbarHidden") == "1" {
+        let saved: u32 = crate::settings::get(app, "dock.taskbarState").parse().unwrap_or(0);
+        taskbar::restore_state(saved);
+        let _ = crate::settings::set_value(app, "dock.taskbarHidden", "0");
+    }
+    sys::start();
+    if crate::settings::get(app, "dock.enabled") == "1" {
+        let app = app.clone();
+        std::thread::spawn(move || enable(&app));
+    }
+}
+
+/// React to `dock.enabled` / `dock.monitors` changes. Runs off the IPC thread.
+pub fn apply(app: &AppHandle<Wry>) {
+    if crate::settings::get(app, "dock.enabled") == "1" {
+        enable(app);
+    } else {
+        disable(app);
+    }
+}
+
+fn enable(app: &AppHandle<Wry>) {
+    let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    ENABLED.store(true, Ordering::SeqCst);
+    apps::seed_pins(app);
+    apps::start(app);
+    stats::start(app);
+    if !taskbar::is_hidden() {
+        let prev = taskbar::hide();
+        let _ = crate::settings::set_value(app, "dock.taskbarState", &prev.to_string());
+        let _ = crate::settings::set_value(app, "dock.taskbarHidden", "1");
+        let mut wd = WATCHDOG.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(mut old) = wd.take() {
+            let _ = old.kill();
+        }
+        *wd = taskbar::spawn_watchdog(prev);
+    }
+    sync_windows(app);
+    repark_pet(app);
+}
+
+fn disable(app: &AppHandle<Wry>) {
+    let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    ENABLED.store(false, Ordering::SeqCst);
+    for (label, w) in app.webview_windows() {
+        if is_dock_label(&label) {
+            close_dock(&w);
+        }
+    }
+    appbar::release_all();
+    taskbar::restore();
+    let _ = crate::settings::set_value(app, "dock.taskbarHidden", "0");
+    if let Some(mut wd) = WATCHDOG.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = wd.kill();
+    }
+    // Give explorer a moment to re-reserve its space before re-parking the pet.
+    let a = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        repark_pet(&a);
+    });
+}
+
+/// Process is exiting: put the system back. Keeps `dock.enabled` as is.
+pub fn shutdown() {
+    appbar::release_all();
+    taskbar::restore();
+    if let Some(app) = app() {
+        let _ = crate::settings::set_value(app, "dock.taskbarHidden", "0");
+    }
+    if let Some(mut wd) = WATCHDOG.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = wd.kill();
+    }
+}
+
+fn close_dock(w: &tauri::WebviewWindow) {
+    if let Ok(h) = w.hwnd() {
+        let hwnd = h.0 as isize;
+        appbar::release(hwnd);
+        let _ = w.run_on_main_thread(move || appbar::unsubclass(hwnd));
+    }
+    let _ = w.destroy();
+}
+
+fn repark_pet(app: &AppHandle<Wry>) {
+    if let Some(pet) = app.get_webview_window(crate::pet_window::PET_LABEL) {
+        let _ = crate::pet_window::place_on_taskbar(&pet);
+    }
+}
+
+/// Monitors the dock should be on, in a stable left-to-right order.
+fn target_monitors(app: &AppHandle<Wry>) -> Vec<tauri::Monitor> {
+    let mut mons = app.available_monitors().unwrap_or_default();
+    if crate::settings::get(app, "dock.monitors") == "primary" {
+        if let Ok(Some(p)) = app.primary_monitor() {
+            mons = vec![p];
+        }
+    }
+    mons.sort_by_key(|m| (m.position().x, m.position().y));
+    mons
+}
+
+/// Create, move or remove dock windows so there's exactly one per monitor.
+fn sync_windows(app: &AppHandle<Wry>) {
+    let mons = target_monitors(app);
+    for (i, m) in mons.iter().enumerate() {
+        let label = format!("dock-{i}");
+        let scale = m.scale_factor();
+        let mon = appbar::Rect {
+            left: m.position().x,
+            top: m.position().y,
+            right: m.position().x + m.size().width as i32,
+            bottom: m.position().y + m.size().height as i32,
+        };
+        let height = (WINDOW_CSS * scale).round() as u32;
+        let width = m.size().width;
+        let window = match app.get_webview_window(&label) {
+            Some(w) => w,
+            None => {
+                let url = WebviewUrl::App(format!("index.html?window=dock&mon={i}").into());
+                let built = WebviewWindowBuilder::new(app, &label, url)
+                    .title("Cloudy dock")
+                    .transparent(true)
+                    .decorations(false)
+                    .always_on_top(true)
+                    .skip_taskbar(true)
+                    .resizable(false)
+                    .shadow(false)
+                    .focused(false)
+                    .focusable(false)
+                    .visible(false)
+                    .position(mon.left as f64 / scale, (mon.bottom as f64 - height as f64) / scale)
+                    .inner_size(width as f64 / scale, WINDOW_CSS)
+                    .build();
+                match built {
+                    Ok(w) => {
+                        if let Ok(h) = w.hwnd() {
+                            let hwnd = h.0 as isize;
+                            let _ = w.run_on_main_thread(move || appbar::subclass(hwnd));
+                        }
+                        w
+                    }
+                    Err(e) => {
+                        log::error!("dock window: {e}");
+                        continue;
+                    }
+                }
+            }
+        };
+        let reserve = (RESERVE_CSS * scale).round() as i32;
+        let bottom = window.hwnd().map(|h| appbar::reserve(h.0 as isize, mon, reserve)).unwrap_or(mon.bottom);
+        let _ = window.set_size(PhysicalSize::new(width, height));
+        let _ = window.set_position(PhysicalPosition::new(mon.left, bottom - height as i32));
+        if let Ok(h) = window.hwnd() {
+            let hwnd = h.0 as isize;
+            let _ = window.run_on_main_thread(move || appbar::pin_to_bottom(hwnd));
+        }
+    }
+    // Remove windows for monitors that went away.
+    for (label, w) in app.webview_windows() {
+        if let Some(n) = label.strip_prefix("dock-").and_then(|n| n.parse::<usize>().ok()) {
+            if n >= mons.len() {
+                close_dock(&w);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------- system callbacks
+
+/// Ctrl+Alt+Shift+R: taskbar back, dock off. Always works.
+pub fn on_restore_hotkey() {
+    if let Some(app) = app() {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let _ = crate::settings::set_value(&app, "dock.enabled", "0");
+            disable(&app);
+        });
+    } else {
+        taskbar::restore();
+    }
+}
+
+pub fn on_explorer_restarted() {
+    if enabled() {
+        taskbar::enforce();
+        appbar::reassert_all();
+    }
+}
+
+pub fn on_displays_changed() {
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    if !enabled() || PENDING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Some(app) = app() {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            // Displays settle over a few hundred ms; sync once at the end.
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            PENDING.store(false, Ordering::SeqCst);
+            if enabled() {
+                let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+                sync_windows(&app);
+            }
+            let _ = app.emit("dock://wallpaper", ());
+        });
+    }
+}
+
+pub fn on_wallpaper_changed() {
+    if let Some(app) = app() {
+        let _ = app.emit("dock://wallpaper", ());
+    }
+}
+
+/// A full-screen app took over (or left) the monitor of dock window `hwnd`.
+pub fn on_fullscreen(hwnd: isize, entering: bool) {
+    let Some(app) = app() else { return };
+    for (label, w) in app.webview_windows() {
+        if !is_dock_label(&label) {
+            continue;
+        }
+        if w.hwnd().map(|h| h.0 as isize).ok() == Some(hwnd) || !entering {
+            let _ = if entering { w.hide() } else { w.show() };
+        }
+    }
+}
+
+// ---------------------------------------------------------------- commands
+
+/// The dock painted its first frame: show it now (no white flash).
+#[tauri::command]
+pub fn dock_ready(window: tauri::WebviewWindow) {
+    if enabled() && is_dock_label(window.label()) {
+        let _ = window.show();
+    }
+}
+
+/// Right-click → "Restore taskbar and quit".
+#[tauri::command]
+pub fn dock_restore_quit(app: AppHandle) {
+    std::thread::spawn(move || {
+        let _ = crate::settings::set_value(&app, "dock.enabled", "0");
+        disable(&app);
+        app.exit(0);
+    });
+}
+
+/// Launch something the launcher listed (search result, settings page).
+/// Arbitrary paths from the UI are refused.
+#[tauri::command]
+pub fn dock_launch(target: String) -> Result<(), String> {
+    if target.is_empty() || target.len() > 1024 || !launcher::is_known_target(&target) {
+        return Err("That can't be opened from here.".into());
+    }
+    apps::launch(&target)?;
+    launcher::launcher_hide(app().cloned().ok_or("Cloudy is still starting up.")?);
+    Ok(())
+}
+
+/// Clock click: Windows' notification centre and calendar.
+#[tauri::command]
+pub fn dock_open_notifications() {
+    apps::open_notifications();
+}
+
+/// Change master volume from the dock (wheel) or toggle mute (click).
+#[tauri::command]
+pub async fn dock_volume(app: AppHandle, delta: Option<f32>, toggle_mute: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (cur, muted) = crate::mixer::master().ok_or("No speakers or headphones found.")?;
+        let change = crate::mixer::MixerChange::Master {
+            volume: delta.map(|d| (cur + d).clamp(0.0, 1.0)),
+            muted: toggle_mute.filter(|t| *t).map(|_| !muted),
+        };
+        crate::mixer::apply(change)?;
+        stats::poke_volume(&app);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions for Cloudy windows",
-  "windows": ["pet", "island", "cutin", "menu", "store", "splash", "welcome", "farm", "lab"],
+  "windows": ["pet", "island", "cutin", "menu", "store", "splash", "welcome", "farm", "lab", "dock-*", "launcher"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

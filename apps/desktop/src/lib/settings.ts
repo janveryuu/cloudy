@@ -12,6 +12,17 @@ export interface Settings {
   "sounds.enabled": string;
   "island.enabled": string;
   autostart: string;
+  "dock.enabled": string;
+  "dock.theme": string;
+  "dock.bulge": string;
+  "dock.monitors": string;
+  "dock.startWidth": string;
+  "dock.startImage": string;
+  "dock.startFit": string;
+  "dock.playerDetached": string;
+  "dock.playerPos": string;
+  "dock.autohide": string;
+  "dock.winkey": string;
 }
 
 const DEFAULTS: Settings = {
@@ -22,6 +33,17 @@ const DEFAULTS: Settings = {
   "sounds.enabled": "1",
   "island.enabled": "1",
   autostart: "1",
+  "dock.enabled": "0",
+  "dock.theme": "oat",
+  "dock.bulge": "1",
+  "dock.monitors": "all",
+  "dock.startWidth": "48",
+  "dock.startImage": "",
+  "dock.startFit": "fill",
+  "dock.playerDetached": "0",
+  "dock.playerPos": "",
+  "dock.autohide": "0",
+  "dock.winkey": "1",
 };
 
 /** User settings from the core, live across windows. */

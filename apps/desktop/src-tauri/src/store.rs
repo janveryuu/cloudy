@@ -72,6 +72,8 @@ const MIGRATIONS: &[&str] = &[
      );",
     // v3: farm
     crate::farm::MIGRATION,
+    // v4: dock pins
+    crate::dock::apps::MIGRATION,
 ];
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {

@@ -10,6 +10,8 @@ import { StoreWindow } from "./windows/StoreWindow";
 import { SplashWindow } from "./windows/SplashWindow";
 import { WelcomeWindow } from "./windows/WelcomeWindow";
 import { FarmWindow } from "./windows/FarmWindow";
+import { DockWindow } from "./dock/DockWindow";
+import { LauncherWindow } from "./dock/LauncherWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 
 /**
@@ -37,6 +39,10 @@ function App() {
       return <WelcomeWindow />;
     case "farm":
       return <FarmWindow />;
+    case "dock":
+      return <DockWindow />;
+    case "launcher":
+      return <LauncherWindow />;
     default:
       return <PetLab />;
   }

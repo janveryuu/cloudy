@@ -12,6 +12,7 @@ import {
   FlaskConical,
   Minus,
   Palette,
+  PanelBottom,
   Plug,
   Plus,
   Power,
@@ -26,14 +27,16 @@ import { isTauri } from "../lib/agents";
 import { AgentsView, Switch } from "../components/AgentsView";
 import { useGame, type GameState } from "../lib/game";
 import { THEMES, useTheme } from "../lib/theme";
+import { DOCK_THEMES, MATTE_COUNT } from "../dock/themes";
 
-type View = "home" | "theme" | "reminders" | "agents" | "pet";
+type View = "home" | "theme" | "reminders" | "agents" | "pet" | "dock";
 
 const VIEW_TITLE: Record<Exclude<View, "home">, string> = {
   theme: "Menu theme",
   reminders: "Reminders",
   agents: "Connect agents",
   pet: "Your pet",
+  dock: "Dock",
 };
 
 /** Static idle pose for the avatar tile. */
@@ -113,6 +116,7 @@ export function MenuWindow() {
               {view === "reminders" && <RemindersView />}
               {view === "agents" && <AgentsView />}
               {view === "pet" && <PetView />}
+              {view === "dock" && <DockView />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -217,6 +221,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
         <MenuItem icon={<PawPrint size={17} />} label="Your pet" chevron onClick={() => go("pet")} />
         <MenuItem icon={<Plug size={17} />} label="Connect agents" chevron onClick={() => go("agents")} />
         <MenuItem icon={<Bell size={17} />} label="Reminders" chevron onClick={() => go("reminders")} />
+        <MenuItem icon={<PanelBottom size={17} />} label="Dock" chevron onClick={() => go("dock")} />
         <MenuItem icon={<Palette size={17} />} label="Menu theme" chevron onClick={() => go("theme")} />
         <MenuItem icon={<FlaskConical size={17} />} label="Pet lab" onClick={() => void invoke("open_window", { label: "lab" })} />
         <MenuItem icon={<Power size={17} />} label="Quit Cloudy" onClick={() => void invoke("app_quit")} />
@@ -295,6 +300,101 @@ function RemindersView() {
   );
 }
 
+
+// ------------------------------------------------------------------- dock
+
+function DockView() {
+  const [settings, set] = useSettings();
+  const on = settings["dock.enabled"] === "1";
+  return (
+    <div className="flex flex-col gap-1.5 px-1">
+      <div className="rounded-[12px] bg-surface-2 px-3 py-2.5">
+        <div className="flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-[0.86rem] font-semibold">Use Cloudy dock</p>
+          <Switch on={on} label="Use Cloudy dock" onChange={(v) => set("dock.enabled", v ? "1" : "0")} />
+        </div>
+        <p className="mt-1 text-[0.72rem] leading-snug text-muted">
+          Replaces the Windows taskbar. Press <kbd className="font-bold">Ctrl + Alt + Shift + R</kbd> any time to bring the taskbar back.
+        </p>
+      </div>
+
+      <p className="px-2 pt-1.5 text-[0.76rem] font-bold text-muted">Theme · {MATTE_COUNT} matte + Liquid Glass</p>
+      <ul role="radiogroup" aria-label="Dock theme" className="grid grid-cols-2 gap-1.5">
+        {DOCK_THEMES.map((t) => {
+          const active = (settings["dock.theme"] || "oat") === t.id;
+          return (
+            <li key={t.id}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => set("dock.theme", t.id)}
+                className={`flex w-full flex-col gap-1.5 rounded-[12px] p-2 text-left transition-[background-color,transform] active:scale-[0.98] ${active ? "bg-accent-soft" : "hover:bg-surface-2"}`}
+              >
+                <DockPreview fill={t.fill} well={t.well} text={t.text} glass={t.id === "glass"} />
+                <span className="flex items-center gap-1 text-[0.76rem] font-semibold">
+                  {t.label}
+                  {active && <Check size={13} className="ml-auto text-accent" aria-hidden />}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="mt-1 flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-[0.86rem] font-semibold">Liquid bulge</p>
+          <p className="text-[0.72rem] leading-snug text-muted">The dock's edge rises under your cursor.</p>
+        </div>
+        <Switch on={settings["dock.bulge"] !== "0"} label="Liquid bulge" onChange={(v) => set("dock.bulge", v ? "1" : "0")} />
+      </div>
+      <div className="flex items-center gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5">
+        <p className="min-w-0 flex-1 text-[0.86rem] font-semibold">Show on</p>
+        <div className="flex rounded-full bg-surface p-0.5 text-[0.74rem] font-bold" role="radiogroup" aria-label="Show the dock on">
+          {(["all", "primary"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={(settings["dock.monitors"] || "all") === m}
+              onClick={() => set("dock.monitors", m)}
+              className={`h-7 rounded-full px-2.5 transition-colors ${(settings["dock.monitors"] || "all") === m ? "bg-accent text-on-accent" : "text-muted"}`}
+            >
+              {m === "all" ? "Every screen" : "Main screen"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="px-2 pb-1 pt-0.5 text-[0.72rem] leading-snug text-muted">Right-click the dock for quick themes. Right-click the Start button to use your own image or GIF, or drag its edge to stretch it.</p>
+    </div>
+  );
+}
+
+/** Tiny dock for the theme picker. */
+function DockPreview({ fill, well, text, glass }: { fill: string; well: string; text: string; glass: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className="relative flex h-9 items-end justify-center overflow-hidden rounded-[9px] pb-1.5"
+      style={{ background: "linear-gradient(160deg, #cfc4b2, #8e8170 60%, #5d5246)" }}
+    >
+      <span
+        className="flex h-[18px] items-center gap-[3px] rounded-full px-[5px]"
+        style={{
+          background: glass ? "linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.22))" : fill,
+          boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.45), 0 2px 6px -2px rgb(0 0 0 / 0.4)",
+        }}
+      >
+        <span className="h-[10px] w-[14px] rounded-full" style={{ background: glass ? "rgb(255 255 255 / 0.35)" : well }} />
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className="h-[9px] w-[9px] rounded-[3px]" style={{ background: text, opacity: 0.55 + i * 0.1 }} />
+        ))}
+        <span className="h-[10px] w-[22px] rounded-full" style={{ background: glass ? "rgb(255 255 255 / 0.35)" : well }} />
+      </span>
+    </span>
+  );
+}
 
 // -------------------------------------------------------------------- pet
 

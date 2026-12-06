@@ -30,6 +30,11 @@ pub struct OverlayState {
 /// Overlay windows that are click-through outside their hitboxes.
 pub const OVERLAYS: [&str; 2] = [PET_LABEL, "island"];
 
+/// Fixed overlays plus one dock window per monitor and the floating player.
+fn is_overlay(label: &str) -> bool {
+    OVERLAYS.contains(&label) || crate::dock::is_dock_label(label) || label == "miniplayer"
+}
+
 /// Cursor position relative to an overlay window, in CSS pixels.
 #[derive(Clone, Serialize)]
 struct CursorEvent {
@@ -41,7 +46,7 @@ struct CursorEvent {
 #[tauri::command]
 pub fn set_hitboxes(window: tauri::Window, state: tauri::State<'_, OverlayState>, hitboxes: Vec<Hitbox>) {
     if let Ok(mut guard) = state.hitboxes.lock() {
-        guard.insert(window.label().to_owned(), hitboxes.into_iter().take(12).collect());
+        guard.insert(window.label().to_owned(), hitboxes.into_iter().take(16).collect());
     }
 }
 
@@ -79,14 +84,18 @@ pub fn place_on_taskbar<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<
 /// can follow it even while their window ignores mouse events.
 pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
     thread::spawn(move || {
-        let mut ignoring: HashMap<&str, bool> = HashMap::new();
-        let mut last_cursor: HashMap<&str, (f64, f64)> = HashMap::new();
+        let mut ignoring: HashMap<String, bool> = HashMap::new();
+        let mut last_cursor: HashMap<String, (f64, f64)> = HashMap::new();
+        let mut was_down = false;
         loop {
             thread::sleep(Duration::from_millis(16));
             let Some(cursor) = cursor_position(&app) else { continue };
-            for label in OVERLAYS {
-                let Some(window) = app.get_webview_window(label) else { continue };
-                if !window.is_visible().unwrap_or(false) {
+            // A fresh mouse press anywhere: docks close menus when it's outside them.
+            let down = mouse_down();
+            let press = down && !was_down;
+            was_down = down;
+            for (label, window) in app.webview_windows() {
+                if !is_overlay(&label) || !window.is_visible().unwrap_or(false) {
                     continue;
                 }
                 let (Ok(origin), Ok(scale)) = (window.outer_position(), window.scale_factor()) else {
@@ -100,7 +109,7 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                     .hitboxes
                     .lock()
                     .map(|all| {
-                        all.get(label).is_some_and(|boxes| {
+                        all.get(&label).is_some_and(|boxes| {
                             boxes.iter().any(|h| {
                                 rel_x >= h.x && rel_x <= h.x + h.width && rel_y >= h.y && rel_y <= h.y + h.height
                             })
@@ -108,22 +117,59 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                     })
                     .unwrap_or(false);
 
-                if ignoring.get(label) != Some(&!inside) && window.set_ignore_cursor_events(!inside).is_ok() {
-                    ignoring.insert(label, !inside);
+                if ignoring.get(&label) != Some(&!inside) && window.set_ignore_cursor_events(!inside).is_ok() {
+                    ignoring.insert(label.clone(), !inside);
                 }
 
-                let last = last_cursor.get(label).copied().unwrap_or((f64::MAX, f64::MAX));
+                if press && (crate::dock::is_dock_label(&label) || label == "miniplayer") {
+                    let _ = app.emit_to(EventTarget::webview_window(&label), "overlay://press", CursorEvent { x: rel_x, y: rel_y, inside });
+                }
+
+                // Docks only care about the cursor near them; don't wake every
+                // monitor's dock for movement on the other side of the desk.
+                if crate::dock::is_dock_label(&label) {
+                    let near = window
+                        .outer_size()
+                        .map(|s| rel_x >= -40.0 && rel_y >= -40.0 && rel_x <= s.width as f64 / scale + 40.0 && rel_y <= s.height as f64 / scale + 40.0)
+                        .unwrap_or(true);
+                    let was_near = last_cursor.get(&label).is_some_and(|p| p.0 != f64::MAX);
+                    if !near {
+                        if was_near {
+                            last_cursor.insert(label.clone(), (f64::MAX, f64::MAX));
+                            let _ = app.emit_to(EventTarget::webview_window(&label), "overlay://cursor", CursorEvent { x: -9999.0, y: -9999.0, inside: false });
+                        }
+                        continue;
+                    }
+                }
+
+                let last = last_cursor.get(&label).copied().unwrap_or((f64::MAX, f64::MAX));
                 if (rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5 {
-                    last_cursor.insert(label, (rel_x, rel_y));
+                    last_cursor.insert(label.clone(), (rel_x, rel_y));
                     let _ = app.emit_to(
-                        EventTarget::webview_window(label),
+                        EventTarget::webview_window(&label),
                         "overlay://cursor",
                         CursorEvent { x: rel_x, y: rel_y, inside },
                     );
                 }
             }
+            // Forget windows that were closed (monitor unplugged, dock off).
+            ignoring.retain(|l, _| app.get_webview_window(l).is_some());
+            last_cursor.retain(|l, _| app.get_webview_window(l).is_some());
         }
     });
+}
+
+/// Whether the left or right mouse button is held.
+#[cfg(windows)]
+fn mouse_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    // SAFETY: reads global key state only.
+    unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(windows))]
+fn mouse_down() -> bool {
+    false
 }
 
 /// Physical cursor position in screen coordinates.
