@@ -123,13 +123,13 @@ fn emit_changed<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit("clipboard://changed", ());
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clipboard_list(store: tauri::State<'_, Store>, query: Option<String>) -> Result<Vec<Clip>, String> {
     let conn = store.0.lock().map_err(|e| e.to_string())?;
     list(&conn, query.as_deref().filter(|q| !q.trim().is_empty())).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clipboard_copy(
     store: tauri::State<'_, Store>,
     clips: tauri::State<'_, ClipState>,
@@ -161,7 +161,7 @@ pub fn clipboard_copy(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clipboard_delete<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, Store>, id: i64) -> Result<(), String> {
     let conn = store.0.lock().map_err(|e| e.to_string())?;
     let path: Option<String> = conn
@@ -178,7 +178,7 @@ pub fn clipboard_delete<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, S
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clipboard_pin<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, Store>, id: i64, pinned: bool) -> Result<(), String> {
     let conn = store.0.lock().map_err(|e| e.to_string())?;
     conn.execute("UPDATE clips SET pinned = ?1 WHERE id = ?2", params![pinned as i64, id])
@@ -188,7 +188,7 @@ pub fn clipboard_pin<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, Stor
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clipboard_clear<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, Store>) -> Result<(), String> {
     let conn = store.0.lock().map_err(|e| e.to_string())?;
     let mut stmt = conn
@@ -209,7 +209,7 @@ pub fn clipboard_clear<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, St
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clipboard_set_paused(store: tauri::State<'_, Store>, clips: tauri::State<'_, ClipState>, paused: bool) -> bool {
     clips.paused.store(paused, Ordering::Relaxed);
     if let Ok(conn) = store.0.lock() {
@@ -218,7 +218,7 @@ pub fn clipboard_set_paused(store: tauri::State<'_, Store>, clips: tauri::State<
     paused
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clipboard_paused(clips: tauri::State<'_, ClipState>) -> bool {
     clips.paused.load(Ordering::Relaxed)
 }

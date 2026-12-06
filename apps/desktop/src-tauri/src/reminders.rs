@@ -177,7 +177,7 @@ pub fn play_cutin<R: Runtime>(app: &AppHandle<R>, cut: CutIn) {
     let _ = app.emit_to(tauri::EventTarget::webview_window(CUTIN_LABEL), "cutin://play", cut);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cutin_done(app: AppHandle) {
     if let Ok(mut p) = PENDING.lock() {
         *p = None;
@@ -190,7 +190,7 @@ pub fn cutin_done(app: AppHandle) {
 /// The banner a freshly built cut-in window should play.
 static PENDING: std::sync::Mutex<Option<CutIn>> = std::sync::Mutex::new(None);
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cutin_take() -> Option<CutIn> {
     PENDING.lock().ok().and_then(|p| p.clone())
 }
@@ -214,12 +214,12 @@ fn save_rules(app: &AppHandle<impl Runtime>, rules: &HashMap<Kind, Rule>) {
     };
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reminders_get(rem: tauri::State<'_, Reminders>) -> Vec<ReminderView> {
     rem.0.lock().map(|s| s.view()).unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reminders_set(app: AppHandle, rem: tauri::State<'_, Reminders>, kind: Kind, enabled: bool, interval_min: u32) -> Vec<ReminderView> {
     let Ok(mut s) = rem.0.lock() else { return Vec::new() };
     s.set_rule(kind, Rule { enabled, interval_min: interval_min.clamp(5, 240) }, now_ms());
@@ -228,7 +228,7 @@ pub fn reminders_set(app: AppHandle, rem: tauri::State<'_, Reminders>, kind: Kin
 }
 
 /// action: "done" | "snooze" | "skip"
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reminder_respond(app: AppHandle, rem: tauri::State<'_, Reminders>, kind: Kind, action: String) {
     if let Ok(mut s) = rem.0.lock() {
         s.respond(kind, &action, now_ms());
@@ -241,7 +241,7 @@ pub fn reminder_respond(app: AppHandle, rem: tauri::State<'_, Reminders>, kind: 
 }
 
 /// Preview a reminder from settings.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reminder_preview<R: Runtime>(app: AppHandle<R>, kind: Kind) {
     let _ = app.emit("reminder://due", kind);
     play_cutin(&app, cut_for(kind));

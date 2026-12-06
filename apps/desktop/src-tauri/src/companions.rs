@@ -14,6 +14,8 @@ use crate::{island::ISLAND_LABEL, pet_window::PET_LABEL, settings};
 pub const HOME_LABEL: &str = "home";
 
 static LAUNCHED: AtomicBool = AtomicBool::new(false);
+/// Set once Cloudy is quitting, so closing windows can't bring companions back.
+pub static QUITTING: AtomicBool = AtomicBool::new(false);
 static NEXT_SECTION: Mutex<Option<String>> = Mutex::new(None);
 
 /// Sections Home can be opened on.
@@ -44,6 +46,9 @@ fn state<R: Runtime>(app: &AppHandle<R>) -> CompanionsState {
 
 /// Show or hide the pet and island to match `app.mode`. No-op until launched.
 pub fn apply<R: Runtime>(app: &AppHandle<R>) {
+    if QUITTING.load(Ordering::Relaxed) {
+        return;
+    }
     if LAUNCHED.load(Ordering::Relaxed) {
         let (pet, island) = visible_for(&settings::get(app, "app.mode"));
         for (label, on) in [(PET_LABEL, pet), (ISLAND_LABEL, island)] {
@@ -60,12 +65,11 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit("companions://changed", state(app));
 }
 
-/// Bring out the companions (idempotent).
+/// Bring out the companions. Calling it again re-shows a pet the user hid.
 pub fn launch<R: Runtime>(app: &AppHandle<R>) {
-    if LAUNCHED.swap(true, Ordering::Relaxed) {
-        return;
+    if !LAUNCHED.swap(true, Ordering::Relaxed) {
+        log::info!("companions launched ({})", settings::get(app, "app.mode"));
     }
-    log::info!("companions launched ({})", settings::get(app, "app.mode"));
     apply(app);
 }
 
@@ -89,18 +93,18 @@ pub async fn home_open(app: AppHandle, section: Option<String>) -> Result<(), St
     open(&app, section.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn home_take_section() -> Option<String> {
     NEXT_SECTION.lock().ok().and_then(|mut v| v.take())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn companions_state(app: AppHandle) -> CompanionsState {
     state(&app)
 }
 
 /// Launch the companions. `close_home` also closes Cloudy Home.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn companions_launch(app: AppHandle, close_home: bool) {
     launch(&app);
     if close_home {

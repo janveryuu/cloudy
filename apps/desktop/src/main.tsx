@@ -53,6 +53,14 @@ if (isTauri()) {
   check();
   window.setInterval(check, 700);
   document.addEventListener("visibilitychange", check);
+
+  // Home in the background: pause its endless decorative CSS loops (home.css).
+  if (windowName === "home") {
+    const idle = (on: boolean) => (document.documentElement.dataset.idle = on ? "on" : "off");
+    idle(!document.hasFocus());
+    window.addEventListener("blur", () => idle(true));
+    window.addEventListener("focus", () => idle(false));
+  }
 }
 
 const root = document.getElementById("root");

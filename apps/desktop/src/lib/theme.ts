@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { isTauri } from "./agents";
 import {
   Coffee,
   Contrast,
@@ -67,12 +70,65 @@ function read(key: string): string | null {
   }
 }
 
-function write(key: string, value: string) {
+function writeLocal(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
     // Non-fatal: the theme still applies for this session.
   }
+}
+
+/*
+ * The theme is saved in the core's settings so every build (dev and
+ * installed have separate browser storage) and every window agrees.
+ * localStorage stays as a fast cache for the first paint.
+ */
+const CORE_KEY: Record<string, string> = { [KEY]: "menu.theme", [KEY_LIGHT]: "menu.theme.light", [KEY_DARK]: "menu.theme.dark" };
+const LOCAL_KEY: Record<string, string> = Object.fromEntries(Object.entries(CORE_KEY).map(([l, c]) => [c, l]));
+
+function write(key: string, value: string) {
+  writeLocal(key, value);
+  if (isTauri()) void invoke("settings_set", { key: CORE_KEY[key], value }).catch(() => undefined);
+}
+
+let synced: Promise<void> | null = null;
+
+/** Pull the saved theme from the core once per window; push an old local-only pick up. */
+function syncFromCore(): Promise<void> {
+  synced ??= invoke<Record<string, string>>("settings_get")
+    .then((s) => {
+      for (const [local, core] of Object.entries(CORE_KEY)) {
+        const saved = s[core];
+        if (saved) writeLocal(local, saved);
+        else {
+          const old = read(local);
+          if (old) void invoke("settings_set", { key: core, value: old }).catch(() => undefined);
+        }
+      }
+    })
+    .catch(() => undefined);
+  return synced;
+}
+
+/** Follow theme changes saved by any window or build. */
+function useCoreTheme(onChange: (localKey: string) => void) {
+  useEffect(() => {
+    if (!isTauri()) return;
+    let alive = true;
+    void syncFromCore().then(() => {
+      if (alive) Object.keys(CORE_KEY).forEach(onChange);
+    });
+    const un = listen<{ key: string; value: string }>("settings://changed", ({ payload }) => {
+      const local = LOCAL_KEY[payload.key];
+      if (!local || !payload.value) return;
+      writeLocal(local, payload.value);
+      onChange(local);
+    });
+    return () => {
+      alive = false;
+      void un.then((f) => f());
+    };
+  }, [onChange]);
 }
 
 function readChoice(): ThemeChoice {
@@ -145,6 +201,13 @@ export function useTheme(): [ThemeChoice, (t: ThemeChoice) => void, ThemeId] {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  useCoreTheme(
+    useCallback((key: string) => {
+      if (key === KEY) setChoiceState(readChoice());
+      else setPair(readPair());
+    }, []),
+  );
+
   const setChoice = useCallback(
     (t: ThemeChoice) => {
       const next = resolveTheme(t, pair, systemDark);
@@ -171,6 +234,12 @@ export function useAutoPair(): [Record<"light" | "dark", ThemeId>, (slot: "light
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
+
+  useCoreTheme(
+    useCallback((key: string) => {
+      if (key !== KEY) setPairState(readPair());
+    }, []),
+  );
 
   const setSlot = useCallback((slot: "light" | "dark", id: ThemeId) => {
     write(slot === "light" ? KEY_LIGHT : KEY_DARK, id);

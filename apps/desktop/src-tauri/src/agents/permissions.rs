@@ -99,13 +99,13 @@ pub fn wait_for_decision<R: Runtime>(app: &AppHandle<R>, ask: PermissionAsk) -> 
     decision
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permission_list(perms: tauri::State<'_, Permissions>) -> Vec<PermissionView> {
     perms.list()
 }
 
 /// decision: "allow" | "deny" | "ask" (hand back to the terminal)
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permission_decide(perms: tauri::State<'_, Permissions>, id: String, decision: String) -> Result<(), String> {
     if !matches!(decision.as_str(), "allow" | "deny" | "ask") {
         return Err("Unknown decision.".into());

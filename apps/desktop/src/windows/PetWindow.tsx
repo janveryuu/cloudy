@@ -131,7 +131,13 @@ export function PetWindow() {
   useEffect(() => {
     sendHitboxes();
     window.addEventListener("resize", sendHitboxes);
-    return () => window.removeEventListener("resize", sendHitboxes);
+    // Self-heal: re-send now and then, so a missed update can never leave
+    // the pet unclickable (or a closed card still catching clicks).
+    const id = window.setInterval(sendHitboxes, 1500);
+    return () => {
+      window.removeEventListener("resize", sendHitboxes);
+      window.clearInterval(id);
+    };
   }, [sendHitboxes, cardsOpen, reminder]);
 
   // Wellbeing reminders: show a bubble; the pet acts it out when you answer.
@@ -286,7 +292,7 @@ export function PetWindow() {
   return (
     <div className="flex h-full w-full items-end justify-center gap-1 pb-1">
       <div className="flex h-full w-[200px] items-end justify-end pb-6">
-        <AnimatePresence mode="popLayout">
+        <AnimatePresence mode="popLayout" onExitComplete={sendHitboxes}>
           {reminder ? (
             <motion.div key="reminder" {...card("left")}>
               <ReminderBubble ref={bubbleRef} kind={reminder} onDone={() => answer("done")} onSnooze={() => answer("snooze")} />
@@ -317,6 +323,9 @@ export function PetWindow() {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={() => {
+          if (!press.current?.dragging) press.current = null;
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           void invoke("menu_open").catch(() => undefined);
@@ -325,7 +334,7 @@ export function PetWindow() {
         <LivePet engine={engine} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} classic={classic} title={settings["pet.name"]} />
       </div>
       <div className="flex h-full w-[200px] items-end justify-start pb-6">
-        <AnimatePresence>
+        <AnimatePresence onExitComplete={sendHitboxes}>
           {cardsOpen && (
             <motion.div key="sessions" {...card("right")}>
               <SessionsCard ref={sessionsRef} sessions={snapshot.sessions} />

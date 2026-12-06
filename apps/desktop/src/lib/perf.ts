@@ -25,6 +25,8 @@ const listeners = new Set<() => void>();
 function apply() {
   const saver = mode === "saver" || (mode === "auto" && (lowEnd() || onBattery));
   setFrameBudget(saver ? BUDGETS.saver : BUDGETS.smooth);
+  // CSS hook: home.css pauses endless decorative loops in Battery saver.
+  document.documentElement.dataset.saver = saver ? "on" : "off";
   if (saver !== saverOn) {
     saverOn = saver;
     listeners.forEach((l) => l());

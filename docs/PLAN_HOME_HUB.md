@@ -41,13 +41,17 @@ Applied live from Rust (`companions.rs`) whenever the setting changes.
 
 - Tray: "Open Cloudy Home" (new); "Open pet lab" now opens Home → Pet lab.
 - Opening Cloudy again (second launch): opens Home.
-- Pet menu: "Open Cloudy Home" first; Store / Farm / Lab open Home on that page.
+- Pet menu: an "Open" row (Home, Store, Farm, Pet lab) opens Home on that page. Data &
+  privacy and Help live only in Home.
 
 ## Design
 
-- Painted sakura gradient with soft blobs behind 3 frosted panels (title bar, sidebar,
-  content). Inner cards are translucent without their own blur, so CPU cost stays low:
-  Cloudy renders in software (`--disable-gpu`).
+- Painted sakura gradient with soft radial blobs behind 3 glass panels (title bar, sidebar,
+  content). No live blur anywhere: Cloudy renders in software (`--disable-gpu`), where
+  `backdrop-filter` repaints whole panels every frame. A translucent tint over the soft
+  backdrop reads as frosted glass for free.
+- Opaque window (no per-pixel alpha); Windows 11 draws the rounded corners and shadow.
+- Endless decorative loops pause while Home isn't the active window, and in Battery saver.
 - Scoped tokens on `.home-root`, so built-in Store/Farm/Lab pick up the glass look
   without code changes.
 - Light is the default for everyone. Light: petal white glass, rose accent `#b93d63`. Dark: deep plum glass, pink accent

@@ -63,6 +63,7 @@ pub fn run() {
             island::open_window,
             island::app_quit,
             island::menu_open,
+            island::pet_hide,
             reminders::cutin_take,
             windows::window_close_self,
             windows::menu_set_glass,
@@ -190,7 +191,7 @@ pub fn run() {
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let home = MenuItem::with_id(app, "home", "Open Cloudy Home", true, None::<&str>)?;
     let lab = MenuItem::with_id(app, "lab", "Open pet lab", true, None::<&str>)?;
-    let toggle = MenuItem::with_id(app, "toggle", "Hide pet", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", "Show / hide pet", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Cloudy", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&home, &lab, &toggle, &quit])?;
 
@@ -220,10 +221,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 if let Some(w) = app.get_webview_window(PET_LABEL) {
                     let visible = w.is_visible().unwrap_or(true);
                     let _ = if visible { w.hide() } else { w.show() };
-                    let _ = toggle.set_text(if visible { "Show pet" } else { "Hide pet" });
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => island::quit(app),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {

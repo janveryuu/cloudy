@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -58,7 +58,7 @@ export function HomeWindow() {
 
   return (
     <div
-      className={`home-root relative flex h-full w-full flex-col overflow-hidden font-ui ${maximized ? "" : "rounded-[16px] border border-[var(--glass-border)]"}`}
+      className="home-root relative flex h-full w-full flex-col overflow-hidden font-ui"
       data-look={look}
     >
       <Backdrop />
@@ -96,9 +96,9 @@ function useMaximized() {
 function Backdrop() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      <div className="home-blob left-[-6%] top-[18%] h-[340px] w-[340px] bg-[var(--accent-soft)] opacity-70" />
-      <div className="home-blob right-[4%] top-[-8%] h-[300px] w-[420px] bg-[var(--accent-soft)] opacity-50" />
-      <div className="home-blob bottom-[-10%] right-[22%] h-[320px] w-[380px] bg-[var(--accent-soft)] opacity-60" />
+      <div className="home-blob left-[-6%] top-[18%] h-[340px] w-[340px] opacity-70" />
+      <div className="home-blob right-[4%] top-[-8%] h-[300px] w-[420px] opacity-50" />
+      <div className="home-blob bottom-[-10%] right-[22%] h-[320px] w-[380px] opacity-60" />
       <Petal className="left-[30%] top-[9%] h-5 w-5 rotate-[24deg] opacity-60" />
       <Petal className="right-[12%] top-[38%] h-4 w-4 -rotate-[30deg] opacity-50" />
       <Petal className="bottom-[12%] left-[8%] h-6 w-6 rotate-[70deg] opacity-45" />
@@ -239,18 +239,16 @@ function Dashboard({ section, go }: { section: Section; go: (s: Section) => void
     <div className="flex h-full gap-3">
       <Sidebar section={section} go={go} />
       <main className="glass relative min-w-0 flex-1 overflow-hidden rounded-[22px]">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={section}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6, transition: { duration: 0.1 } }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className={`@container absolute inset-0 ${full ? (section === "lab" ? "overflow-auto" : "overflow-hidden") : "overflow-y-auto px-9 py-8"}`}
-          >
-            <Page section={section} go={go} />
-          </motion.div>
-        </AnimatePresence>
+        {/* Swap pages instantly with a short fade in: no exit wait, nothing to lag. */}
+        <motion.div
+          key={section}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
+          className={`@container absolute inset-0 ${full ? (section === "lab" ? "overflow-auto" : "overflow-hidden") : "overflow-y-auto px-9 py-8"}`}
+        >
+          <Page section={section} go={go} />
+        </motion.div>
       </main>
     </div>
   );

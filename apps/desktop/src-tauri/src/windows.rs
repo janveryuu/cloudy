@@ -52,14 +52,23 @@ pub fn ensure<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<WebviewWind
     if spec.overlay {
         b = b.transparent(true).decorations(false).shadow(false).resizable(false);
     }
-    // Cloudy Home paints its own glass frame and title bar.
-    if spec.label == crate::companions::HOME_LABEL {
-        b = b.transparent(true).decorations(false).shadow(false).resizable(true);
+    // Cloudy Home paints its own title bar. It is opaque on purpose: a
+    // transparent window costs a full-window alpha blend on every frame in
+    // software rendering. Windows 11 draws the rounded corners and shadow.
+    let home = spec.label == crate::companions::HOME_LABEL;
+    if home {
+        let dark = crate::settings::get(app, "home.look") == "dark";
+        let bg = if dark { tauri::window::Color(0x22, 0x10, 0x1b, 0xff) } else { tauri::window::Color(0xfd, 0xe6, 0xee, 0xff) };
+        b = b.decorations(false).shadow(true).resizable(true).background_color(bg);
     }
     if spec.overlay {
         b = b.always_on_top(true).skip_taskbar(true);
     }
-    b.build().map_err(|e| e.to_string())
+    let w = b.build().map_err(|e| e.to_string())?;
+    if home {
+        glass::round_corners(&w);
+    }
+    Ok(w)
 }
 
 /// Build if needed, then show and focus.
@@ -71,7 +80,7 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<WebviewWindow
 }
 
 /// Close the calling window for good.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn window_close_self(window: WebviewWindow) {
     if is_on_demand(window.label()) {
         let _ = window.destroy();
@@ -144,6 +153,13 @@ mod glass {
         true
     }
 
+    /// Native rounded corners for an undecorated window (Windows 11; no-op on 10).
+    pub fn round_corners<R: Runtime>(w: &WebviewWindow<R>) {
+        if let Some(h) = hwnd(w) {
+            set_corners(h, DWMWCP_ROUND);
+        }
+    }
+
     fn set_corners(h: HWND, pref: DWM_WINDOW_CORNER_PREFERENCE) {
         // SAFETY: as above; Windows 10 ignores this attribute and returns an error.
         let _ = unsafe {
@@ -162,6 +178,8 @@ mod glass {
     pub fn apply<R: tauri::Runtime>(_: &tauri::WebviewWindow<R>, _on: bool, _dark: bool) -> bool {
         false
     }
+
+    pub fn round_corners<R: tauri::Runtime>(_: &tauri::WebviewWindow<R>) {}
 }
 
 #[cfg(test)]

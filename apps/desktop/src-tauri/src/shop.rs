@@ -149,13 +149,13 @@ fn emit<R: Runtime>(app: &AppHandle<R>) {
     };
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn shop_state(store: tauri::State<'_, Store>) -> Result<ShopState, String> {
     let conn = store.0.lock().map_err(|e| e.to_string())?;
     state(&conn).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn shop_buy(app: AppHandle, item_id: String) -> Result<BuyResult, String> {
     let result = {
         let store = app.try_state::<Store>().ok_or("Cloudy is still starting up.")?;
@@ -173,7 +173,7 @@ pub fn shop_buy(app: AppHandle, item_id: String) -> Result<BuyResult, String> {
     Ok(result)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn shop_equip(app: AppHandle, item_id: String, on: bool) -> Result<(), String> {
     {
         let store = app.try_state::<Store>().ok_or("Cloudy is still starting up.")?;

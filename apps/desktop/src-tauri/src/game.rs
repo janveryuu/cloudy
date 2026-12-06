@@ -279,13 +279,13 @@ pub fn record<R: Runtime>(app: &AppHandle<R>, event: &str, reference: Option<&st
     emit_state(app);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn game_state(store: tauri::State<'_, Store>) -> Result<GameState, String> {
     let conn = store.0.lock().map_err(|e| e.to_string())?;
     state(&conn, &today()).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn game_claim(app: AppHandle, quest_id: String) -> Result<GrantResult, String> {
     let r = {
         let store = app.try_state::<Store>().ok_or("Cloudy is still starting up.")?;
@@ -300,7 +300,7 @@ pub fn game_claim(app: AppHandle, quest_id: String) -> Result<GrantResult, Strin
 }
 
 /// UI-originated events that only advance quests (they pay no XP directly).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn game_event(app: AppHandle, kind: String) -> Result<(), String> {
     if kind != "pat" {
         return Err("Unknown event.".into());

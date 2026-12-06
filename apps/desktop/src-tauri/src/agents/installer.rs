@@ -566,7 +566,7 @@ pub fn provision_hook_exe<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Resul
     Ok(dest)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn hooks_status() -> Vec<HookStatus> {
     [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Antigravity]
         .into_iter()
@@ -574,13 +574,13 @@ pub fn hooks_status() -> Vec<HookStatus> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn hooks_install(app: tauri::AppHandle, agent: Agent) -> Result<HookStatus, String> {
     let exe = provision_hook_exe(&app)?;
     install(agent, &exe)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn hooks_uninstall(agent: Agent) -> Result<HookStatus, String> {
     uninstall(agent)
 }

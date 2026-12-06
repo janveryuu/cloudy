@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, Runtime, WebviewWindow};
@@ -38,7 +38,7 @@ struct CursorEvent {
     inside: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_hitboxes(window: tauri::Window, state: tauri::State<'_, OverlayState>, hitboxes: Vec<Hitbox>) {
     if let Ok(mut guard) = state.hitboxes.lock() {
         guard.insert(window.label().to_owned(), hitboxes.into_iter().take(12).collect());
@@ -77,17 +77,25 @@ pub fn place_on_taskbar<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<
 /// Poll the cursor and flip click-through per overlay window when it enters
 /// or leaves that window's hitboxes. Also forwards cursor movement so pets
 /// can follow it even while their window ignores mouse events.
+///
+/// Window geometry comes straight from Win32 (`native::geometry`), never from
+/// Tauri getters: those wait on the UI thread, so a busy UI thread used to
+/// stall this loop and leave the pet unclickable. Click-through is checked
+/// against the window's real style every tick, so it heals itself if anything
+/// else (a focus change, a style reset) flips it.
 pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
     thread::spawn(move || {
-        let mut ignoring: HashMap<&str, bool> = HashMap::new();
+        let mut handles = native::Handles::default();
+        // Last click-through value we asked for, and when (requests are async).
+        let mut asked: HashMap<&str, (bool, Instant)> = HashMap::new();
         let mut last_cursor: HashMap<&str, (f64, f64)> = HashMap::new();
-        let mut last_sent: HashMap<&str, std::time::Instant> = HashMap::new();
+        let mut last_sent: HashMap<&str, Instant> = HashMap::new();
         let mut was_near: HashMap<&str, bool> = HashMap::new();
         let mut any_near = true;
         let mut last_raw = (f64::MAX, f64::MAX);
         loop {
             // Fast while the cursor is near Cloudy, relaxed otherwise.
-            thread::sleep(Duration::from_millis(if any_near { 16 } else { 60 }));
+            thread::sleep(Duration::from_millis(if any_near { 16 } else { 50 }));
             let Some(cursor) = cursor_position(&app) else { continue };
             if cursor == last_raw && !any_near {
                 continue;
@@ -96,14 +104,12 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
             any_near = false;
             for label in OVERLAYS {
                 let Some(window) = app.get_webview_window(label) else { continue };
-                if !window.is_visible().unwrap_or(false) {
+                let Some(g) = native::geometry(&window, label, &mut handles) else { continue };
+                if !g.visible {
                     continue;
                 }
-                let (Ok(origin), Ok(scale)) = (window.outer_position(), window.scale_factor()) else {
-                    continue;
-                };
-                let rel_x = (cursor.0 - origin.x as f64) / scale;
-                let rel_y = (cursor.1 - origin.y as f64) / scale;
+                let rel_x = (cursor.0 - g.x as f64) / g.scale;
+                let rel_y = (cursor.1 - g.y as f64) / g.scale;
 
                 let inside = app
                     .state::<OverlayState>()
@@ -118,14 +124,18 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                     })
                     .unwrap_or(false);
 
-                if ignoring.get(label) != Some(&!inside) && window.set_ignore_cursor_events(!inside).is_ok() {
-                    ignoring.insert(label, !inside);
+                let want = !inside;
+                let pending = asked.get(label).copied();
+                let current = g.ignoring.or(pending.map(|p| p.0));
+                let just_asked = pending.is_some_and(|(v, t)| v == want && t.elapsed() < Duration::from_millis(120));
+                if current != Some(want) && !just_asked && window.set_ignore_cursor_events(want).is_ok() {
+                    asked.insert(label, (want, Instant::now()));
                 }
 
                 // "Near" = within 160 px of the window. Far away, only the pet's
                 // eyes care, and ten updates a second is plenty for them.
-                let size = window.inner_size().map(|s| (s.width as f64 / scale, s.height as f64 / scale)).unwrap_or((0.0, 0.0));
-                let near = rel_x > -160.0 && rel_y > -160.0 && rel_x < size.0 + 160.0 && rel_y < size.1 + 160.0;
+                let (w, h) = (g.width as f64 / g.scale, g.height as f64 / g.scale);
+                let near = rel_x > -160.0 && rel_y > -160.0 && rel_x < w + 160.0 && rel_y < h + 160.0;
                 any_near |= near;
                 let left = was_near.insert(label, near) == Some(true) && !near;
                 let since = last_sent.get(label).map(|t| t.elapsed()).unwrap_or(Duration::MAX);
@@ -133,7 +143,7 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 let last = last_cursor.get(label).copied().unwrap_or((f64::MAX, f64::MAX));
                 if wants && ((rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5) {
                     last_cursor.insert(label, (rel_x, rel_y));
-                    last_sent.insert(label, std::time::Instant::now());
+                    last_sent.insert(label, Instant::now());
                     let _ = app.emit_to(
                         EventTarget::webview_window(label),
                         "overlay://cursor",
@@ -143,6 +153,81 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
             }
         }
     });
+}
+
+/// Where an overlay window is, read without touching the UI thread.
+mod native {
+    use std::collections::HashMap;
+    use tauri::{Runtime, WebviewWindow};
+
+    pub struct Geometry {
+        pub x: i32,
+        pub y: i32,
+        pub width: u32,
+        pub height: u32,
+        pub scale: f64,
+        pub visible: bool,
+        /// Real click-through state, when the platform can tell.
+        pub ignoring: Option<bool>,
+    }
+
+    /// Native handles, fetched once per window (that one fetch uses the UI thread).
+    #[derive(Default)]
+    pub struct Handles(#[allow(dead_code)] HashMap<&'static str, isize>);
+
+    #[cfg(windows)]
+    pub fn geometry<R: Runtime>(w: &WebviewWindow<R>, label: &'static str, handles: &mut Handles) -> Option<Geometry> {
+        use windows::Win32::Foundation::{HWND, RECT};
+        use windows::Win32::UI::HiDpi::GetDpiForWindow;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongW, GetWindowRect, IsWindow, IsWindowVisible, GWL_EXSTYLE, WS_EX_TRANSPARENT,
+        };
+        let raw = match handles.0.get(label) {
+            Some(h) => *h,
+            None => {
+                let h = w.hwnd().ok()?.0 as isize;
+                handles.0.insert(label, h);
+                h
+            }
+        };
+        let hwnd = HWND(raw as _);
+        // SAFETY: read-only queries on a window handle owned by this process;
+        // IsWindow guards against a handle that has since been destroyed.
+        unsafe {
+            if !IsWindow(Some(hwnd)).as_bool() {
+                handles.0.remove(label);
+                return None;
+            }
+            let mut r = RECT::default();
+            GetWindowRect(hwnd, &mut r).ok()?;
+            let dpi = GetDpiForWindow(hwnd);
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            Some(Geometry {
+                x: r.left,
+                y: r.top,
+                width: (r.right - r.left).max(0) as u32,
+                height: (r.bottom - r.top).max(0) as u32,
+                scale: if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 },
+                visible: IsWindowVisible(hwnd).as_bool(),
+                ignoring: Some(ex & WS_EX_TRANSPARENT.0 != 0),
+            })
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn geometry<R: Runtime>(w: &WebviewWindow<R>, _label: &'static str, _: &mut Handles) -> Option<Geometry> {
+        let pos = w.outer_position().ok()?;
+        let size = w.outer_size().ok()?;
+        Some(Geometry {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+            scale: w.scale_factor().ok()?,
+            visible: w.is_visible().ok()?,
+            ignoring: None,
+        })
+    }
 }
 
 /// Drag progress sent to the pet UI: horizontal velocity in CSS px/s.
@@ -165,7 +250,7 @@ static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// Move the pet window with the cursor until the mouse button is released.
 /// Replaces the OS drag, which shows an outline box and lags on Windows when
 /// "show window contents while dragging" is off.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
     use std::sync::atomic::Ordering;
     if DRAGGING.swap(true, Ordering::SeqCst) {
@@ -174,15 +259,18 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
     let (Some(cursor), Ok(origin), Ok(scale)) = (cursor_position(&app), window.outer_position(), window.scale_factor())
     else {
         DRAGGING.store(false, Ordering::SeqCst);
+        // Always end the drag in the UI, or the pet stays stuck "held".
+        let pos = window.outer_position().map(|p| (p.x, p.y)).unwrap_or_default();
+        let _ = window.emit_to(EventTarget::webview_window(PET_LABEL), "pet://drag-end", DragEndEvent { x: pos.0, y: pos.1 });
         return;
     };
     let grab = (cursor.0 - origin.x as f64, cursor.1 - origin.y as f64);
     let size = window.outer_size().ok();
     thread::spawn(move || {
         let mut pos = (origin.x, origin.y);
-        let mut last = (cursor, std::time::Instant::now());
+        let mut last = (cursor, Instant::now());
         let mut vel = (0.0f64, 0.0f64);
-        let mut last_emit = std::time::Instant::now();
+        let mut last_emit = Instant::now();
         while button_held() {
             if let Some(c) = cursor_position(&app) {
                 let next = ((c.0 - grab.0).round() as i32, (c.1 - grab.1).round() as i32);
@@ -196,10 +284,10 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
                     let inst = ((c.0 - last.0 .0) / scale / dt, (c.1 - last.0 .1) / scale / dt);
                     vel = (vel.0 * 0.7 + inst.0 * 0.3, vel.1 * 0.7 + inst.1 * 0.3);
                 }
-                last = (c, std::time::Instant::now());
+                last = (c, Instant::now());
             }
             if last_emit.elapsed() >= Duration::from_millis(16) {
-                last_emit = std::time::Instant::now();
+                last_emit = Instant::now();
                 let _ = window.emit_to(EventTarget::webview_window(PET_LABEL), "pet://drag", DragEvent { vx: vel.0, vy: vel.1 });
             }
             thread::sleep(Duration::from_millis(4));

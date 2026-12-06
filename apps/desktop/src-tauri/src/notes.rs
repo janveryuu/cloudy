@@ -98,13 +98,13 @@ pub fn save(conn: &Connection, input: &NoteInput, now: i64) -> rusqlite::Result<
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notes_list(store: tauri::State<'_, Store>, query: Option<String>) -> Result<Vec<Note>, String> {
     let conn = store.0.lock().map_err(|e| e.to_string())?;
     list(&conn, query.as_deref().filter(|q| !q.trim().is_empty())).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notes_save<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, Store>, note: NoteInput) -> Result<Note, String> {
     let saved = {
         let conn = store.0.lock().map_err(|e| e.to_string())?;
@@ -115,7 +115,7 @@ pub fn notes_save<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, Store>,
 }
 
 /// Soft delete so an accidental delete can be undone.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn notes_delete<R: Runtime>(app: AppHandle<R>, store: tauri::State<'_, Store>, id: i64, undo: Option<bool>) -> Result<(), String> {
     let conn = store.0.lock().map_err(|e| e.to_string())?;
     let at: Option<i64> = if undo.unwrap_or(false) { None } else { Some(now_ms()) };

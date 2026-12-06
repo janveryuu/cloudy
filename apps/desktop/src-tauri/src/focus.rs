@@ -193,12 +193,12 @@ fn emit_state<R: Runtime>(app: &AppHandle<R>, s: &FocusState) {
     let _ = app.emit("focus://state", s.clone());
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn focus_state(focus: tauri::State<'_, Focus>) -> FocusState {
     focus.0.lock().map(|s| s.clone()).unwrap_or_else(|_| FocusState::new(Lengths::default()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn focus_command<R: Runtime>(app: AppHandle<R>, focus: tauri::State<'_, Focus>, command: FocusCommand) -> FocusState {
     let now = crate::agents::now_ms();
     let Ok(mut s) = focus.0.lock() else { return FocusState::new(Lengths::default()) };

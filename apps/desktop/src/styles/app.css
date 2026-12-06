@@ -43,9 +43,13 @@ html[data-window="pet"] body,
 html[data-window="island"] body,
 html[data-window="cutin"] body,
 html[data-window="menu"] body,
-html[data-window="splash"] body,
-html[data-window="home"] body {
+html[data-window="splash"] body {
   background: transparent;
+  overflow: hidden;
+}
+
+/* Cloudy Home is an opaque window (see windows.rs); home.css paints it. */
+html[data-window="home"] body {
   overflow: hidden;
 }
 

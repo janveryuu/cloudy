@@ -32,7 +32,7 @@ pub fn place_notch<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
 }
 
 /// Called after a drag ends, or to force a mode. Returns the resulting mode.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Result<IslandMode, String> {
     let resolved = match mode {
         Some(m) => m,
@@ -65,25 +65,65 @@ pub async fn open_window(app: tauri::AppHandle, label: String) -> Result<(), Str
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_quit(app: tauri::AppHandle) {
+    quit(&app);
+}
+
+/// Quit for sure: hide everything at once so the click feels instant, ask
+/// Tauri to shut down cleanly, and force the exit if that hangs.
+pub fn quit<R: Runtime>(app: &tauri::AppHandle<R>) {
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+    if crate::companions::QUITTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    log::info!("quitting");
+    for w in app.webview_windows().values() {
+        let _ = w.hide();
+    }
+    let _ = app.remove_tray_by_id("main");
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(2500));
+        std::process::exit(0);
+    });
     app.exit(0);
 }
 
 pub const MENU_LABEL: &str = "menu";
 
+/// Right-click on the pet: always open (never toggle), so a click that also
+/// blurs an open menu can't close it again straight away.
 #[tauri::command]
 pub async fn menu_open(app: tauri::AppHandle) -> Result<(), String> {
-    toggle_menu(app)
+    show_menu(app)
+}
+
+/// Hide the pet (and its menu). The tray icon or Cloudy Home brings it back.
+#[tauri::command]
+pub async fn pet_hide(app: tauri::AppHandle) {
+    use tauri::Manager;
+    for label in [MENU_LABEL, crate::pet_window::PET_LABEL] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.hide();
+        }
+    }
+}
+
+/// Tray click: open the menu, or close it if it is already open.
+pub fn toggle_menu<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+    if let Some(menu) = tauri::Manager::get_webview_window(&app, MENU_LABEL) {
+        if menu.is_visible().unwrap_or(false) {
+            return menu.hide().map_err(|e| e.to_string());
+        }
+    }
+    show_menu(app)
 }
 
 /// Open the menu card next to the pet (or the tray), keeping it on screen.
-pub fn toggle_menu<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
+pub fn show_menu<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     use tauri::Manager;
     let menu = crate::windows::ensure(&app, MENU_LABEL)?;
-    if menu.is_visible().unwrap_or(false) {
-        return menu.hide().map_err(|e| e.to_string());
-    }
     let msize = menu.outer_size().map_err(|e| e.to_string())?;
     if let Some(pet) = app.get_webview_window(crate::pet_window::PET_LABEL) {
         if let (Ok(p), Ok(ps), Ok(Some(mon))) = (pet.outer_position(), pet.outer_size(), pet.current_monitor()) {

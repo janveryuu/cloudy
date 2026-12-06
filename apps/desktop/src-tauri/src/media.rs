@@ -44,7 +44,7 @@ pub enum MediaCommand {
 #[derive(Default)]
 pub struct Media(pub Mutex<MediaState>);
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn media_state(media: tauri::State<'_, Media>) -> MediaState {
     media.0.lock().map(|m| m.clone()).unwrap_or_default()
 }

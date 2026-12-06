@@ -181,7 +181,7 @@ pub fn emit_snapshot<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.emit(SNAPSHOT_EVENT, snap);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agents_snapshot(hub: tauri::State<'_, Hub>) -> Snapshot {
     hub.snapshot()
 }

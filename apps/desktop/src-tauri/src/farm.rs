@@ -323,26 +323,26 @@ fn emit(app: &AppHandle) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn farm_state(app: AppHandle) -> Result<FarmState, String> {
     with_conn(&app, |c| state(c, &crate::game::today(), now_ms()).map_err(|e| e.to_string()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn farm_plant(app: AppHandle, idx: i64, crop_id: String) -> Result<(), String> {
     with_conn(&app, |c| plant(c, idx, &crop_id, &crate::game::today(), now_ms()))?;
     emit(&app);
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn farm_water(app: AppHandle, idx: i64) -> Result<(), String> {
     with_conn(&app, |c| water(c, idx, now_ms()))?;
     emit(&app);
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn farm_harvest(app: AppHandle, idx: i64) -> Result<serde_json::Value, String> {
     let (crop_id, xp, level_up) = with_conn(&app, |c| harvest(c, idx, now_ms()))?;
     emit(&app);
@@ -352,7 +352,7 @@ pub fn farm_harvest(app: AppHandle, idx: i64) -> Result<serde_json::Value, Strin
     Ok(serde_json::json!({ "cropId": crop_id, "xp": xp, "levelUp": level_up }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn farm_sell(app: AppHandle, crop_id: String, qty: i64) -> Result<i64, String> {
     let coins = with_conn(&app, |c| sell(c, &crop_id, qty, &crate::game::today(), now_ms()))?;
     emit(&app);

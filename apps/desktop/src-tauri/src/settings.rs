@@ -23,7 +23,15 @@ pub const KEYS: &[(&str, &str)] = &[
     ("app.mode", "both"),
     ("home.onLaunch", "1"),
     ("home.look", "light"),
+    // Pet menu theme. Empty = not chosen yet (the UI migrates its old local copy).
+    ("menu.theme", ""),
+    ("menu.theme.light", ""),
+    ("menu.theme.dark", ""),
 ];
+
+/// Menu theme ids; must match THEMES in src/lib/theme.ts.
+const THEME_IDS: &[&str] =
+    &["cream", "dark", "glass", "glassdark", "night", "matcha", "sakura", "ocean", "sunset", "mono", "contrast"];
 
 pub fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {
     let default = KEYS.iter().find(|(k, _)| *k == key).map(|(_, d)| *d).unwrap_or("");
@@ -32,7 +40,7 @@ pub fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {
         .unwrap_or_else(|| default.to_owned())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_get(app: AppHandle) -> serde_json::Map<String, serde_json::Value> {
     KEYS.iter()
         .map(|(k, _)| (k.to_string(), serde_json::Value::String(get(&app, k))))
@@ -46,13 +54,17 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "pet.classic" => Some(&["vanilla", "seal", "pup", "turtle", "mouse"]),
         "app.mode" => Some(&["both", "pet", "island"]),
         "home.look" => Some(&["system", "light", "dark"]),
+        "menu.theme" => Some(&[
+            "auto", "cream", "dark", "glass", "glassdark", "night", "matcha", "sakura", "ocean", "sunset", "mono", "contrast",
+        ]),
+        "menu.theme.light" | "menu.theme.dark" => Some(THEME_IDS),
         "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" => Some(&["0", "1"]),
         "onboarding.step" => Some(&["signin", "pet", "companions", "typing", "nudges", "agents", "launch"]),
         _ => None,
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
     if !KEYS.iter().any(|(k, _)| *k == key) {
         return Err("Unknown setting.".into());
@@ -98,5 +110,18 @@ mod tests {
         assert!(allowed_values("pet.name").is_none());
         assert!(allowed_values("app.mode").unwrap().contains(&"island"));
         assert!(!allowed_values("home.onLaunch").unwrap().contains(&"yes"));
+        assert!(allowed_values("menu.theme").unwrap().contains(&"auto"));
+        assert!(!allowed_values("menu.theme.dark").unwrap().contains(&"auto"));
+    }
+
+    #[test]
+    fn theme_ids_match_the_ui() {
+        let ui = include_str!("../../src/lib/theme.ts");
+        let start = ui.find("export const THEMES = [").expect("THEMES list");
+        let list = &ui[start..start + ui[start..].find("] as const").expect("end of THEMES")];
+        for id in super::THEME_IDS {
+            assert!(list.contains(&format!("id: \"{id}\"")), "{id} missing from theme.ts");
+        }
+        assert_eq!(list.matches("{ id: \"").count(), super::THEME_IDS.len(), "theme.ts has a theme the core doesn't know");
     }
 }

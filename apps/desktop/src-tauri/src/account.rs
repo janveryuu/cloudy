@@ -608,7 +608,7 @@ fn urlencode(s: &str) -> String {
 
 // --------------------------------------------------------------- commands
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_status(app: AppHandle) -> AccountStatus {
     status_of(&app)
 }
@@ -639,7 +639,7 @@ pub async fn account_sign_in(app: AppHandle, provider: String) -> Result<(), Str
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_sync(app: AppHandle) {
     sync_in_background(&app);
 }

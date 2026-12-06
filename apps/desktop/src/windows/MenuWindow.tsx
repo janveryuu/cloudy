@@ -8,12 +8,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  EyeOff,
   Languages,
-  DatabaseBackup,
   Flame,
   FlaskConical,
   House,
-  LifeBuoy,
   Palette,
   Plug,
   Power,
@@ -29,23 +28,19 @@ import { useGame, type GameState } from "../lib/game";
 import { AUTO_THEME, themeMeta, useTheme, useAutoPair, type ThemeChoice, type ThemeId } from "../lib/theme";
 import { isTauri } from "../lib/agents";
 import { ThemeGrid } from "../components/ThemePicker";
-import { DataView } from "../components/DataView";
-import { HelpView } from "../components/HelpView";
 import { ClassicPicker } from "../components/ClassicPicker";
 import { UpdateBanner } from "../components/UpdateBanner";
 import { RemindersView } from "../components/RemindersView";
 import { isHeldOpen } from "../lib/menuHold";
 import { LANGS, useT, type StringKey } from "../lib/i18n";
 
-type View = "home" | "theme" | "reminders" | "agents" | "pet" | "data" | "help" | "lang";
+type View = "home" | "theme" | "reminders" | "agents" | "pet" | "lang";
 
 const VIEW_TITLE: Record<Exclude<View, "home">, StringKey> = {
   theme: "menu.theme",
   reminders: "menu.reminders",
   agents: "menu.agents",
   pet: "menu.pet",
-  data: "menu.data",
-  help: "menu.help",
   lang: "lang.label",
 };
 
@@ -106,8 +101,6 @@ export function MenuWindow() {
               {view === "reminders" && <RemindersView />}
               {view === "agents" && <AgentsView />}
               {view === "pet" && <PetView />}
-              {view === "data" && <DataView />}
-              {view === "help" && <HelpView go={setView} />}
               {view === "lang" && <LangView />}
             </motion.div>
           </AnimatePresence>
@@ -209,22 +202,47 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
           </ul>
         </section>
       )}
+      <section className="px-1 pt-2.5" aria-labelledby="open-h">
+        <h2 id="open-h" className="mb-1.5 px-1 text-[0.76rem] font-bold text-muted">{t("menu.open")}</h2>
+        <div className="grid grid-cols-4 gap-1.5">
+          <OpenTile icon={<House size={19} />} label={t("menu.home")} onClick={() => openSection(null)} />
+          <OpenTile icon={<ShoppingBag size={19} />} label={t("menu.openStore")} onClick={() => openSection("store")} />
+          <OpenTile icon={<Sprout size={19} />} label={t("menu.farm")} onClick={() => openSection("farm")} />
+          <OpenTile icon={<FlaskConical size={19} />} label={t("menu.lab")} onClick={() => openSection("lab")} />
+        </div>
+      </section>
       <ul className="mt-1.5">
-        <MenuItem icon={<House size={17} />} label="Open Cloudy Home" onClick={() => void invoke("home_open", { section: null })} />
-        <MenuItem icon={<ShoppingBag size={17} />} label={t("menu.store")} onClick={() => void invoke("open_window", { label: "store" })} />
-        <MenuItem icon={<Sprout size={17} />} label={t("menu.farm")} onClick={() => void invoke("open_window", { label: "farm" })} />
         <MenuItem icon={<Timer size={17} />} label={t("menu.focus")} onClick={() => void invoke("focus_command", { command: { type: "start" } })} />
         <MenuItem icon={<PawPrint size={17} />} label={t("menu.pet")} chevron onClick={() => go("pet")} />
         <MenuItem icon={<Plug size={17} />} label={t("menu.agents")} chevron onClick={() => go("agents")} />
         <MenuItem icon={<Bell size={17} />} label={t("menu.reminders")} chevron onClick={() => go("reminders")} />
         <MenuItem icon={<Palette size={17} />} label={t("menu.theme")} chevron onClick={() => go("theme")} />
-        <MenuItem icon={<DatabaseBackup size={17} />} label={t("menu.data")} chevron onClick={() => go("data")} />
-        <MenuItem icon={<LifeBuoy size={17} />} label={t("menu.help")} chevron onClick={() => go("help")} />
         <MenuItem icon={<Languages size={17} />} label={t("lang.label")} chevron onClick={() => go("lang")} />
-        <MenuItem icon={<FlaskConical size={17} />} label={t("menu.lab")} onClick={() => void invoke("open_window", { label: "lab" })} />
-        <MenuItem icon={<Power size={17} />} label={t("menu.quit")} onClick={() => void invoke("app_quit")} />
+        <MenuItem icon={<EyeOff size={17} />} label={t("menu.hidePet")} onClick={() => void invoke("pet_hide").catch(() => undefined)} />
+        <MenuItem icon={<Power size={17} />} label={t("menu.quit")} onClick={() => void invoke("app_quit").catch(() => undefined)} />
       </ul>
     </>
+  );
+}
+
+/** Open Cloudy Home, optionally on one page, and tuck the menu away. */
+function openSection(section: "store" | "farm" | "lab" | null) {
+  void getCurrentWindow().hide();
+  void invoke("home_open", { section }).catch(() => undefined);
+}
+
+function OpenTile({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex h-[62px] min-w-0 flex-col items-center justify-center gap-1 rounded-[12px] bg-surface-2 px-1 text-[0.72rem] font-bold transition-[background-color,transform] hover:bg-accent-soft active:scale-[0.96]"
+    >
+      <span className="text-accent" aria-hidden>
+        {icon}
+      </span>
+      <span className="w-full truncate text-center">{label}</span>
+    </button>
   );
 }
 

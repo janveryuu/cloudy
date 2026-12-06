@@ -134,7 +134,7 @@ fn windows_version() -> String {
 }
 
 /// Plain-text report the user reviews before sharing. Counts, never content.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diagnostics_report(app: AppHandle) -> String {
     let monitors = app
         .get_webview_window(crate::pet_window::PET_LABEL)
@@ -165,7 +165,7 @@ pub fn has_crash<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 /// The crash note from last time, if any. Reading it clears it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diagnostics_take_crash(app: AppHandle) -> Option<String> {
     let path = log_dir(&app)?.join(CRASH_FILE);
     let text = std::fs::read_to_string(&path).ok()?;
@@ -173,13 +173,13 @@ pub fn diagnostics_take_crash(app: AppHandle) -> Option<String> {
     Some(text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diagnostics_can_file_issue() -> bool {
     REPO.is_some_and(|r| !r.is_empty())
 }
 
 /// Open a prefilled GitHub issue with the (already reviewed) report.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diagnostics_file_issue(app: AppHandle, what: String, report: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let repo = REPO.filter(|r| !r.is_empty()).ok_or("Bug reports aren't set up in this build. Copy the report instead.")?;
@@ -227,7 +227,7 @@ mod tests {
 }
 
 /// UI errors go to the same redacted log file instead of the console.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diagnostics_log(window: tauri::Window, message: String) {
     let message: String = message.chars().take(2000).collect();
     log::error!("[{}] {}", window.label(), redact(&message));

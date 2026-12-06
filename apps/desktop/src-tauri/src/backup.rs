@@ -343,7 +343,7 @@ pub async fn backup_restore(app: AppHandle, path: String) -> Result<(), String> 
 }
 
 /// Open the folder with automatic backups.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn backup_folder(app: AppHandle) -> Result<String, String> {
     Ok(backups_dir(&app)?.display().to_string())
 }
