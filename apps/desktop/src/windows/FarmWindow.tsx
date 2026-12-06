@@ -1,71 +1,63 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { Coins, Droplets, Lock, Sprout, Store, X } from "lucide-react";
-import { CloudyPet, usePetEngine } from "@cloudy/pet-rig";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { Clock, Coins, Droplets, Lock, RefreshCw, Sparkles, Sprout, Store } from "lucide-react";
+import { useLoopsPaused } from "@cloudy/pet-rig";
 import { CropSprite, SeedIcon, stageOf } from "../farm/CropSprite";
+import { FarmDialog } from "../farm/FarmDialog";
+import { FarmPet, useActor, type Act, type Actor, type Travel } from "../farm/FarmPet";
+import { Basket, CloudPuff, Coin, Drop, Dust, Leaf, LockStake } from "../farm/FarmProps";
+import { ChoreQueue, isAmbient, wait, type Chore } from "../farm/chores";
+import {
+  MARKET_CHIP,
+  PLOT_COUNT,
+  SPOTS,
+  WELL_CHIP,
+  WELL_POOL,
+  compactChips,
+  fitStage,
+  plotCenter,
+  plotRect,
+  plotStatus,
+  route,
+  timeLeft,
+  unlockLevel,
+  workSpot,
+  type PlotData,
+  type PlotStatus,
+  type Pt,
+  type StageBox,
+} from "../farm/layout";
+import { farmCommand, useFarm, type Crop, type FarmState } from "../farm/useFarm";
 import { isTauri } from "../lib/agents";
+import { friendly } from "../lib/errors";
+import { useSaverMode } from "../lib/perf";
 import { useSettings } from "../lib/settings";
+import { play, type Sfx } from "../lib/sfx";
 import { useShop } from "../lib/shop";
 import { useTheme } from "../lib/theme";
-import { friendly } from "../lib/errors";
 
-interface Crop {
-  id: string;
-  name: string;
-  growMin: number;
-  seedCost: number;
-  sellPrice: number;
-  minLevel: number;
-  xp: number;
+const BACKDROP = "/farm/cloud-garden.webp";
+
+const PLACEHOLDER_PLOTS: PlotData[] = Array.from({ length: PLOT_COUNT }, (_, idx) => ({
+  idx,
+  unlocked: idx < 4,
+  cropId: null,
+  plantedAt: null,
+  readyAt: null,
+  watered: false,
+}));
+
+type FxKind = "burst" | "dust" | "rain" | "pop" | "coins";
+interface Fx {
+  id: number;
+  kind: FxKind;
+  at: Pt;
+  text?: string;
+  cropId?: string;
+  tone?: "xp" | "coin" | "info";
 }
 
-interface Plot {
-  idx: number;
-  unlocked: boolean;
-  cropId: string | null;
-  plantedAt: number | null;
-  readyAt: number | null;
-  watered: boolean;
-}
-
-interface FarmState {
-  level: number;
-  xpIntoLevel: number;
-  xpForLevel: number;
-  water: number;
-  waterMax: number;
-  nextWaterAt: number | null;
-  plots: Plot[];
-  barn: [string, number][];
-  soldToday: number;
-  marketCap: number;
-  coins: number;
-  crops: Crop[];
-  now: number;
-}
-
-const BACKGROUND = "/farm/farm-background.webp";
-
-function useFarm() {
-  const [farm, setFarm] = useState<FarmState | null>(null);
-  const reload = useCallback(() => {
-    if (!isTauri()) return;
-    invoke<FarmState>("farm_state").then(setFarm).catch(() => undefined);
-  }, []);
-  useEffect(() => {
-    reload();
-    if (!isTauri()) return;
-    const un = listen<FarmState>("farm://state", ({ payload }) => setFarm(payload));
-    const id = window.setInterval(reload, 30_000);
-    return () => {
-      window.clearInterval(id);
-      void un.then((f) => f());
-    };
-  }, [reload]);
-  return farm;
-}
+type Toast = { text: string; tone: "info" | "error" | "good" };
 
 function useNow() {
   const [now, setNow] = useState(() => Date.now());
@@ -76,353 +68,964 @@ function useNow() {
   return now;
 }
 
-function left(ms: number): string {
-  const m = Math.ceil(ms / 60_000);
-  if (m >= 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
-  return `${m}m`;
+const pct = (n: number) => `${n}%`;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * Runs one pet's chores in order. Real chores interrupt ambient wandering;
+ * everything stops on unmount.
+ */
+function useChoreRunner(actor: Actor, perform: (c: Chore, signal: AbortSignal) => Promise<void>) {
+  const queue = useRef(new ChoreQueue(4));
+  const current = useRef<{ chore: Chore; ac: AbortController } | null>(null);
+  const performRef = useRef(perform);
+  useEffect(() => {
+    performRef.current = perform;
+  });
+
+  const pump = useCallback(async () => {
+    if (current.current) return;
+    let next = queue.current.shift();
+    while (next) {
+      const ac = new AbortController();
+      current.current = { chore: next, ac };
+      try {
+        await performRef.current(next, ac.signal);
+      } catch {
+        // Chores are cosmetic; a failed animation never matters to the game.
+      } finally {
+        current.current = null;
+        actor.set({ act: null, carry: null, walking: false });
+      }
+      next = queue.current.shift();
+    }
+  }, [actor]);
+
+  const enqueue = useCallback(
+    (c: Chore): boolean => {
+      const running = current.current;
+      if (isAmbient(c) && (running || queue.current.size > 0)) return false;
+      if (!isAmbient(c) && running && isAmbient(running.chore)) running.ac.abort();
+      const ok = queue.current.push(c);
+      void pump();
+      return ok;
+    },
+    [pump],
+  );
+
+  const cancelAll = useCallback(() => {
+    queue.current.clear();
+    current.current?.ac.abort();
+    actor.stop();
+  }, [actor]);
+
+  const busy = useCallback(() => current.current !== null || queue.current.size > 0, []);
+
+  useEffect(() => cancelAll, [cancelAll]);
+  return useMemo(() => ({ enqueue, cancelAll, busy }), [enqueue, cancelAll, busy]);
 }
 
 export function FarmWindow() {
   useTheme();
-  const farm = useFarm();
+  const { load, retry } = useFarm();
+  const farm = load.status === "ready" ? load.farm : null;
   const now = useNow();
   const shop = useShop();
   const [settings] = useSettings();
-  const [picking, setPicking] = useState<number | null>(null);
-  const [barnOpen, setBarnOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [burst, setBurst] = useState<{ idx: number; text: string; n: number } | null>(null);
-  const [bg, setBg] = useState(true);
-  const { pose, engine } = usePetEngine({ agentStatus: "idle", effort: "low" });
-  const [petX, setPetX] = useState(55);
-  const burstSeq = useRef(0);
+  const reduced = useReducedMotion() ?? false;
+  const paused = useLoopsPaused();
+  const saver = useSaverMode();
+  const soundOn = settings["sounds.enabled"] === "1";
 
-  // The pet strolls between plots.
+  // ------------------------------------------------------------- stage
+  const paneRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<StageBox>(() => fitStage(960, 640));
+  const boxRef = useRef<StageBox>(box);
+  const stageW = useMotionValue(box.w);
+  const stageH = useMotionValue(box.h);
+  useLayoutEffect(() => {
+    const el = paneRef.current;
+    if (!el) return;
+    const measure = () => {
+      const b = fitStage(el.clientWidth || 1, el.clientHeight || 1);
+      boxRef.current = b;
+      stageW.set(b.w);
+      stageH.set(b.h);
+      setBox((old) => (old.vw === b.vw && old.vh === b.vh ? old : b));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [stageW, stageH]);
+  const compact = compactChips(box);
+  const [artOk, setArtOk] = useState(true);
+
+  // -------------------------------------------------------------- pets
+  const leadKind = settings["pet.main"];
+  const leadLook = settings["pet.classic"] || "vanilla";
+  const helperOn = !compact && !(leadKind === "mochi" && leadLook === "vanilla");
+  const lead = useActor(SPOTS.gate, boxRef);
+  const helper = useActor(SPOTS.helperHome, boxRef);
+  // The pet sprite fills about half of its box, so the box is sized for a body ~6% of the stage wide.
+  const petSize = Math.round(clamp(box.w * 0.13, 96, 170));
+
+  const travelRef = useRef<Travel>("walk");
+  const helperOnRef = useRef(helperOn);
+  const farmRef = useRef<FarmState | null>(farm);
+  const soundRef = useRef(soundOn);
   useEffect(() => {
-    const id = window.setInterval(() => setPetX(28 + Math.random() * 55), 6000);
-    return () => window.clearInterval(id);
+    travelRef.current = paused ? "jump" : reduced ? "fade" : "walk";
+    helperOnRef.current = helperOn;
+    farmRef.current = farm;
+    soundRef.current = soundOn;
+  });
+  const sfx = useCallback((s: Sfx) => {
+    if (soundRef.current) play(s);
   }, []);
 
+  // ------------------------------------------------------------ effects
+  const [fx, setFx] = useState<Fx[]>([]);
+  const fxSeq = useRef(0);
+  const fxTimers = useRef(new Set<number>());
+  const addFx = useCallback((f: Omit<Fx, "id">, ttl = 1400) => {
+    const id = ++fxSeq.current;
+    setFx((all) => [...all.slice(-14), { ...f, id }]);
+    const t = window.setTimeout(() => {
+      fxTimers.current.delete(t);
+      setFx((all) => all.filter((x) => x.id !== id));
+    }, ttl);
+    fxTimers.current.add(t);
+  }, []);
+  useEffect(() => {
+    const timers = fxTimers.current;
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  const [unlocking, setUnlocking] = useState<number | null>(null);
+
+  // ------------------------------------------------- status and toasts
+  const [announce, setAnnounce] = useState("");
+  const [toast, setToast] = useState<Toast | null>(null);
+  const flip = useRef(false);
+  const say = useCallback((text: string, show?: Toast["tone"]) => {
+    // Alternate a zero-width space so repeating a message still announces.
+    flip.current = !flip.current;
+    setAnnounce(text + (flip.current ? "​" : ""));
+    if (show) setToast({ text, tone: show });
+  }, []);
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 2600);
+    const t = window.setTimeout(() => setToast(null), toast.tone === "error" ? 4200 : 2800);
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const run = async (cmd: string, args: Record<string, unknown>) => {
+  // ------------------------------------------------------------ chores
+  const leadPerform = useCallback(
+    async (c: Chore, signal: AbortSignal) => {
+      const a = lead.actor;
+      const travel = travelRef.current;
+      const quick = travel !== "walk";
+      const go = async (to: Pt) => {
+        await a.walk(route(a.pos(), to), signal, travel);
+        return !signal.aborted;
+      };
+      const pause = (ms: number) => wait(travel === "jump" ? 0 : quick ? Math.min(ms, 450) : ms, signal);
+      const doAct = (act: Act) => a.set({ act });
+      switch (c.kind) {
+        case "plant": {
+          if (!(await go(workSpot(c.idx)))) return;
+          a.set({ facing: 1 });
+          doAct("plant");
+          await pause(430);
+          addFx({ kind: "dust", at: soilPoint(c.idx) }, 900);
+          a.engine.poke();
+          await pause(520);
+          return;
+        }
+        case "water": {
+          if (!(await go(workSpot(c.idx)))) return;
+          a.set({ facing: 1 });
+          doAct("water");
+          await pause(260);
+          addFx({ kind: "rain", at: cloudPoint(c.idx) }, 1500);
+          await pause(1000);
+          return;
+        }
+        case "harvest": {
+          if (!(await go(workSpot(c.idx)))) return;
+          a.set({ facing: 1, act: "harvest", carry: "" });
+          addFx({ kind: "pop", at: plotCenter(c.idx), cropId: c.cropId }, 900);
+          await pause(620);
+          a.set({ carry: c.cropId });
+          a.engine.perform("cheer");
+          await pause(1100);
+          return;
+        }
+        case "sell": {
+          a.set({ carry: c.cropId });
+          if (!(await go(SPOTS.stall))) return;
+          a.set({ facing: 1 });
+          doAct("sell");
+          addFx({ kind: "coins", at: { x: SPOTS.stall.x + 3, y: SPOTS.stall.y - 8 }, text: `+${c.coins}` }, 1500);
+          await pause(800);
+          a.set({ act: null, carry: null });
+          return;
+        }
+        case "unlock": {
+          if (!(await go(workSpot(c.idx)))) return;
+          a.set({ facing: 1 });
+          a.engine.perform("cheer");
+          await pause(1300);
+          return;
+        }
+        case "check": {
+          if (!(await go(workSpot(c.idx)))) return;
+          a.set({ facing: 1 });
+          a.engine.look(0.9, 0.5);
+          await pause(1900);
+          a.engine.look(0, 0);
+          return;
+        }
+        case "rest": {
+          if (!(await go(SPOTS.well))) return;
+          a.set({ facing: -1 });
+          return;
+        }
+      }
+    },
+    [lead.actor, addFx],
+  );
+
+  const helperPerform = useCallback(
+    async (c: Chore, signal: AbortSignal) => {
+      if (c.kind !== "sell") return;
+      const a = helper.actor;
+      const travel = travelRef.current;
+      const quick = travel !== "walk";
+      a.set({ carry: c.cropId });
+      await a.walk(route(a.pos(), SPOTS.stall), signal, travel);
+      if (signal.aborted) return;
+      a.set({ facing: 1, act: "sell" });
+      addFx({ kind: "coins", at: { x: SPOTS.stall.x + 3, y: SPOTS.stall.y - 8 }, text: `+${c.coins}` }, 1500);
+      a.engine.perform("cheer");
+      await wait(travel === "jump" ? 0 : quick ? 450 : 900, signal);
+      a.set({ act: null, carry: null });
+      await a.walk(route(a.pos(), SPOTS.helperHome), signal, travel);
+      a.set({ facing: -1 });
+    },
+    [helper.actor, addFx],
+  );
+
+  const leadRunner = useChoreRunner(lead.actor, leadPerform);
+  const helperRunner = useChoreRunner(helper.actor, helperPerform);
+
+  // Hidden window: drop chores and park; ambient CSS pauses via the root class.
+  useEffect(() => {
+    if (!paused) return;
+    leadRunner.cancelAll();
+    helperRunner.cancelAll();
+  }, [paused, leadRunner, helperRunner]);
+
+  // Ambient life: every so often the lead checks a bed or rests by the well.
+  const hasFarm = farm !== null;
+  useEffect(() => {
+    if (paused || reduced || !hasFarm) return;
+    const [lo, hi] = saver ? [26_000, 42_000] : [9_000, 16_000];
+    let t = 0;
+    const schedule = () => {
+      t = window.setTimeout(() => {
+        const f = farmRef.current;
+        if (f && !leadRunner.busy()) {
+          const open = f.plots.filter((p) => p.unlocked).map((p) => p.idx);
+          const ripe = f.plots.filter((p) => p.readyAt !== null && p.readyAt <= Date.now()).map((p) => p.idx);
+          const pool = ripe.length > 0 && Math.random() < 0.6 ? ripe : open;
+          if (Math.random() < 0.3 || pool.length === 0) leadRunner.enqueue({ kind: "rest" });
+          else leadRunner.enqueue({ kind: "check", idx: pool[Math.floor(Math.random() * pool.length)]! });
+        }
+        schedule();
+      }, lo + Math.random() * (hi - lo));
+    };
+    schedule();
+    return () => window.clearTimeout(t);
+  }, [paused, reduced, saver, hasFarm, leadRunner]);
+
+  /** Queue a chore; if the pet is swamped, play the cue right at the bed instead. */
+  const chore = useCallback(
+    (c: Chore) => {
+      const toHelper = c.kind === "sell" && helperOnRef.current;
+      const ok = (toHelper ? helperRunner : leadRunner).enqueue(c);
+      if (ok) return;
+      if (c.kind === "plant") addFx({ kind: "dust", at: soilPoint(c.idx) }, 900);
+      if (c.kind === "water") addFx({ kind: "rain", at: cloudPoint(c.idx) }, 1500);
+      if (c.kind === "harvest") addFx({ kind: "pop", at: plotCenter(c.idx), cropId: c.cropId }, 900);
+      if (c.kind === "sell") addFx({ kind: "coins", at: { x: SPOTS.stall.x + 3, y: SPOTS.stall.y - 8 }, text: `+${c.coins}` }, 1500);
+    },
+    [leadRunner, helperRunner, addFx],
+  );
+
+  // ----------------------------------------------------------- actions
+  const [picking, setPicking] = useState<number | null>(null);
+  const [marketOpen, setMarketOpen] = useState(false);
+  const [pending, setPending] = useState<Record<string, string>>({});
+  const inflight = useRef(new Set<string>());
+
+  const withPending = useCallback(async <T,>(key: string, label: string, fn: () => Promise<T>): Promise<T | undefined> => {
+    if (inflight.current.has(key)) return undefined;
+    inflight.current.add(key);
+    setPending((p) => ({ ...p, [key]: label }));
     try {
-      return await invoke<unknown>(cmd, args);
-    } catch (e) {
-      setToast(friendly(e));
-      return null;
+      return await fn();
+    } finally {
+      inflight.current.delete(key);
+      setPending((p) => {
+        const next = { ...p };
+        delete next[key];
+        return next;
+      });
+    }
+  }, []);
+
+  const burstAt = (idx: number, text: string, tone: Fx["tone"]) => {
+    const r = plotRect(idx);
+    addFx({ kind: "burst", at: { x: r.x + r.w / 2, y: r.y + 1 }, text, tone }, 1500);
+  };
+
+  const plant = async (idx: number, crop: Crop) => {
+    setPicking(null);
+    await withPending(`plot-${idx}`, "Planting…", async () => {
+      const r = await farmCommand<null>("farm_plant", { idx, cropId: crop.id });
+      if (!r.ok) return say(friendly(r.error), "error");
+      burstAt(idx, `${crop.name} planted`, "info");
+      say(`Planted ${crop.name} in bed ${idx + 1}. Ready in ${timeLeft(crop.growMin * 60_000)}.`);
+      sfx("pop");
+      chore({ kind: "plant", idx, cropId: crop.id });
+    });
+  };
+
+  const water = async (p: PlotData, crop: Crop) => {
+    await withPending(`plot-${p.idx}`, "Watering…", async () => {
+      const r = await farmCommand<null>("farm_water", { idx: p.idx });
+      if (!r.ok) return say(friendly(r.error), "error");
+      burstAt(p.idx, "Watered", "info");
+      say(`Watered the ${crop.name}. It will be ready sooner.`);
+      sfx("gulp");
+      chore({ kind: "water", idx: p.idx });
+    });
+  };
+
+  const harvest = async (p: PlotData, crop: Crop) => {
+    await withPending(`plot-${p.idx}`, "Picking…", async () => {
+      const r = await farmCommand<{ cropId: string; xp: number; levelUp: number | null }>("farm_harvest", { idx: p.idx });
+      if (!r.ok) return say(friendly(r.error), "error");
+      burstAt(p.idx, `+${r.value.xp} farm XP`, "xp");
+      say(`Harvested ${crop.name}. Plus ${r.value.xp} farm XP. It's in your basket for the market.`);
+      sfx("pop");
+      chore({ kind: "harvest", idx: p.idx, cropId: crop.id });
+      const level = r.value.levelUp;
+      if (level) {
+        const opened = level + 2;
+        sfx("levelup");
+        if (opened < PLOT_COUNT && unlockLevel(opened) === level) {
+          say(`Farm level ${level}! Bed ${opened + 1} is open.`, "good");
+          setUnlocking(opened);
+          window.setTimeout(() => setUnlocking((u) => (u === opened ? null : u)), 1600);
+          chore({ kind: "unlock", idx: opened });
+        } else {
+          say(`Farm level ${level}! New seeds may be ready to plant.`, "good");
+        }
+      }
+    });
+  };
+
+  const sell = async (crop: Crop, qty: number) => {
+    await withPending(`sell-${crop.id}`, "Selling…", async () => {
+      const r = await farmCommand<number>("farm_sell", { cropId: crop.id, qty });
+      if (!r.ok) return say(friendly(r.error), "error");
+      const coins = r.value;
+      const n = Math.max(1, Math.round(coins / crop.sellPrice));
+      say(`Sold ${n} ${crop.name} for ${coins} coins.`, "good");
+      sfx("coin");
+      chore({ kind: "sell", cropId: crop.id, coins });
+    });
+  };
+
+  const onPlot = (p: PlotData, st: PlotStatus, crop: Crop | undefined) => {
+    if (!farm || pending[`plot-${p.idx}`]) return;
+    switch (st.kind) {
+      case "locked":
+        return say(`Bed ${p.idx + 1} opens at farm level ${unlockLevel(p.idx)}. Harvest crops to earn farm XP.`, "info");
+      case "empty":
+        return setPicking(p.idx);
+      case "ready":
+        return crop && void harvest(p, crop);
+      case "growing":
+        if (!crop) return;
+        if (st.canWater) return void water(p, crop);
+        if (p.watered) return say(`The ${crop.name} is already watered. ${timeLeft((p.readyAt ?? 0) - now)} left.`, "info");
+        return say(`The well is empty. ${farm.nextWaterAt ? `More water in ${timeLeft(farm.nextWaterAt - now)}.` : ""}`, "info");
     }
   };
 
-  const onPlot = async (p: Plot) => {
-    if (!farm || !p.unlocked) return;
-    if (!p.cropId) return setPicking(p.idx);
-    const ready = (p.readyAt ?? 0) <= now;
-    if (ready) {
-      const r = (await run("farm_harvest", { idx: p.idx })) as { xp: number; levelUp: number | null } | null;
-      if (r) {
-        setBurst({ idx: p.idx, text: `+${r.xp} farm XP`, n: ++burstSeq.current });
-        engine.perform("cheer");
-        if (r.levelUp) setToast(`Farm level ${r.levelUp}! New plot open.`);
-      }
-    } else if (!p.watered) {
-      if (await run("farm_water", { idx: p.idx }) !== null) {
-        setBurst({ idx: p.idx, text: "Watered", n: ++burstSeq.current });
-      }
-    }
-  };
-
+  // ------------------------------------------------------------ render
+  const plots = farm?.plots ?? PLACEHOLDER_PLOTS;
+  const cropOf = (id: string | null) => (id ? farm?.crops.find((c) => c.id === id) : undefined);
+  const statuses = plots.map((p) => plotStatus(p, cropOf(p.cropId), now, farm?.water ?? 0));
   const nextSeed = farm?.crops.find((c) => c.minLevel > farm.level);
+  const barnTotal = farm?.barn.reduce((n, [, q]) => n + q, 0) ?? 0;
+  const fresh =
+    !!farm && farm.level === 1 && farm.xpIntoLevel === 0 && barnTotal === 0 && farm.plots.every((p) => !p.cropId);
+  const loading = load.status === "loading";
+
+  const wellChip = farm && <WellChip farm={farm} now={now} />;
+  const marketChip = farm && <MarketChip farm={farm} barnTotal={barnTotal} onOpen={() => setMarketOpen(true)} />;
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-[#cfe3a8] text-ink">
-      {/* Scene */}
-      <div className="absolute inset-0">
-        {bg ? (
-          <img src={BACKGROUND} alt="" className="h-full w-full object-cover" onError={() => setBg(false)} draggable={false} />
+    <div
+      ref={paneRef}
+      className={`farm-root relative h-full w-full overflow-clip ${paused ? "is-paused" : ""} ${saver ? "is-saver" : ""}`}
+    >
+      {/* The garden: art, plots, pets and effects share one coordinate system. */}
+      <div className="absolute" style={{ left: box.left, top: box.top, width: box.w, height: box.h }}>
+        {artOk ? (
+          <img src={BACKDROP} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" onError={() => setArtOk(false)} />
         ) : (
           <FallbackScene />
         )}
-      </div>
 
-      {/* Top bar */}
-      <header className="relative z-10 m-3 flex items-center gap-3 rounded-[16px] bg-[rgb(255_250_238/0.92)] px-4 py-2.5 shadow-[0_8px_24px_-12px_rgb(60_40_20/0.5)]">
-        <span className="grid h-9 w-9 place-items-center rounded-full bg-[#6b8e23] text-[0.95rem] font-black text-white">{farm?.level ?? 1}</span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between text-[0.82rem]">
-            <span className="font-extrabold">Farm level {farm?.level ?? 1}</span>
-            <span className="tabular-nums text-muted">
-              {farm?.xpIntoLevel ?? 0} / {farm?.xpForLevel ?? 60}
+        {/* Ambient: well ripple and the occasional drifting leaf. */}
+        {!reduced && (
+          <div className="pointer-events-none absolute inset-0" aria-hidden>
+            <span className="farm-ripple" style={{ left: pct(WELL_POOL.x), top: pct(WELL_POOL.y) }} />
+            <span className="farm-ripple farm-ripple-late" style={{ left: pct(WELL_POOL.x), top: pct(WELL_POOL.y) }} />
+            <span className="farm-leaf" style={{ left: "88%", top: "6%" }}>
+              <Leaf size={16} />
+            </span>
+            <span className="farm-leaf farm-leaf-late" style={{ left: "10%", top: "8%" }}>
+              <Leaf size={13} color="#b5cf6a" />
             </span>
           </div>
-          <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#eadfc6]">
-            <motion.div
-              className="h-full rounded-full bg-[#7cb342]"
-              initial={false}
-              animate={{ width: `${farm && farm.xpForLevel ? (farm.xpIntoLevel / farm.xpForLevel) * 100 : 0}%` }}
-            />
-          </div>
-        </div>
-        {nextSeed && (
-          <span className="hidden items-center gap-1.5 rounded-full bg-[#f3e8cf] px-3 py-1 text-[0.76rem] font-semibold sm:flex">
-            <Sprout size={14} className="text-[#6b8e23]" aria-hidden />
-            Next seed: {nextSeed.name} at level {nextSeed.minLevel}
-          </span>
         )}
-        <span className="flex items-center gap-1 rounded-full bg-[#f3e8cf] px-3 py-1 text-[0.86rem] font-bold tabular-nums">
-          <Coins size={15} className="text-[#d99a00]" aria-hidden />
-          {farm?.coins.toLocaleString() ?? "—"}
-        </span>
+
+        {/* Beds (the hit targets). */}
+        <div className="absolute inset-0 z-10">
+          {plots.map((p, i) => (
+            <PlotBed
+              key={p.idx}
+              plot={p}
+              status={statuses[i]!}
+              crop={cropOf(p.cropId)}
+              stageW={box.w}
+              now={now}
+              busy={!!pending[`plot-${p.idx}`]}
+              rising={unlocking === p.idx}
+              disabled={!farm}
+              onPress={() => onPlot(p, statuses[i]!, cropOf(p.cropId))}
+            />
+          ))}
+        </div>
+
+        {/* Pets walk above the beds but below every label. */}
+        <div className="pointer-events-none absolute inset-0 z-20">
+          {helperOn && (
+            <FarmPet actor={helper.actor} view={helper.view} stageW={stageW} stageH={stageH} size={Math.round(petSize * 0.8)} kind="mochi" classic="vanilla" paused={paused} />
+          )}
+          <FarmPet
+            actor={lead.actor}
+            view={lead.view}
+            stageW={stageW}
+            stageH={stageH}
+            size={petSize}
+            kind={leadKind}
+            classic={leadLook}
+            equipped={shop.equipped}
+            paused={paused}
+          />
+        </div>
+
+        <div className="farm-fx pointer-events-none absolute inset-0 z-[25]" aria-hidden>
+          {fx.map((f) => (
+            <FxView key={f.id} fx={f} plotW={box.w * 0.14} />
+          ))}
+        </div>
+
+        {/* Tags: always readable, never block a click. */}
+        <div className="pointer-events-none absolute inset-0 z-30" aria-hidden>
+          {plots.map((p, i) => (
+            <PlotTag key={p.idx} plot={p} status={statuses[i]!} loading={loading} pending={pending[`plot-${p.idx}`]} />
+          ))}
+        </div>
+
+        {!compact && farm && (
+          <>
+            <div className="absolute z-[35] -translate-y-1/2" style={{ left: pct(WELL_CHIP.x), top: pct(WELL_CHIP.y) }}>
+              {wellChip}
+            </div>
+            <div className="absolute z-[35] -translate-x-1/2 -translate-y-1/2" style={{ left: pct(MARKET_CHIP.x), top: pct(MARKET_CHIP.y) }}>
+              {marketChip}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Status bar */}
+      <header className="absolute inset-x-0 top-0 z-40 flex flex-wrap items-start justify-between gap-2 p-3">
+        <LevelStrip farm={farm} loading={loading} />
+        <div className="flex min-w-0 items-center gap-2">
+          {farm && (
+            <span className="farm-chip hidden min-w-0 items-center gap-1.5 px-3 py-1.5 text-[0.8rem] font-bold @[560px]:flex">
+              {nextSeed ? (
+                <>
+                  <SeedIcon crop={nextSeed.id} size={20} />
+                  <span className="sr-only">Next seed:</span>
+                  <span className="truncate">
+                    {nextSeed.name} · Lv. {nextSeed.minLevel}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Sparkles size={15} className="farm-sage" aria-hidden />
+                  All seeds open
+                </>
+              )}
+            </span>
+          )}
+          <span className="farm-chip flex items-center gap-1.5 px-3 py-1.5 text-[0.92rem] font-extrabold tabular-nums">
+            <Coin size={18} />
+            <span className="sr-only">Coins:</span>
+            {farm ? (
+              <motion.span key={farm.coins} initial={reduced ? false : { scale: 1.25, y: -2 }} animate={{ scale: 1, y: 0 }} transition={{ type: "spring", stiffness: 520, damping: 18 }}>
+                {farm.coins.toLocaleString()}
+              </motion.span>
+            ) : (
+              <span className="farm-skeleton inline-block h-3.5 w-9 rounded-full" />
+            )}
+          </span>
+        </div>
+        {compact && farm && (
+          <div className="flex w-full items-center gap-2">
+            {wellChip}
+            {marketChip}
+          </div>
+        )}
       </header>
 
-      {/* Side widgets */}
-      <div className="absolute bottom-4 left-4 z-20 flex flex-col gap-2">
-        <div className="rounded-[14px] bg-[rgb(255_250_238/0.92)] px-3 py-2 shadow-[0_8px_24px_-12px_rgb(60_40_20/0.5)]">
-          <p className="flex items-center gap-1.5 text-[0.78rem] font-bold">
-            <Droplets size={14} className="text-[#339af0]" aria-hidden /> Well
-          </p>
-          <div className="mt-1 flex gap-1" aria-label={`${farm?.water ?? 0} of ${farm?.waterMax ?? 6} water`}>
-            {Array.from({ length: farm?.waterMax ?? 6 }, (_, i) => (
-              <span key={i} className={`h-3 w-2 rounded-b-full rounded-t-[40%] ${i < (farm?.water ?? 0) ? "bg-[#4dabf7]" : "bg-[#d8e6f0]"}`} />
-            ))}
-          </div>
-          {farm?.nextWaterAt && <p className="mt-1 text-[0.68rem] text-muted">+1 in {left(farm.nextWaterAt - now)}</p>}
-        </div>
-        <button
-          type="button"
-          onClick={() => setBarnOpen(true)}
-          className="flex items-center gap-2 rounded-[14px] bg-[rgb(255_250_238/0.92)] px-3 py-2 text-left shadow-[0_8px_24px_-12px_rgb(60_40_20/0.5)] transition-transform active:scale-[0.97]"
-        >
-          <Store size={16} className="text-[#c0392b]" aria-hidden />
-          <span>
-            <span className="block text-[0.78rem] font-bold">Market</span>
-            <span className="block text-[0.68rem] tabular-nums text-muted">
-              {farm?.soldToday ?? 0}/{farm?.marketCap ?? 40} today
-            </span>
-          </span>
-        </button>
-      </div>
+      {/* First steps for a brand-new farm. */}
+      <AnimatePresence>
+        {fresh && !toast && (
+          <motion.p
+            className="farm-chip is-card absolute bottom-3 left-1/2 z-40 w-max max-w-[calc(100%-24px)] -translate-x-1/2 px-4 py-2 text-center text-[0.82rem] font-semibold"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+          >
+            Pick an empty bed to plant your first seed. Water it from the well to grow faster.
+          </motion.p>
+        )}
+      </AnimatePresence>
 
-      {/* Plots */}
-      <main className="relative z-10 flex flex-1 items-center justify-center pb-10">
-        <div className="grid grid-cols-3 gap-4" style={{ transform: "perspective(900px) rotateX(18deg)" }}>
-          {(farm?.plots ?? Array.from({ length: 9 }, (_, idx) => ({ idx, unlocked: idx < 4, cropId: null, plantedAt: null, readyAt: null, watered: false }))).map((p) => {
-            const crop = farm?.crops.find((c) => c.id === p.cropId);
-            const total = p.readyAt && p.plantedAt ? p.readyAt - p.plantedAt : 1;
-            const progress = p.readyAt && p.plantedAt ? Math.min(1, (now - p.plantedAt) / Math.max(1, total)) : 0;
-            const ready = !!p.readyAt && p.readyAt <= now;
-            return (
-              <button
-                key={p.idx}
-                type="button"
-                onClick={() => void onPlot(p)}
-                disabled={!p.unlocked}
-                aria-label={
-                  !p.unlocked ? "Locked plot" : !crop ? "Empty plot, plant a seed" : ready ? `Harvest ${crop.name}` : `${crop.name}, ${left((p.readyAt ?? 0) - now)} left`
-                }
-                className={`group relative grid h-[104px] w-[132px] place-items-center rounded-[14px] border-[3px] transition-transform duration-150 active:scale-[0.97] ${
-                  p.unlocked ? "border-[#8b5e3c] bg-[#6d4a2f] hover:-translate-y-0.5" : "border-[#b8a27e] bg-[#c9b48c]/70"
-                }`}
-                style={{ boxShadow: "inset 0 -10px 0 rgb(0 0 0 / 0.12), 0 6px 0 #5a3c24" }}
-              >
-                <span className="absolute inset-2 rounded-[8px] bg-[repeating-linear-gradient(0deg,#5b3b22_0_6px,#664429_6px_12px)] opacity-70" aria-hidden />
-                {!p.unlocked && <Lock size={20} className="relative text-[#8a7556]" aria-hidden />}
-                {p.unlocked && crop && (
-                  <div className={`relative ${ready ? "animate-[farm-bob_1.4s_ease-in-out_infinite]" : ""}`}>
-                    <CropSprite crop={crop.id} stage={stageOf(progress)} size={76} t={now / 1000} />
-                  </div>
-                )}
-                {p.unlocked && !crop && <span className="relative text-[0.72rem] font-bold text-[#f3e3c3] opacity-0 transition-opacity group-hover:opacity-100">Plant</span>}
-                {p.unlocked && crop && (
-                  <span
-                    className={`absolute -bottom-3 rounded-full px-2 py-0.5 text-[0.68rem] font-bold tabular-nums shadow ${
-                      ready ? "bg-[#ffd43b] text-[#3b2a1c]" : "bg-[rgb(255_250_238)] text-[#5a3c24]"
-                    }`}
-                  >
-                    {ready ? "Ready!" : left((p.readyAt ?? 0) - now)}
-                  </span>
-                )}
-                {p.watered && !ready && <Droplets size={13} className="absolute right-1.5 top-1.5 text-[#74c0fc]" aria-label="Watered" />}
-                <AnimatePresence>
-                  {burst?.idx === p.idx && (
-                    <motion.span
-                      key={burst.n}
-                      className="absolute -top-2 rounded-full bg-white px-2 py-0.5 text-[0.72rem] font-extrabold text-[#6b8e23] shadow"
-                      initial={{ y: 6, opacity: 0, scale: 0.8 }}
-                      animate={{ y: -18, opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ type: "spring", stiffness: 380, damping: 22 }}
-                      onAnimationComplete={() => window.setTimeout(() => setBurst(null), 600)}
-                    >
-                      {burst.text}
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </button>
-            );
-          })}
-        </div>
-      </main>
+      {load.status === "unavailable" && <Unavailable onRetry={retry} />}
 
-      {/* Strolling pet */}
-      <motion.div
-        className="pointer-events-none absolute bottom-2 z-10"
-        animate={{ left: `${petX}%` }}
-        transition={{ duration: 4, ease: "easeInOut" }}
-      >
-        <CloudyPet pose={pose} size={110} kind={settings["pet.main"]} classic={settings["pet.classic"]} equipped={shop.equipped} />
-      </motion.div>
-
-      {/* Seed picker */}
       <AnimatePresence>
         {picking !== null && farm && (
-          <Sheet title="Plant a seed" onClose={() => setPicking(null)}>
-            <ul className="grid grid-cols-2 gap-2">
-              {farm.crops.map((c) => {
-                const locked = c.minLevel > farm.level;
-                const poor = c.seedCost > farm.coins;
-                return (
-                  <li key={c.id}>
-                    <button
-                      type="button"
-                      disabled={locked || poor}
-                      onClick={async () => {
-                        const idx = picking;
-                        setPicking(null);
-                        if ((await run("farm_plant", { idx, cropId: c.id })) !== null) engine.perform("stretch");
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-[12px] border border-line bg-surface p-2 text-left transition-[border-color,transform] hover:border-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <SeedIcon crop={c.id} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[0.84rem] font-bold">{c.name}</span>
-                        <span className="block text-[0.7rem] text-muted">
-                          {locked ? `Farm level ${c.minLevel}` : `${left(c.growMin * 60_000)} · sells ${c.sellPrice}`}
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-0.5 text-[0.78rem] font-bold tabular-nums">
-                        <Coins size={12} className="text-[#d99a00]" aria-hidden />
-                        {c.seedCost}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </Sheet>
+          <SeedSheet key="seeds" farm={farm} bed={picking} onPick={(c) => void plant(picking, c)} onClose={() => setPicking(null)} />
         )}
-        {barnOpen && farm && (
-          <Sheet title={`Market · ${farm.soldToday}/${farm.marketCap} sold today`} onClose={() => setBarnOpen(false)}>
-            {farm.barn.length === 0 ? (
-              <p className="text-[0.86rem] text-muted">Your barn is empty. Harvest ready crops to sell them here.</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {farm.barn.map(([id, qty]) => {
-                  const c = farm.crops.find((x) => x.id === id);
-                  if (!c) return null;
-                  return (
-                    <li key={id} className="flex items-center gap-3 rounded-[12px] border border-line bg-surface p-2">
-                      <SeedIcon crop={id} />
-                      <span className="flex-1 text-[0.86rem] font-bold">
-                        {c.name} <span className="font-normal text-muted">×{qty}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const coins = (await run("farm_sell", { cropId: id, qty: 1 })) as number | null;
-                          if (coins) setToast(`Sold for ${coins} coins`);
-                        }}
-                        className="h-8 rounded-full border border-line px-3 text-[0.78rem] font-bold hover:bg-surface-2"
-                      >
-                        Sell 1 · {c.sellPrice}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const coins = (await run("farm_sell", { cropId: id, qty })) as number | null;
-                          if (coins) setToast(`Sold for ${coins} coins`);
-                        }}
-                        className="h-8 rounded-full bg-accent px-3 text-[0.78rem] font-bold text-on-accent"
-                      >
-                        Sell all
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Sheet>
+        {marketOpen && farm && (
+          <MarketSheet key="market" farm={farm} pending={pending} onSell={(c, q) => void sell(c, q)} onClose={() => setMarketOpen(false)} />
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {toast && (
           <motion.p
-            role="status"
-            className="absolute bottom-5 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[#3b2a1c] px-4 py-2 text-[0.84rem] font-semibold text-white shadow-lg"
-            initial={{ y: 16, opacity: 0 }}
+            key={toast.text}
+            aria-hidden
+            className={`farm-toast absolute bottom-4 left-1/2 z-[45] max-w-[calc(100%-32px)] -translate-x-1/2 px-4 py-2 text-center text-[0.84rem] font-semibold is-${toast.tone}`}
+            initial={{ y: 14, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 10, opacity: 0 }}
+            exit={{ y: 8, opacity: 0 }}
           >
-            {toast}
+            {toast.text}
           </motion.p>
         )}
       </AnimatePresence>
+      <p className="sr-only" role="status" aria-live="polite">
+        {announce}
+      </p>
     </div>
   );
 }
 
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+// -------------------------------------------------------------- geometry
+
+/** Where dust lands when planting: the front half of the bed. */
+function soilPoint(idx: number): Pt {
+  const r = plotRect(idx);
+  return { x: r.x + r.w * 0.35, y: r.y + r.h * 0.62 };
+}
+
+/** Where the little rain cloud hovers when watering. */
+function cloudPoint(idx: number): Pt {
+  const r = plotRect(idx);
+  return { x: r.x + r.w * 0.55, y: r.y - 1.5 };
+}
+
+// ----------------------------------------------------------------- beds
+
+function PlotBed({
+  plot,
+  status,
+  crop,
+  stageW,
+  now,
+  busy,
+  rising,
+  disabled,
+  onPress,
+}: {
+  plot: PlotData;
+  status: PlotStatus;
+  crop: Crop | undefined;
+  stageW: number;
+  now: number;
+  busy: boolean;
+  rising: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const r = plotRect(plot.idx);
+  const bedW = (r.w / 100) * stageW;
+  const sprite = Math.round(clamp(bedW * 0.3, 26, 58));
+  const locked = status.kind === "locked";
+  const style: CSSProperties = { left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) };
   return (
-    <motion.div className="absolute inset-0 z-20 flex items-end justify-center bg-black/25 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <motion.div
-        role="dialog"
-        aria-label={title}
-        className="w-full max-w-[560px] rounded-[20px] bg-bg p-4 shadow-2xl"
-        initial={{ y: 40 }}
-        animate={{ y: 0 }}
-        exit={{ y: 40 }}
-        transition={{ type: "spring", stiffness: 420, damping: 34 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[1rem] font-extrabold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full hover:bg-surface-2">
-            <X size={16} aria-hidden />
-          </button>
-        </div>
-        {children}
-      </motion.div>
-    </motion.div>
+    <button
+      type="button"
+      onClick={onPress}
+      disabled={disabled}
+      aria-disabled={locked || busy || undefined}
+      aria-busy={busy || undefined}
+      aria-label={status.label}
+      data-kind={status.kind}
+      className={`farm-plot absolute ${locked ? "is-locked" : "is-open"} ${plot.watered ? "is-watered" : ""} ${rising ? "is-rising" : ""}`}
+      style={style}
+    >
+      {locked ? (
+        <span className="farm-clover" aria-hidden>
+          <i className="peg tl" />
+          <i className="peg tr" />
+          <i className="peg bl" />
+          <i className="peg br" />
+          <span className="absolute left-1/2 top-[12%] -translate-x-1/2">
+            <LockStake size={Math.round(clamp(bedW * 0.22, 22, 36))} />
+          </span>
+        </span>
+      ) : (
+        <span className="farm-soil" aria-hidden>
+          {rising && (
+            <span className="farm-stake-drop absolute left-1/2 top-[12%] -translate-x-1/2">
+              <LockStake size={Math.round(clamp(bedW * 0.22, 22, 36))} />
+            </span>
+          )}
+          {crop &&
+            [0.2, 0.5, 0.8].map((x, i) => (
+              <span
+                key={i}
+                className={`farm-crop absolute ${status.kind === "ready" ? "is-ripe" : ""}`}
+                style={{ left: pct(x * 100), bottom: "22%", animationDelay: `${i * 0.25}s` }}
+              >
+                <CropSprite crop={crop.id} stage={stageOf(status.progress)} size={i === 1 ? sprite : Math.round(sprite * 0.86)} t={now / 1000 + i} />
+              </span>
+            ))}
+        </span>
+      )}
+    </button>
   );
 }
 
-/** Vector stand-in until the painted background asset is in place. */
+function PlotTag({ plot, status, loading, pending }: { plot: PlotData; status: PlotStatus; loading: boolean; pending?: string }) {
+  const r = plotRect(plot.idx);
+  const style: CSSProperties = { left: pct(r.x + r.w / 2), top: pct(r.y + r.h) };
+  const watered = plot.watered && status.kind === "growing";
+  return (
+    <>
+      <span className={`farm-tag is-${status.kind} ${pending ? "is-pending" : ""}`} style={style}>
+        {loading ? (
+          <span className="farm-skeleton inline-block h-3 w-12 rounded-full" />
+        ) : pending ? (
+          pending
+        ) : (
+          <>
+            {status.kind === "locked" && <Lock size={12} aria-hidden />}
+            {status.kind === "empty" && <Sprout size={13} aria-hidden />}
+            {status.kind === "ready" && <Sparkles size={13} aria-hidden />}
+            {status.kind === "growing" && (status.canWater ? <Droplets size={13} aria-hidden /> : <Clock size={12} aria-hidden />)}
+            <span>{status.tag}</span>
+            {status.kind === "growing" && (
+              <span className="farm-tag-bar" aria-hidden>
+                <span style={{ width: pct(Math.round(status.progress * 100)) }} />
+              </span>
+            )}
+          </>
+        )}
+      </span>
+      {watered && !pending && (
+        <span className="farm-watered" style={{ left: pct(r.x + r.w - 1.6), top: pct(r.y + 1.6) }}>
+          <Drop size={9} />
+          <span>Watered</span>
+        </span>
+      )}
+    </>
+  );
+}
+
+// -------------------------------------------------------------- effects
+
+function FxView({ fx, plotW }: { fx: Fx; plotW: number }) {
+  const style: CSSProperties = { left: pct(fx.at.x), top: pct(fx.at.y) };
+  switch (fx.kind) {
+    case "burst":
+      return (
+        <span className={`farm-burst is-${fx.tone ?? "info"}`} style={style}>
+          {fx.text}
+        </span>
+      );
+    case "dust":
+      return (
+        <span className="absolute" style={style}>
+          <Dust />
+        </span>
+      );
+    case "rain":
+      return (
+        <span className="farm-rain absolute" style={style}>
+          <CloudPuff size={Math.round(clamp(plotW * 0.4, 34, 60))} />
+          {[0, 1, 2, 3, 4].map((i) => (
+            <i key={i} style={{ left: `${18 + i * 15}%`, animationDelay: `${0.15 + (i % 3) * 0.12}s` }} />
+          ))}
+        </span>
+      );
+    case "pop":
+      return (
+        <span className="farm-pop absolute" style={{ ...style, ["--farm-pop-dx" as string]: `${-plotW * 0.55}px` }}>
+          {fx.cropId && <CropSprite crop={fx.cropId} stage="ready" size={Math.round(clamp(plotW * 0.32, 26, 50))} />}
+        </span>
+      );
+    case "coins":
+      return (
+        <span className="farm-coins absolute" style={style}>
+          {[0, 1, 2].map((i) => (
+            <i key={i} style={{ animationDelay: `${i * 0.12}s`, left: `${(i - 1) * 12}px` }}>
+              <Coin size={16} />
+            </i>
+          ))}
+          {fx.text && <b>{fx.text}</b>}
+        </span>
+      );
+  }
+}
+
+// --------------------------------------------------------------- chrome
+
+function LevelStrip({ farm, loading }: { farm: FarmState | null; loading: boolean }) {
+  const max = !!farm && farm.xpForLevel === 0;
+  const pctDone = farm && farm.xpForLevel ? (farm.xpIntoLevel / farm.xpForLevel) * 100 : max ? 100 : 0;
+  return (
+    <div className="farm-chip is-card flex w-[min(300px,100%)] items-center gap-2.5 px-3 py-2">
+      <Sprout size={18} className="farm-sage shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2 text-[0.84rem]">
+          <span className="font-extrabold">{farm ? `Farm level ${farm.level}` : loading ? <span className="farm-skeleton inline-block h-3 w-20 rounded-full" /> : "Farm"}</span>
+          {farm && <span className="farm-muted text-[0.74rem] font-bold tabular-nums">{max ? "Max level" : `${farm.xpIntoLevel} / ${farm.xpForLevel} XP`}</span>}
+        </div>
+        <div
+          className="farm-xp mt-1 h-2 overflow-hidden rounded-full"
+          role="progressbar"
+          aria-label="Farm XP"
+          aria-valuemin={0}
+          aria-valuemax={farm?.xpForLevel || 1}
+          aria-valuenow={farm?.xpIntoLevel ?? 0}
+        >
+          <motion.div className="h-full rounded-full" initial={false} animate={{ width: `${pctDone}%` }} transition={{ type: "spring", stiffness: 180, damping: 26 }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WellChip({ farm, now }: { farm: FarmState; now: number }) {
+  const empty = farm.water <= 0;
+  const full = farm.water >= farm.waterMax;
+  const next = farm.nextWaterAt ? timeLeft(farm.nextWaterAt - now) : null;
+  return (
+    <div className={`farm-chip flex items-center gap-2 px-3 py-1.5 ${empty ? "is-empty" : ""}`}>
+      <Droplets size={16} className="farm-water shrink-0" aria-hidden />
+      <div className="leading-tight">
+        <p className="text-[0.78rem] font-extrabold">
+          Well <span className="tabular-nums">{farm.water} / {farm.waterMax}</span>
+        </p>
+        <p className="farm-muted text-[0.7rem] font-semibold tabular-nums">{full ? "Full" : empty ? `Empty · +1 in ${next}` : `+1 in ${next}`}</p>
+      </div>
+    </div>
+  );
+}
+
+function MarketChip({ farm, barnTotal, onOpen }: { farm: FarmState; barnTotal: number; onOpen: () => void }) {
+  const capped = farm.soldToday >= farm.marketCap;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Open the market. ${barnTotal} ${barnTotal === 1 ? "crop" : "crops"} in your basket. ${farm.soldToday} of ${farm.marketCap} sold today.`}
+      className="farm-chip farm-press relative flex items-center gap-2 px-3 py-1.5 text-left"
+    >
+      <Store size={16} className="farm-berry shrink-0" aria-hidden />
+      <span className="leading-tight">
+        <span className="block text-[0.78rem] font-extrabold">Market</span>
+        <span className="farm-muted block text-[0.7rem] font-semibold tabular-nums">{capped ? "Full today" : `${farm.soldToday} / ${farm.marketCap} today`}</span>
+      </span>
+      {barnTotal > 0 && <span className="farm-badge tabular-nums">{barnTotal}</span>}
+    </button>
+  );
+}
+
+function SeedSheet({ farm, bed, onPick, onClose }: { farm: FarmState; bed: number; onPick: (c: Crop) => void; onClose: () => void }) {
+  return (
+    <FarmDialog title={`Plant in bed ${bed + 1}`} subtitle={`You have ${farm.coins.toLocaleString()} coins.`} onClose={onClose}>
+      <ul className="grid grid-cols-1 gap-2 @[520px]:grid-cols-2">
+        {farm.crops.map((c) => {
+          const locked = c.minLevel > farm.level;
+          const short = c.seedCost - farm.coins;
+          const reason = locked ? `Unlocks at farm level ${c.minLevel}` : short > 0 ? `Needs ${short} more ${short === 1 ? "coin" : "coins"}` : null;
+          return (
+            <li key={c.id}>
+              <button type="button" disabled={!!reason} onClick={() => onPick(c)} className="farm-option farm-press flex w-full items-center gap-3 p-2.5 text-left">
+                <SeedIcon crop={c.id} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[0.88rem] font-extrabold">{c.name}</span>
+                  <span className="farm-muted block text-[0.74rem] font-semibold">
+                    {reason ?? `Grows in ${timeLeft(c.growMin * 60_000)} · sells for ${c.sellPrice}`}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1 text-[0.82rem] font-extrabold tabular-nums">
+                  {locked ? <Lock size={13} aria-hidden /> : <Coins size={13} className="farm-gold" aria-hidden />}
+                  <span className="sr-only">Costs</span>
+                  {c.seedCost}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </FarmDialog>
+  );
+}
+
+function MarketSheet({
+  farm,
+  pending,
+  onSell,
+  onClose,
+}: {
+  farm: FarmState;
+  pending: Record<string, string>;
+  onSell: (c: Crop, qty: number) => void;
+  onClose: () => void;
+}) {
+  const room = Math.max(0, farm.marketCap - farm.soldToday);
+  const subtitle = room === 0 ? "The stall is full for today. It opens again tomorrow." : `${room} of ${farm.marketCap} sales left today.`;
+  return (
+    <FarmDialog title="Market" subtitle={subtitle} onClose={onClose}>
+      {farm.barn.length === 0 ? (
+        <div className="flex items-center gap-3 rounded-[14px] p-3">
+          <Basket size={44} />
+          <p className="farm-muted text-[0.86rem] font-semibold">Your basket is empty. Harvest ripe crops, then sell them here.</p>
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {farm.barn.map(([id, qty]) => {
+            const c = farm.crops.find((x) => x.id === id);
+            if (!c) return null;
+            const busy = pending[`sell-${id}`];
+            const most = Math.min(qty, room);
+            return (
+              <li key={id} className="farm-option flex items-center gap-3 p-2.5">
+                <SeedIcon crop={id} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[0.88rem] font-extrabold">
+                    {c.name} <span className="farm-muted font-bold tabular-nums">×{qty}</span>
+                  </span>
+                  <span className="farm-muted block text-[0.74rem] font-semibold">{c.sellPrice} coins each</span>
+                </span>
+                {busy ? (
+                  <span className="farm-muted text-[0.8rem] font-bold" aria-live="polite">
+                    {busy}
+                  </span>
+                ) : (
+                  <>
+                    <button type="button" disabled={room === 0} onClick={() => onSell(c, 1)} className="farm-btn farm-press h-9 px-3 text-[0.8rem] font-bold">
+                      Sell 1
+                    </button>
+                    {most > 1 && (
+                      <button type="button" disabled={room === 0} onClick={() => onSell(c, most)} className="farm-btn is-primary farm-press h-9 px-3 text-[0.8rem] font-extrabold">
+                        Sell {most} · {most * c.sellPrice}
+                      </button>
+                    )}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </FarmDialog>
+  );
+}
+
+function Unavailable({ onRetry }: { onRetry: () => void }) {
+  const desktop = isTauri();
+  return (
+    <div className="absolute inset-0 z-[48] grid place-items-center p-6">
+      <div className="farm-chip is-card max-w-[360px] p-5 text-center">
+        <Sprout size={26} className="farm-sage mx-auto" aria-hidden />
+        <h2 className="mt-2 text-[1rem] font-extrabold">The farm couldn't load</h2>
+        <p className="farm-muted mt-1 text-[0.84rem] font-semibold">
+          {desktop ? "Your crops are safe. Try again in a moment." : "Open the Cloudy desktop app to tend your farm."}
+        </p>
+        {desktop && (
+          <button type="button" onClick={onRetry} className="farm-btn is-primary farm-press mx-auto mt-3 flex h-9 items-center gap-1.5 px-4 text-[0.84rem] font-extrabold">
+            <RefreshCw size={14} aria-hidden /> Try again
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Vector stand-in, drawn on the same stage, if the painted backdrop fails to load. */
 function FallbackScene() {
   return (
-    <svg viewBox="0 0 960 640" preserveAspectRatio="xMidYMid slice" className="h-full w-full" aria-hidden>
-      <rect width="960" height="640" fill="#bfe3f2" />
-      <path d="M0 210 Q 240 140 480 200 T 960 180 V 640 H 0 Z" fill="#a8d08d" />
-      <path d="M0 260 Q 300 220 560 260 T 960 250 V 640 H 0 Z" fill="#94c374" />
-      <rect y="300" width="960" height="340" fill="#cfe3a8" />
-      {Array.from({ length: 24 }, (_, i) => (
-        <g key={i} transform={`translate(${i * 42} 268)`}>
-          <rect width="8" height="38" rx="2" fill="#c8a27a" stroke="#8b5e3c" strokeWidth="2" />
-        </g>
-      ))}
-      <rect y="282" width="960" height="7" fill="#c8a27a" stroke="#8b5e3c" strokeWidth="2" />
-      {[60, 880].map((x) => (
-        <g key={x} transform={`translate(${x} 250)`}>
-          <rect x="-6" y="0" width="12" height="40" fill="#8b5e3c" />
-          <circle r="38" cy="-20" fill="#6aa84f" stroke="#4e7d36" strokeWidth="3" />
-          <circle cx="-12" cy="-28" r="5" fill="#e74c3c" />
-          <circle cx="14" cy="-14" r="5" fill="#e74c3c" />
-        </g>
-      ))}
+    <svg viewBox="0 0 1536 1024" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
+      <defs>
+        <linearGradient id="farm-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f7d7ae" />
+          <stop offset="1" stopColor="#c9dfb4" />
+        </linearGradient>
+      </defs>
+      <rect width="1536" height="1024" fill="url(#farm-sky)" />
+      <path d="M0 230 Q 380 150 760 210 T 1536 190 V 1024 H 0 Z" fill="#a9c98a" />
+      <ellipse cx="768" cy="600" rx="700" ry="380" fill="#95bd63" />
+      <ellipse cx="768" cy="600" rx="640" ry="330" fill="none" stroke="#e2c99a" strokeWidth="34" strokeDasharray="60 14" />
+      <rect y="232" width="1536" height="10" fill="#c8a27a" />
+      <g transform="translate(205 260)">
+        <ellipse rx="95" ry="40" cy="60" fill="#9cc6d6" stroke="#6b8fa0" strokeWidth="6" />
+        <rect x="-95" y="0" width="190" height="60" fill="#a9cfde" stroke="#6b8fa0" strokeWidth="6" />
+        <path d="M-80 -20 Q0 -110 80 -20" fill="#d98a52" stroke="#8b5e3c" strokeWidth="6" />
+      </g>
+      <g transform="translate(1290 200)">
+        <rect x="-110" y="40" width="220" height="110" fill="#c9924f" stroke="#7a5230" strokeWidth="6" />
+        <path d="M-130 40 L-110 -10 H110 L130 40 Z" fill="#e06b6b" stroke="#9a3b3b" strokeWidth="6" />
+      </g>
     </svg>
   );
 }

@@ -583,6 +583,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tiny_http",
  "ureq",
+ "window-vibrancy",
  "windows 0.61.3",
 ]
 

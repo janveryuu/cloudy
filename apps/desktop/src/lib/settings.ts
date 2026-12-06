@@ -17,11 +17,19 @@ export interface Settings {
   autostart: string;
   lang: string;
   "perf.mode": string;
+  /** Which companions appear: pet + island, pet only, or island only. */
+  "app.mode": AppMode;
+  /** "1": open Cloudy Home every launch; "0": go straight to the companions. */
+  "home.onLaunch": string;
+  "home.look": HomeLook;
 }
+
+export type AppMode = "both" | "pet" | "island";
+export type HomeLook = "system" | "light" | "dark";
 
 const DEFAULTS: Settings = {
   onboarded: "0",
-  "onboarding.step": "pet",
+  "onboarding.step": "signin",
   "activity.enabled": "0",
   "pet.main": "cloudy",
   "pet.name": "Cloudy",
@@ -31,17 +39,22 @@ const DEFAULTS: Settings = {
   autostart: "1",
   lang: "auto",
   "perf.mode": "auto",
+  "app.mode": "both",
+  "home.onLaunch": "1",
+  "home.look": "light",
 };
 
 /** User settings from the core, live across windows. */
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
+  const [loaded, setLoaded] = useState(() => !isTauri());
   useEffect(() => {
     if (!isTauri()) return;
     let alive = true;
     invoke<Settings>("settings_get")
       .then((s) => alive && setSettings({ ...DEFAULTS, ...s }))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => alive && setLoaded(true));
     const un = listen<{ key: keyof Settings; value: string }>("settings://changed", ({ payload }) =>
       setSettings((s) => ({ ...s, [payload.key]: payload.value })),
     );
@@ -56,7 +69,7 @@ export function useSettings() {
     if (isTauri()) void invoke("settings_set", { key, value }).catch(() => undefined);
   }, []);
 
-  return [settings, set] as const;
+  return [settings, set, loaded] as const;
 }
 
 /** Which agent each pet represents. Classic (mochi) follows whichever agent is busiest, or none. */

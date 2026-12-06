@@ -22,10 +22,7 @@ struct Spec {
 const SPECS: &[Spec] = &[
     Spec { label: "menu", title: "Cloudy menu", size: (320.0, 500.0), min: None, overlay: true, center: false, focus: true },
     Spec { label: "cutin", title: "Cloudy reminder", size: (1280.0, 720.0), min: None, overlay: true, center: false, focus: false },
-    Spec { label: "welcome", title: "Welcome to Cloudy", size: (560.0, 620.0), min: None, overlay: false, center: true, focus: true },
-    Spec { label: "store", title: "Cloudy rewards and store", size: (960.0, 640.0), min: Some((760.0, 520.0)), overlay: false, center: true, focus: true },
-    Spec { label: "farm", title: "Cloudy farm", size: (960.0, 640.0), min: Some((760.0, 560.0)), overlay: false, center: true, focus: true },
-    Spec { label: "lab", title: "Cloudy pet lab", size: (1180.0, 820.0), min: None, overlay: false, center: true, focus: true },
+    Spec { label: "home", title: "Cloudy", size: (1240.0, 800.0), min: Some((960.0, 640.0)), overlay: false, center: true, focus: true },
 ];
 
 pub fn is_on_demand(label: &str) -> bool {
@@ -52,8 +49,12 @@ pub fn ensure<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<WebviewWind
     if spec.center {
         b = b.center();
     }
-    if spec.overlay || spec.label == "welcome" {
+    if spec.overlay {
         b = b.transparent(true).decorations(false).shadow(false).resizable(false);
+    }
+    // Cloudy Home paints its own glass frame and title bar.
+    if spec.label == crate::companions::HOME_LABEL {
+        b = b.transparent(true).decorations(false).shadow(false).resizable(true);
     }
     if spec.overlay {
         b = b.always_on_top(true).skip_taskbar(true);
@@ -69,13 +70,97 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<WebviewWindow
     Ok(w)
 }
 
-/// Close the calling window for good (welcome when finished, etc.).
+/// Close the calling window for good.
 #[tauri::command]
 pub fn window_close_self(window: WebviewWindow) {
     if is_on_demand(window.label()) {
         let _ = window.destroy();
     } else {
         let _ = window.hide();
+    }
+}
+
+/// Real Windows Acrylic behind the pet menu for the glass themes. Returns
+/// whether the effect is on, so the menu can fall back to its painted aurora
+/// on Windows versions without Acrylic. Only the menu window may ask.
+#[tauri::command]
+pub async fn menu_set_glass<R: Runtime>(window: WebviewWindow<R>, on: bool, dark: bool) -> bool {
+    if window.label() != "menu" {
+        return false;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w = window.clone();
+    // DWM calls belong on the thread that owns the window.
+    if window
+        .run_on_main_thread(move || {
+            let _ = tx.send(glass::apply(&w, on, dark));
+        })
+        .is_err()
+    {
+        return false;
+    }
+    rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false)
+}
+
+#[cfg(windows)]
+mod glass {
+    use tauri::{Runtime, WebviewWindow};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT,
+        DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
+    };
+
+    fn hwnd<R: Runtime>(w: &WebviewWindow<R>) -> Option<HWND> {
+        w.hwnd().ok().map(|h| HWND(h.0 as _))
+    }
+
+    /// Acrylic on: Windows draws the blur, rounded corners and shadow, and
+    /// tints the blur light or dark. Off: back to a plain transparent window
+    /// that paints its own card. Failures are non-fatal (older Windows).
+    pub fn apply<R: Runtime>(w: &WebviewWindow<R>, on: bool, dark: bool) -> bool {
+        let Some(h) = hwnd(w) else { return false };
+        if !on {
+            let _ = window_vibrancy::clear_acrylic(w);
+            let _ = w.set_shadow(false);
+            set_corners(h, DWMWCP_DEFAULT);
+            return false;
+        }
+        // The acrylic tint follows the window's dark-mode flag on Windows 11.
+        // Set on the window only: the web view keeps following Windows, so
+        // the Auto theme still sees the real system light/dark.
+        let flag: u32 = dark.into();
+        // SAFETY: valid HWND owned by this process; pointer/size describe a u32.
+        let _ = unsafe {
+            DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, (&flag as *const u32).cast(), size_of::<u32>() as u32)
+        };
+        if window_vibrancy::apply_acrylic(w, None).is_err() {
+            let _ = w.set_shadow(false);
+            return false;
+        }
+        // Undecorated windows need the DWM frame for the shadow and rounding.
+        let _ = w.set_shadow(true);
+        set_corners(h, DWMWCP_ROUND);
+        true
+    }
+
+    fn set_corners(h: HWND, pref: DWM_WINDOW_CORNER_PREFERENCE) {
+        // SAFETY: as above; Windows 10 ignores this attribute and returns an error.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                h,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
+                size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+            )
+        };
+    }
+}
+
+#[cfg(not(windows))]
+mod glass {
+    pub fn apply<R: tauri::Runtime>(_: &tauri::WebviewWindow<R>, _on: bool, _dark: bool) -> bool {
+        false
     }
 }
 

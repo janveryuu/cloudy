@@ -12,11 +12,10 @@ import {
   DatabaseBackup,
   Flame,
   FlaskConical,
+  House,
   LifeBuoy,
-  Minus,
   Palette,
   Plug,
-  Plus,
   Power,
   PawPrint,
   ShoppingBag,
@@ -25,15 +24,16 @@ import {
 } from "lucide-react";
 import { CloudyPet, PetEngine, type PetKind } from "@cloudy/pet-rig";
 import { PET_LABEL, useSettings } from "../lib/settings";
-import { isTauri } from "../lib/agents";
 import { AgentsView, Switch } from "../components/AgentsView";
 import { useGame, type GameState } from "../lib/game";
-import { THEMES, useTheme } from "../lib/theme";
+import { AUTO_THEME, themeMeta, useTheme, useAutoPair, type ThemeChoice, type ThemeId } from "../lib/theme";
+import { isTauri } from "../lib/agents";
+import { ThemeGrid } from "../components/ThemePicker";
 import { DataView } from "../components/DataView";
 import { HelpView } from "../components/HelpView";
 import { ClassicPicker } from "../components/ClassicPicker";
 import { UpdateBanner } from "../components/UpdateBanner";
-import { listen } from "@tauri-apps/api/event";
+import { RemindersView } from "../components/RemindersView";
 import { isHeldOpen } from "../lib/menuHold";
 import { LANGS, useT, type StringKey } from "../lib/i18n";
 
@@ -53,21 +53,11 @@ const VIEW_TITLE: Record<Exclude<View, "home">, StringKey> = {
 const AVATAR_POSE = new PetEngine().tick(0);
 
 export function MenuWindow() {
-  const [theme, setTheme] = useTheme();
+  const [theme, setTheme, resolved] = useTheme();
+  useAcrylic(resolved);
   const game = useGame();
   const [view, setView] = useState<View>("home");
   const t = useT();
-
-  // The core can open a page directly (e.g. Help after a crash).
-  useEffect(() => {
-    const un = listen<View>("menu://go", ({ payload }) => setView(payload));
-    void invoke<View | null>("menu_take_view")
-      .then((v) => v && setView(v))
-      .catch(() => undefined);
-    return () => {
-      void un.then((f) => f());
-    };
-  }, []);
 
   // Close when the user clicks anywhere else.
   useEffect(() => {
@@ -88,8 +78,8 @@ export function MenuWindow() {
   }, []);
 
   return (
-    <div className="h-full w-full p-2">
-      <div className="flex h-full flex-col overflow-hidden rounded-[18px] border border-line bg-surface text-ink shadow-[var(--shadow)] [backdrop-filter:blur(var(--glass-blur,0px))]">
+    <div className="menu-frame h-full w-full p-2">
+      <div className="theme-panel flex h-full flex-col overflow-hidden rounded-[18px] text-ink">
         <Header game={game} />
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <AnimatePresence initial={false} mode="popLayout">
@@ -112,29 +102,7 @@ export function MenuWindow() {
                 </button>
               )}
               {view === "home" && <Home game={game} go={setView} />}
-              {view === "theme" && (
-                <ul role="radiogroup" aria-label="Menu theme">
-                  {THEMES.map((t) => (
-                    <li key={t.id}>
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={t.id === theme}
-                        onClick={() => setTheme(t.id)}
-                        className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-2.5 text-[0.88rem] transition-colors ${
-                          t.id === theme ? "bg-accent-soft font-bold" : "hover:bg-surface-2"
-                        }`}
-                      >
-                        <span className="grid h-6 w-6 place-items-center rounded-[7px] border border-line" style={{ background: t.swatch[0] }}>
-                          <span className="h-2.5 w-2.5 rounded-full" style={{ background: t.swatch[1] }} />
-                        </span>
-                        {t.label}
-                        {t.id === theme && <Check size={15} className="ml-auto text-accent" aria-hidden />}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {view === "theme" && <ThemeView value={theme} onChange={setTheme} />}
               {view === "reminders" && <RemindersView />}
               {view === "agents" && <AgentsView />}
               {view === "pet" && <PetView />}
@@ -175,7 +143,7 @@ function Header({ game }: { game: GameState | null }) {
         </p>
       )}
       <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label={t("level.progress")} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-        <motion.div className="h-full rounded-full bg-accent" initial={false} animate={{ width: `${pct}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
+        <motion.div className="bg-accent-grad h-full rounded-full" initial={false} animate={{ width: `${pct}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
       </div>
       {game && (
         <div className="mt-1 flex justify-between text-[0.7rem] text-muted tabular-nums">
@@ -220,7 +188,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
                         type="button"
                         disabled={claiming === q.id}
                         onClick={() => claim(q.id)}
-                        className="h-6 rounded-full bg-accent px-2.5 text-[0.7rem] font-bold text-on-accent transition-transform active:scale-95 disabled:opacity-60"
+                        className="bg-accent-grad h-6 rounded-full px-2.5 text-[0.7rem] font-bold text-on-accent transition-transform active:scale-95 disabled:opacity-60"
                       >
                         {claiming === q.id ? "…" : t("tasks.claim")}
                       </button>
@@ -232,7 +200,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
                   </div>
                   {!q.claimed && (
                     <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface">
-                      <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${(q.progress / q.goal) * 100}%` }} />
+                      <div className="bg-accent-grad h-full rounded-full transition-[width] duration-500" style={{ width: `${(q.progress / q.goal) * 100}%` }} />
                     </div>
                   )}
                 </li>
@@ -242,6 +210,7 @@ function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
         </section>
       )}
       <ul className="mt-1.5">
+        <MenuItem icon={<House size={17} />} label="Open Cloudy Home" onClick={() => void invoke("home_open", { section: null })} />
         <MenuItem icon={<ShoppingBag size={17} />} label={t("menu.store")} onClick={() => void invoke("open_window", { label: "store" })} />
         <MenuItem icon={<Sprout size={17} />} label={t("menu.farm")} onClick={() => void invoke("open_window", { label: "farm" })} />
         <MenuItem icon={<Timer size={17} />} label={t("menu.focus")} onClick={() => void invoke("focus_command", { command: { type: "start" } })} />
@@ -277,59 +246,59 @@ function MenuItem({ icon, label, onClick, chevron }: { icon: ReactNode; label: s
   );
 }
 
-// -------------------------------------------------------------- reminders
+// ------------------------------------------------------------------ theme
 
-interface ReminderView {
-  kind: "water" | "stretch" | "eyes" | "posture";
-  enabled: boolean;
-  intervalMin: number;
-  nextAt: number;
+/**
+ * Glass themes ask the core for real Windows Acrylic behind this window.
+ * `data-acrylic="on"` is only set once the core confirms the effect took, so
+ * older Windows (or the browser preview) keep the painted aurora instead.
+ */
+function useAcrylic(resolved: ThemeId) {
+  useEffect(() => {
+    const meta = themeMeta(resolved);
+    const root = document.documentElement;
+    if (!isTauri()) {
+      delete root.dataset.acrylic;
+      return;
+    }
+    let live = true;
+    invoke<boolean>("menu_set_glass", { on: !!meta.glass, dark: meta.mode === "dark" })
+      .then((ok) => {
+        if (!live) return;
+        if (ok && meta.glass) root.dataset.acrylic = "on";
+        else delete root.dataset.acrylic;
+      })
+      .catch(() => {
+        if (live) delete root.dataset.acrylic;
+      });
+    return () => {
+      live = false;
+    };
+  }, [resolved]);
 }
 
-const REMINDER_LABEL: Record<ReminderView["kind"], StringKey> = {
-  water: "reminder.water",
-  stretch: "reminder.stretch",
-  eyes: "reminder.eyes",
-  posture: "reminder.posture",
-};
-
-function RemindersView() {
-  const [rows, setRows] = useState<ReminderView[]>([]);
-  const t = useT();
-  useEffect(() => {
-    if (!isTauri()) return;
-    void invoke<ReminderView[]>("reminders_get").then(setRows);
-  }, []);
-  const set = (r: ReminderView, patch: Partial<ReminderView>) => {
-    const next = { ...r, ...patch };
-    setRows((all) => all.map((x) => (x.kind === r.kind ? next : x)));
-    void invoke<ReminderView[]>("reminders_set", { kind: r.kind, enabled: next.enabled, intervalMin: next.intervalMin }).then(setRows);
-  };
+function ThemeView({ value, onChange }: { value: ThemeChoice; onChange: (t: ThemeChoice) => void }) {
+  const [pair] = useAutoPair();
   return (
-    <ul className="flex flex-col gap-1.5 px-1">
-      {rows.map((r) => (
-        <li key={r.kind} className="rounded-[12px] bg-surface-2 px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[0.86rem] font-semibold">{t(REMINDER_LABEL[r.kind])}</span>
-            <Switch on={r.enabled} label={t(REMINDER_LABEL[r.kind])} onChange={(on) => set(r, { enabled: on })} />
-          </div>
-          <div className={`mt-1.5 flex items-center gap-2 text-[0.78rem] text-muted ${r.enabled ? "" : "opacity-50"}`}>
-            {t("reminder.every")}
-            <button type="button" aria-label={t("reminder.less")} disabled={!r.enabled} onClick={() => set(r, { intervalMin: Math.max(5, r.intervalMin - 5) })} className="grid h-6 w-6 place-items-center rounded-full hover:bg-surface">
-              <Minus size={13} aria-hidden />
-            </button>
-            <span className="w-14 text-center font-bold tabular-nums text-ink">{t("reminder.minutes", { n: r.intervalMin })}</span>
-            <button type="button" aria-label={t("reminder.more")} disabled={!r.enabled} onClick={() => set(r, { intervalMin: Math.min(240, r.intervalMin + 5) })} className="grid h-6 w-6 place-items-center rounded-full hover:bg-surface">
-              <Plus size={13} aria-hidden />
-            </button>
-          </div>
-        </li>
-      ))}
-      <p className="px-2 pt-1 text-[0.72rem] leading-snug text-muted">{t("reminder.note")}</p>
-    </ul>
+    <div className="flex flex-col gap-2 px-1 pb-1">
+      <ThemeGrid value={value} onChange={onChange} columns={2} compact previewHeight={58} />
+      {value === "auto" && (
+        <div className="flex items-center gap-2 rounded-[12px] bg-surface-2 px-3 py-2 text-[0.74rem] leading-snug">
+          <span className="min-w-0 flex-1 text-muted">
+            {AUTO_THEME.label}: {themeMeta(pair.light).label} by day, {themeMeta(pair.dark).label} by night.
+          </span>
+          <button
+            type="button"
+            onClick={() => void invoke("home_open", { section: "appearance" })}
+            className="shrink-0 rounded-full px-2 py-1 font-bold text-accent hover:bg-surface"
+          >
+            Change
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
-
 
 // -------------------------------------------------------------------- pet
 

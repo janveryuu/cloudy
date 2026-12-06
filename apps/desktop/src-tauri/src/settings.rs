@@ -10,7 +10,7 @@ const STARTING: &str = "Cloudy is still starting up. Try again in a moment.";
 /// (key, default)
 pub const KEYS: &[(&str, &str)] = &[
     ("onboarded", "0"),
-    ("onboarding.step", "pet"),
+    ("onboarding.step", "signin"),
     ("activity.enabled", "0"),
     ("pet.main", "cloudy"),
     ("pet.name", "Cloudy"),
@@ -20,6 +20,9 @@ pub const KEYS: &[(&str, &str)] = &[
     ("autostart", "1"),
     ("lang", "auto"),
     ("perf.mode", "auto"),
+    ("app.mode", "both"),
+    ("home.onLaunch", "1"),
+    ("home.look", "light"),
 ];
 
 pub fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {
@@ -41,6 +44,10 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
     match key {
         "pet.main" => Some(&["cloudy", "puff", "nova", "mochi"]),
         "pet.classic" => Some(&["vanilla", "seal", "pup", "turtle", "mouse"]),
+        "app.mode" => Some(&["both", "pet", "island"]),
+        "home.look" => Some(&["system", "light", "dark"]),
+        "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" => Some(&["0", "1"]),
+        "onboarding.step" => Some(&["signin", "pet", "companions", "typing", "nudges", "agents", "launch"]),
         _ => None,
     }
 }
@@ -71,6 +78,9 @@ pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), St
             c.enabled.store(value == "1", std::sync::atomic::Ordering::Relaxed);
         }
     }
+    if key == "app.mode" {
+        crate::companions::apply(&app);
+    }
     let _ = app.emit("settings://changed", serde_json::json!({ "key": key, "value": value }));
     Ok(())
 }
@@ -86,5 +96,7 @@ mod tests {
         assert!(!classic.contains(&"axolotl"));
         assert!(allowed_values("pet.main").unwrap().contains(&"mochi"));
         assert!(allowed_values("pet.name").is_none());
+        assert!(allowed_values("app.mode").unwrap().contains(&"island"));
+        assert!(!allowed_values("home.onLaunch").unwrap().contains(&"yes"));
     }
 }

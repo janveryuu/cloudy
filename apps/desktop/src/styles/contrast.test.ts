@@ -40,7 +40,7 @@ const themes = [...css.matchAll(/\[data-theme="(\w+)"\]\s*\{([^}]*)\}/g)].map(([
 });
 
 describe("theme contrast (WCAG AA)", () => {
-  it("found all 10 themes", () => expect(themes.length).toBe(10));
+  it("found all 11 themes", () => expect(themes.length).toBe(11));
   for (const { name, vars } of themes) {
     it(name, () => {
       const get = (k: string) => vars[k] ?? "#000000";
@@ -61,6 +61,76 @@ describe("theme contrast (WCAG AA)", () => {
         ["on-accent on accent", ratio(onAccent, accent), 4.5],
         ["accent text on surface", ratio(accent, surface), 4.5],
         ["accent text on surface-2", ratio(accent, surface2), 3],
+        // Buttons and bars paint --accent-grad: on-accent must hold on every stop.
+        ...[...get("accent-grad").matchAll(/#[0-9a-f]{6}/gi)].map(
+          ([stop]): [string, number, number] => [`on-accent on gradient ${stop}`, ratio(onAccent, parse(stop)), 4.5],
+        ),
+      ];
+      const failing = checks.filter(([, r, min]) => r < min).map(([what, r, min]) => `${what}: ${r.toFixed(2)} < ${min}`);
+      expect(failing).toEqual([]);
+    });
+  }
+});
+
+// Glass themes over real Windows Acrylic: the desktop shows through, blurred
+// and evened out by the acrylic's own luminosity layer. Check the CSS tint
+// against a deliberately harsh mid-tone version of each acrylic base.
+const appCss = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+const ACRYLIC_WORST: Record<string, string> = { glass: "#c8c8c8", glassdark: "#4a4a4a" };
+
+describe("glass over Windows Acrylic (WCAG AA)", () => {
+  it("app.css switches glass panels to the acrylic tint", () =>
+    expect(appCss).toMatch(/html\[data-acrylic="on"\][^{]*\.theme-panel\s*\{[^}]*--glass-tint/));
+  for (const [name, base] of Object.entries(ACRYLIC_WORST)) {
+    it(name, () => {
+      const vars = themes.find((t) => t.name === name)?.vars ?? {};
+      const get = (k: string) => vars[k] ?? "#000000";
+      // The tint is a gradient; its lighter-alpha end is the weaker one.
+      const stops = [...get("glass-tint").matchAll(/rgb\([^)]*\)/g)].map((m) => parse(m[0]));
+      const weakest = stops.reduce((a, b) => (b[3] < a[3] ? b : a));
+      const panel = over(weakest, parse(base));
+      const surface = over(parse(get("surface-2")), panel);
+      const checks: [string, number, number][] = [
+        ["text on panel", ratio(parse(get("text")), panel), 4.5],
+        ["muted on panel", ratio(parse(get("text-muted")), panel), 4.5],
+        ["muted on surface-2", ratio(parse(get("text-muted")), surface), 4.5],
+        ["accent on panel", ratio(parse(get("accent")), panel), 3],
+      ];
+      const failing = checks.filter(([, r, min]) => r < min).map(([what, r, min]) => `${what}: ${r.toFixed(2)} < ${min}`);
+      expect(failing).toEqual([]);
+    });
+  }
+});
+
+const homeCss = readFileSync(new URL("./home.css", import.meta.url), "utf8");
+const looks = [...homeCss.matchAll(/\.home-root\[data-look="(\w+)"\]\s*\{([^}]*)\}/g)].map(([, name = "", body = ""]) => {
+  const vars: Record<string, string> = {};
+  for (const [, k, v] of body.matchAll(/--([\w-]+):\s*([^;]+);/g)) if (k && v) vars[k] = v;
+  return { name, vars };
+});
+
+describe("Cloudy Home glass contrast (WCAG AA)", () => {
+  it("found light and dark", () => expect(looks.map((l) => l.name)).toEqual(["light", "dark"]));
+  for (const { name, vars } of looks) {
+    it(name, () => {
+      const get = (k: string) => vars[k] ?? "#000000";
+      // Glass panels sit on the painted backdrop; cards sit on a panel.
+      const backdrop = parse(get("bg-solid"));
+      const surface = over(parse(get("surface")), backdrop);
+      const surface2 = over(parse(get("surface-2")), surface);
+      const accentSoft = over(parse(get("accent-soft")), surface);
+      const text = parse(get("text"));
+      const muted = parse(get("text-muted"));
+      const accent = parse(get("accent"));
+      const checks: [string, number, number][] = [
+        ["text on backdrop", ratio(text, backdrop), 4.5],
+        ["muted on backdrop", ratio(muted, backdrop), 4.5],
+        ["text on surface", ratio(text, surface), 4.5],
+        ["muted on surface", ratio(muted, surface), 4.5],
+        ["muted on surface-2", ratio(muted, surface2), 4.5],
+        ["text on accent-soft", ratio(text, accentSoft), 4.5],
+        ["on-accent on accent", ratio(parse(get("on-accent")), accent), 4.5],
+        ["accent text on surface", ratio(accent, surface), 4.5],
       ];
       const failing = checks.filter(([, r, min]) => r < min).map(([what, r, min]) => `${what}: ${r.toFixed(2)} < ${min}`);
       expect(failing).toEqual([]);

@@ -7,10 +7,8 @@ import { PetWindow } from "./windows/PetWindow";
 import { IslandWindow } from "./windows/IslandWindow";
 import { CutInWindow } from "./windows/CutInWindow";
 import { MenuWindow } from "./windows/MenuWindow";
-import { StoreWindow } from "./windows/StoreWindow";
 import { SplashWindow } from "./windows/SplashWindow";
-import { WelcomeWindow } from "./windows/WelcomeWindow";
-import { FarmWindow } from "./windows/FarmWindow";
+import { HomeWindow } from "./home/HomeWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 import { setLoopsPaused } from "@cloudy/pet-rig";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -34,20 +32,16 @@ function App() {
       return <CutInWindow />;
     case "menu":
       return <MenuWindow />;
-    case "store":
-      return <StoreWindow />;
     case "splash":
       return <SplashWindow />;
-    case "welcome":
-      return <WelcomeWindow />;
-    case "farm":
-      return <FarmWindow />;
+    case "home":
+      return <HomeWindow />;
     default:
       return <PetLab />;
   }
 }
 
-// Hidden windows (store, farm, menu, welcome…) stop animating pets.
+// Hidden or minimised windows (menu, Home…) stop animating pets.
 if (isTauri()) {
   startPerfMode();
   const win = getCurrentWindow();

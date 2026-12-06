@@ -1,0 +1,179 @@
+/*
+ * Cloudy Home: sakura glass. Tokens are scoped to .home-root so the Store,
+ * Farm and Lab pages built into Home pick up the glass look on their own.
+ *
+ * Blur is costly: Cloudy renders in software (--disable-gpu), so only the
+ * three big panels (.glass) blur. Inner cards are translucent, no blur.
+ * `--bg-solid` is the painted backdrop's average colour; contrast.test.ts
+ * checks every text pair against it.
+ */
+.home-root[data-look="light"] {
+  --bg-solid: #fde6ee;
+  --bg: transparent;
+  --surface: rgb(255 255 255 / 0.56);
+  --surface-2: rgb(255 236 243 / 0.72);
+  --text: #3a1724;
+  --text-muted: #7a4258;
+  --accent: #b5345e;
+  --accent-soft: rgb(255 196 216 / 0.55);
+  --on-accent: #ffffff;
+  --border: rgb(255 255 255 / 0.78);
+  --ring: #b5345e;
+  --shadow: 0 18px 44px -24px rgb(181 52 94 / 0.38);
+  --scrim: rgb(255 244 248 / 0.72);
+
+  --glass: linear-gradient(140deg, rgb(255 255 255 / 0.66), rgb(255 255 255 / 0.4));
+  --glass-border: rgb(255 255 255 / 0.82);
+  --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(255 255 255 / 0.3),
+    0 30px 70px -36px rgb(181 52 94 / 0.42), 0 2px 10px -4px rgb(181 52 94 / 0.1);
+  --card: rgb(255 255 255 / 0.5);
+  --card-hover: rgb(255 255 255 / 0.72);
+  --card-border: rgb(255 255 255 / 0.85);
+  --card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 10px 26px -18px rgb(181 52 94 / 0.35);
+  --nav-active: linear-gradient(135deg, rgb(255 255 255 / 0.95), rgb(255 230 239 / 0.85));
+  --accent-grad: linear-gradient(135deg, #d24877, #b5345e 55%, #9c2c52);
+  --accent-glow: 0 10px 24px -10px rgb(181 52 94 / 0.65);
+  --petal: #f7a8c2;
+  --backdrop: radial-gradient(55% 50% at 8% 6%, #ffc9da 0%, transparent 62%),
+    radial-gradient(48% 46% at 92% 10%, #ffe0cf 0%, transparent 60%),
+    radial-gradient(55% 55% at 84% 96%, #f4cdef 0%, transparent 62%),
+    radial-gradient(50% 50% at 6% 98%, #ffe4ee 0%, transparent 60%),
+    linear-gradient(135deg, #fff4f7 0%, #fde3ec 55%, #fbd9e6 100%);
+  color-scheme: light;
+}
+
+.home-root[data-look="dark"] {
+  --bg-solid: #22101b;
+  --bg: transparent;
+  --surface: rgb(52 24 40 / 0.62);
+  --surface-2: rgb(255 200 222 / 0.08);
+  --text: #fff1f6;
+  --text-muted: #dcb1c3;
+  --accent: #ff8fb4;
+  --accent-soft: rgb(255 143 180 / 0.17);
+  --on-accent: #2a0d1a;
+  --border: rgb(255 190 214 / 0.14);
+  --ring: #ff8fb4;
+  --shadow: 0 18px 44px -24px rgb(0 0 0 / 0.7);
+  --scrim: rgb(34 16 27 / 0.82);
+
+  --glass: linear-gradient(140deg, rgb(64 28 48 / 0.62), rgb(30 13 24 / 0.5));
+  --glass-border: rgb(255 190 214 / 0.16);
+  --glass-shadow: inset 0 1px 0 rgb(255 214 230 / 0.1), 0 30px 70px -36px rgb(0 0 0 / 0.8),
+    0 2px 10px -4px rgb(0 0 0 / 0.4);
+  --card: rgb(255 214 230 / 0.06);
+  --card-hover: rgb(255 214 230 / 0.1);
+  --card-border: rgb(255 190 214 / 0.12);
+  --card-shadow: inset 0 1px 0 rgb(255 214 230 / 0.06), 0 12px 28px -20px rgb(0 0 0 / 0.7);
+  --nav-active: linear-gradient(135deg, rgb(255 143 180 / 0.22), rgb(255 143 180 / 0.1));
+  --accent-grad: linear-gradient(135deg, #ffa8c6, #ff8fb4 55%, #f2709c);
+  --accent-glow: 0 10px 26px -10px rgb(255 120 168 / 0.55);
+  --petal: #b8507a;
+  --backdrop: radial-gradient(55% 50% at 8% 6%, rgb(150 40 92 / 0.55) 0%, transparent 62%),
+    radial-gradient(48% 46% at 92% 10%, rgb(96 38 110 / 0.5) 0%, transparent 60%),
+    radial-gradient(55% 55% at 84% 96%, rgb(130 36 76 / 0.45) 0%, transparent 62%),
+    radial-gradient(50% 50% at 6% 98%, rgb(70 24 60 / 0.6) 0%, transparent 60%),
+    linear-gradient(135deg, #1d0c17 0%, #24101d 55%, #1a0a15 100%);
+  color-scheme: dark;
+}
+
+.home-root {
+  background: var(--backdrop);
+  color: var(--text);
+  transition: background 320ms var(--ease-out), color 320ms var(--ease-out);
+}
+
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(26px) saturate(170%);
+}
+
+.glass-card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  border-radius: 20px;
+}
+
+.glass-card-hover {
+  transition: background-color 180ms var(--ease-out), transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}
+.glass-card-hover:hover {
+  background: var(--card-hover);
+}
+.glass-card-hover:active {
+  transform: scale(0.985);
+}
+
+.btn-accent {
+  background: var(--accent-grad);
+  color: var(--on-accent);
+  box-shadow: var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  transition: transform 140ms var(--ease-out), filter 140ms var(--ease-out), opacity 140ms;
+}
+.btn-accent:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.btn-accent:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn-accent:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  transition: background-color 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: var(--card-hover);
+}
+.btn-ghost:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn-ghost:disabled {
+  opacity: 0.55;
+}
+
+.nav-active {
+  background: var(--nav-active);
+  box-shadow: var(--card-shadow);
+}
+
+/* Dark accessories need light behind them on the dark glass. */
+.home-root[data-look="dark"] .item-stage {
+  background: radial-gradient(closest-side, rgb(255 228 238 / 0.42), rgb(255 228 238 / 0.08) 70%, transparent);
+}
+
+/* Static decorative blobs behind the glass (never animated: software render). */
+.home-blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(48px);
+  pointer-events: none;
+}
+
+.home-skeleton {
+  background: linear-gradient(90deg, var(--accent-soft) 0%, var(--card-hover) 50%, var(--accent-soft) 100%);
+  background-size: 200% 100%;
+  animation: home-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes home-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-skeleton { animation: none; }
+}
+
+.home-root ::-webkit-scrollbar { width: 10px; height: 10px; }
+.home-root ::-webkit-scrollbar-thumb {
+  background: var(--accent-soft);
+  border-radius: 9999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}

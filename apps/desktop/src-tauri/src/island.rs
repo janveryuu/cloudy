@@ -58,7 +58,11 @@ pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Resul
 /// Show and focus another Cloudy window (store, farm, lab), building it if needed.
 #[tauri::command]
 pub async fn open_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    crate::windows::show(&app, &label).map(|_| ())
+    // Store, farm and lab live inside Cloudy Home now.
+    match label.as_str() {
+        "store" | "farm" | "lab" | "home" => crate::companions::open(&app, Some(label.as_str()).filter(|l| *l != "home")),
+        _ => crate::windows::show(&app, &label).map(|_| ()),
+    }
 }
 
 #[tauri::command]
@@ -67,20 +71,6 @@ pub fn app_quit(app: tauri::AppHandle) {
 }
 
 pub const MENU_LABEL: &str = "menu";
-
-/// Page the menu should open on next (e.g. Help after a crash).
-static NEXT_VIEW: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-pub fn set_next_view(view: &str) {
-    if let Ok(mut v) = NEXT_VIEW.lock() {
-        *v = Some(view.to_owned());
-    }
-}
-
-#[tauri::command]
-pub fn menu_take_view() -> Option<String> {
-    NEXT_VIEW.lock().ok().and_then(|mut v| v.take())
-}
 
 #[tauri::command]
 pub async fn menu_open(app: tauri::AppHandle) -> Result<(), String> {

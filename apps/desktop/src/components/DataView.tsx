@@ -18,7 +18,7 @@ interface Preview {
 type Busy = "export" | "pick" | "restore" | null;
 
 /** Backup and restore of game, wardrobe, farm, settings and notes. */
-export function DataView() {
+export function DataView({ withAccount = true }: { withAccount?: boolean }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [saved, setSaved] = useState(false);
   const [picked, setPicked] = useState<{ path: string; preview: Preview } | null>(null);
@@ -58,7 +58,7 @@ export function DataView() {
 
   return (
     <div className="flex flex-col gap-1.5 px-1">
-      <AccountSection />
+      {withAccount && <AccountSection />}
       <p className="px-2 pb-1 pt-2 text-[0.74rem] leading-snug text-muted">
         A backup holds your level, coins, wardrobe, farm, settings and notes. Clipboard history and agent activity are never included.
       </p>

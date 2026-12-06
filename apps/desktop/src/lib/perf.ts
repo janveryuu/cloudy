@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { BUDGETS, setFrameBudget } from "@cloudy/pet-rig";
@@ -18,10 +19,28 @@ function lowEnd(): boolean {
 
 let mode: PerfMode = "auto";
 let onBattery = false;
+let saverOn = false;
+const listeners = new Set<() => void>();
 
 function apply() {
   const saver = mode === "saver" || (mode === "auto" && (lowEnd() || onBattery));
   setFrameBudget(saver ? BUDGETS.saver : BUDGETS.smooth);
+  if (saver !== saverOn) {
+    saverOn = saver;
+    listeners.forEach((l) => l());
+  }
+}
+
+/** True while Battery saver is on (by setting, or on Auto for battery and low-end PCs). */
+export function useSaverMode(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => saverOn,
+    () => saverOn,
+  );
 }
 
 /** Follow the Performance setting (and, on Auto, the battery) in this window. */

@@ -24,7 +24,7 @@ export interface AccountStatus {
   providers: string[] | null;
 }
 
-function useAccount(): AccountStatus | null {
+export function useAccount(): AccountStatus | null {
   const [status, setStatus] = useState<AccountStatus | null>(null);
   useEffect(() => {
     if (!isTauri()) return;

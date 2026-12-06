@@ -1,0 +1,6 @@
+{
+  "source": "Generated with OpenAI Codex ImageGen, 2026-12-06",
+  "prompt": "assets/prompts/farm-02-claude-redesign.md (Backdrop)",
+  "original": "assets/farm/cloud-garden-backdrop.png (1536x1024)",
+  "processing": "ffmpeg libwebp quality 82"
+}

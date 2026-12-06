@@ -9,6 +9,7 @@ mod island;
 mod media;
 mod mixer;
 mod clipboard;
+mod companions;
 mod diagnostics;
 mod notes;
 mod reminders;
@@ -34,9 +35,12 @@ pub fn run() {
         builder = builder.plugin(updater);
     }
     builder
-        // A second launch just brings up the menu of the running Cloudy.
+        // Opening Cloudy again brings up Cloudy Home of the running Cloudy.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let _ = island::toggle_menu(app.clone());
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = companions::open(&app, None);
+            });
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_dialog::init())
@@ -59,9 +63,9 @@ pub fn run() {
             island::open_window,
             island::app_quit,
             island::menu_open,
-            island::menu_take_view,
             reminders::cutin_take,
             windows::window_close_self,
+            windows::menu_set_glass,
             media::media_state,
             media::media_command,
             mixer::mixer_state,
@@ -112,8 +116,18 @@ pub fn run() {
             diagnostics::diagnostics_file_issue,
             diagnostics::diagnostics_log,
             updates::update_available,
-            updates::update_install
+            updates::update_install,
+            companions::home_open,
+            companions::home_take_section,
+            companions::companions_state,
+            companions::companions_launch
         ])
+        // Closing Cloudy Home (however it's closed) brings out the companions.
+        .on_window_event(|window, event| {
+            if window.label() == companions::HOME_LABEL && matches!(event, tauri::WindowEvent::Destroyed) {
+                companions::launch(window.app_handle());
+            }
+        })
         .setup(|app| {
             diagnostics::install_panic_hook(app.handle());
             log::info!("Cloudy {} starting", env!("CARGO_PKG_VERSION"));
@@ -123,8 +137,8 @@ pub fn run() {
                 .map_err(|e| Box::<dyn std::error::Error>::from(format!("database: {e}")))?;
             app.manage(store::Store(std::sync::Mutex::new(conn)));
             if let Some(pet) = app.get_webview_window(PET_LABEL) {
+                // Shown later, once Cloudy Home is closed or skipped.
                 pet_window::place_on_taskbar(&pet)?;
-                pet.show()?;
             }
             pet_window::spawn_click_through_loop(app.handle().clone());
             let counters = activity::start(app.handle().clone());
@@ -139,7 +153,6 @@ pub fn run() {
             updates::start(app.handle());
             if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
                 island::place_notch(&island)?;
-                island.show()?;
             }
             build_tray(app)?;
 
@@ -152,19 +165,20 @@ pub fn run() {
                 }
             }
 
-            // Splash while everything warms up, then onboarding on first run.
+            // Splash while everything warms up, then Cloudy Home (first run, or
+            // when the user keeps it on) or straight to the companions.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(1600));
+                let onboarded = settings::get(&handle, "onboarded") == "1";
+                let crashed = onboarded && diagnostics::has_crash(&handle);
+                let home = !onboarded || crashed || settings::get(&handle, "home.onLaunch") == "1";
+                let opened = home && companions::open(&handle, crashed.then_some("help")).is_ok();
+                if !opened {
+                    companions::launch(&handle);
+                }
                 if let Some(s) = handle.get_webview_window("splash") {
                     let _ = s.destroy();
-                }
-                if diagnostics::has_crash(&handle) && settings::get(&handle, "onboarded") == "1" {
-                    island::set_next_view("help");
-                    let _ = island::toggle_menu(handle.clone());
-                }
-                if settings::get(&handle, "onboarded") != "1" {
-                    let _ = windows::show(&handle, "welcome");
                 }
             });
             Ok(())
@@ -174,10 +188,11 @@ pub fn run() {
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let home = MenuItem::with_id(app, "home", "Open Cloudy Home", true, None::<&str>)?;
     let lab = MenuItem::with_id(app, "lab", "Open pet lab", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle", "Hide pet", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Cloudy", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&lab, &toggle, &quit])?;
+    let menu = Menu::with_items(app, &[&home, &lab, &toggle, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("Cloudy")
@@ -194,10 +209,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             }
         })
         .on_menu_event(move |app, event| match event.id.as_ref() {
-            "lab" => {
+            "home" | "lab" => {
                 let app = app.clone();
+                let section = (event.id.as_ref() == "lab").then_some("lab");
                 std::thread::spawn(move || {
-                    let _ = windows::show(&app, "lab");
+                    let _ = companions::open(&app, section);
                 });
             }
             "toggle" => {

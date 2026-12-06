@@ -3,7 +3,6 @@ import {
   BellRing,
   BookOpen,
   Brain,
-  Check,
   CircleAlert,
   Coffee,
   Hand,
@@ -33,7 +32,8 @@ import {
   type PetLook,
 } from "@cloudy/pet-rig";
 import { PetStage } from "../components/PetStage";
-import { THEMES, useTheme } from "../lib/theme";
+import { useTheme } from "../lib/theme";
+import { ThemeGrid } from "../components/ThemePicker";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "../lib/agents";
 
@@ -266,31 +266,7 @@ export function PetLab() {
 
         <section aria-labelledby="theme-h">
           <h2 id="theme-h" className="mb-3 text-[0.95rem] font-bold">Menu theme</h2>
-          <div role="radiogroup" aria-labelledby="theme-h" className="grid grid-cols-5 gap-2">
-            {THEMES.map((t) => {
-              const active = t.id === theme;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  aria-label={t.label}
-                  title={t.label}
-                  onClick={() => setTheme(t.id)}
-                  className={`relative grid h-11 place-items-center rounded-[10px] border transition-transform duration-200 active:scale-95 ${
-                    active ? "border-accent" : "border-line"
-                  }`}
-                  style={{ background: t.swatch[0] }}
-                >
-                  <span className="h-4 w-4 rounded-full" style={{ background: t.swatch[1] }} aria-hidden />
-                  {active && (
-                    <Check size={12} strokeWidth={3} className="absolute right-1 top-1" style={{ color: t.swatch[1] }} aria-hidden />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <ThemeGrid value={theme} onChange={setTheme} columns={4} compact previewHeight={52} />
         </section>
 
         <section aria-labelledby="motion-h" className="flex items-center justify-between gap-4">

@@ -54,7 +54,7 @@ export function formatTokens(n: number): string {
 }
 
 const cardClass =
-  "w-[200px] rounded-[14px] border border-line bg-surface p-3 text-ink shadow-[var(--shadow)] [backdrop-filter:blur(var(--glass-blur,0px))]";
+  "theme-panel w-[200px] rounded-[14px] p-3 text-ink";
 
 function UsageRow({ label, w }: { label: string; w: UsageWindow }) {
   const left = Math.max(0, Math.min(100, Math.round(100 - w.usedPercent)));
