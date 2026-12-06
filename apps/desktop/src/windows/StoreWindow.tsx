@@ -35,6 +35,8 @@ export function StoreWindow() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [burst, setBurst] = useState<{ color: string; n: number } | null>(null);
+  // Selecting an item plays its reaction once on the try-on pet; a new pick replaces it.
+  const [reaction, setReaction] = useState<{ id: string; since: number } | null>(null);
   const { pose, engine } = usePetEngine({ agentStatus: "idle", effort: "medium" });
 
   // Try-on: show the selected item over whatever is equipped in its slot.
@@ -93,7 +95,7 @@ export function StoreWindow() {
       <aside className="flex flex-col border-r border-line bg-surface p-5">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-[1.05rem] font-extrabold">Cloudy's closet</p>
+            <p className="text-[1.05rem] font-extrabold">{settings["pet.name"] || "Cloudy"}'s closet</p>
             <p className="text-[0.8rem] text-muted">Level {level}</p>
           </div>
           <span className="flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-[0.85rem] font-bold tabular-nums">
@@ -117,7 +119,7 @@ export function StoreWindow() {
               />
             )}
           </AnimatePresence>
-          <div className="pointer-events-none -my-10 scale-[1.35]"><CloudyPet pose={pose} size={240} equipped={preview} kind={settings["pet.main"]} classic={settings["pet.classic"]} /></div>
+          <div className="pointer-events-none -my-10 scale-[1.35]"><CloudyPet pose={pose} size={240} equipped={preview} reaction={reaction} kind={settings["pet.main"]} classic={settings["pet.classic"]} /></div>
         </div>
 
         {selected ? (
@@ -166,7 +168,7 @@ export function StoreWindow() {
               aria-pressed={tab === t.id}
               onClick={() => setTab(t.id)}
               className={`h-8 rounded-full px-3.5 text-[0.84rem] font-semibold transition-colors ${
-                tab === t.id ? "bg-ink text-bg" : "bg-surface text-ink hover:bg-surface-2"
+                tab === t.id ? "bg-accent text-on-accent" : "bg-surface text-ink hover:bg-surface-2"
               }`}
             >
               {t.label}
@@ -190,7 +192,9 @@ export function StoreWindow() {
                       locked={!owned(item.id) && (item.reward || level < item.minLevel)}
                       onClick={() => {
                         setError(null);
-                        setSelected(selected?.id === item.id ? null : item);
+                        const next = selected?.id === item.id ? null : item;
+                        setSelected(next);
+                        setReaction(next ? { id: next.id, since: pose.time } : null);
                       }}
                     />
                   ))}
@@ -247,7 +251,7 @@ function ItemCard({
           <Check size={12} strokeWidth={3} aria-label="Wearing" />
         </span>
       )}
-      <div className={`grid h-16 place-items-center ${locked ? "opacity-60 saturate-[0.35]" : ""}`}>
+      <div className={`item-stage grid h-16 place-items-center rounded-[12px] ${locked ? "opacity-60 saturate-[0.35]" : ""}`}>
         <ItemPreview id={item.id} size={56} />
       </div>
       <p className="mt-1.5 w-full truncate text-[0.8rem] font-bold">{item.name}</p>

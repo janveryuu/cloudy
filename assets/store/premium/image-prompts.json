@@ -1,0 +1,178 @@
+{
+  "tool": "Built-in ImageGen",
+  "atlases": [
+    {
+      "output": "atlases/wear-head-a.png",
+      "transparentBackground": true,
+      "columns": 3,
+      "rows": 2,
+      "items": [
+        "party_hat",
+        "beanie",
+        "flower_crown",
+        "headphones",
+        "crown",
+        "wizard_hat"
+      ],
+      "prompt": "Use case: stylized-concept. Generate exactly one transparent PNG sprite atlas for Cloudy, an original cozy desktop pet game. Six independent wearable hats, in a meticulously aligned raster inventory grid of three equal columns by two equal rows, canvas ratio 3:2. Each icon centered within its cell and sized with 18% breathing room at every edge. No lettering, symbols that resemble words, badges, borders, background, shadows outside silhouettes, or mascot. Genuine alpha around and between icons. Single straight-on front angle. Hand-placed 32-bit late-90s game pixel art, bold stepped deep-plum outline and warm upper-left key light, clustered flat color ramps, materially distinct satin, spun wool and glass, no dithering. Every outline reads at 48px. Coordinate order is strict.\nTop left: rose-and-peach striped cone party hat with pale gold trim and one gold pom.\nTop middle: burnt-apricot cable-knit beanie with ivory pom and rolled ribbed cuff.\nTop right: a low arc of five blush and pearl flowers on deep green leaves, open space under flowers.\nBottom left: blue enamel headphones with dark navy headband padding and teal metal earcap highlights, open alpha arch with no head inside.\nBottom middle: brushed honey gold three-point tiny crown with a central raspberry gem.\nBottom right: leaning deep aubergine wizard hat, broad brim and gold buckle, one pale lilac star stitched into the crown."
+    },
+    {
+      "output": "atlases/wear-head-b.png",
+      "transparentBackground": true,
+      "columns": 3,
+      "rows": 2,
+      "items": [
+        "pilot_helmet",
+        "pirate_hat",
+        "ninja_band",
+        "rainbell_hood",
+        "comet_clip",
+        "tea_garden_bonnet"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas for Cloudy, an original cozy desktop pet game. Single straight-on front angle. Hand-placed 32-bit late-90s game pixel art, bold stepped deep-plum outlines and warm upper-left key light, clustered flat color ramps, materially distinct surfaces, large readable silhouettes at 48 pixels. Draw clean crisp square pixel clusters. Each item is a separate sprite centered in the specified cell, with ample empty alpha gutters on all four sides. Preserve the strict order. The canvas surrounds the pixels with zero alpha including the spaces between objects and holes within the objects. Exclude text, badges, visible grid lines, borders, backgrounds, drop shadows, logos, and base pet. 3 equal columns by 2 equal rows. Use a landscape 3:2 aspect ratio so each cell is roughly square. There must be exactly 6 isolated item sprites. One sprite per cell. Place the subjects in this row-major order:\nRow 1, column 1. A cream porcelain space pilot helmet with polished navy and copper trim, cyan flip-up visor tucked above a large completely transparent face opening. The opening reaches the bottom edge so the character's face stays visible.\nRow 1, column 2. A dark petrol-blue maritime tricorne, aged brass edging and a tiny embroidered ivory seashell, deep teal underside. Show a front view with all three brim corners suggested.\nRow 1, column 3. A slim dark-indigo cloth headband with a brushed silver crescent plate in its center and two short angular ties trailing to the viewer's right. Keep it short vertically and much wider than tall.\nRow 2, column 1. A butter-yellow rain bonnet with a beaded brim, subtle gold bell toggle and scalloped quilting, an entirely transparent face opening reaching the bottom edge.\nRow 2, column 2. A single off-axis star barrette of polished rose-gold metal, one pale mint four-point star with a compact coral comet-tail shaped straight clip. The barrette is one connected silhouette.\nRow 2, column 3. A short round moss-green vintage tea garden bonnet with leaf-shaped quilt seams, pale cream inner rim and a single coral blossom pinned to one side. Open face, no face drawn."
+    },
+    {
+      "output": "atlases/wear-face.png",
+      "transparentBackground": true,
+      "columns": 3,
+      "rows": 2,
+      "items": [
+        "round_glasses",
+        "sunglasses",
+        "eyepatch",
+        "ninja_mask",
+        "aurora_visor",
+        "constellation_freckles"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas for Cloudy, an original cozy desktop pet game. Single straight-on front angle. Hand-placed 32-bit late-90s game pixel art, bold stepped deep-plum outlines and warm upper-left key light, clustered flat color ramps, materially distinct surfaces, large readable silhouettes at 48 pixels. Draw clean crisp square pixel clusters. Each item is a separate sprite centered in the specified cell, with ample empty alpha gutters on all four sides. Preserve the strict order. The canvas surrounds the pixels with zero alpha including the spaces between objects and holes within the objects. Exclude text, badges, visible grid lines, borders, backgrounds, drop shadows, logos, and base pet. 3 equal columns by 2 equal rows. Use a landscape 3:2 aspect ratio so each cell is roughly square. There must be exactly 6 isolated item sprites. One sprite per cell. Place the subjects in this row-major order:\nRow 1, column 1. A symmetrical pair of thin warm-brass round spectacles joined by a tiny bridge, open transparent lens holes. Two visible circular rims, no temple arms obscuring holes.\nRow 1, column 2. A symmetrical pair of glossy smoke-indigo rectangular sunglasses joined at the bridge, with subtle copper rims and one short cream highlight per lens, sleek compact silhouette.\nRow 1, column 3. One small black-teal pirate eye patch with bright brass stitched edging, attached to a long thin diagonal strap from upper left to lower right. The patch sits on the left side and the right side contains only the narrow strap.\nRow 2, column 1. One thin indigo pleated cloth band worn low across the mouth, viewed front-on, long wide soft rectangle with tapered ends, only cloth, leave the rest of the cell clear. No eyebrows, face, or glasses.\nRow 2, column 2. A narrow curved mint and lilac enamel one-piece futuristic visor with a clear transparent inner lens area and soft copper hinge details at both ends, translucent feel, no face.\nRow 2, column 3. A pair of small mirrored copper-and-cream star freckles for cheek decals. Two tight clusters of three tiny stars each, one cluster on each side, ample transparent space in the middle, no connecting line, face, or texture."
+    },
+    {
+      "output": "atlases/wear-hands.png",
+      "transparentBackground": true,
+      "columns": 4,
+      "rows": 2,
+      "items": [
+        "coffee",
+        "wand",
+        "lightsword",
+        "cutlass",
+        "shuriken",
+        "pocket_lantern",
+        "cloud_tea",
+        "field_notebook"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas for Cloudy, an original cozy desktop pet game. Single straight-on front angle. Hand-placed 32-bit late-90s game pixel art, bold stepped deep-plum outlines and warm upper-left key light, clustered flat color ramps, materially distinct surfaces, large readable silhouettes at 48 pixels. Draw clean crisp square pixel clusters. Each item is a separate sprite centered in the specified cell, with ample empty alpha gutters on all four sides. Preserve the strict order. The canvas surrounds the pixels with zero alpha including the spaces between objects and holes within the objects. Exclude text, badges, visible grid lines, borders, backgrounds, drop shadows, logos, and base pet. 4 equal columns by 2 equal rows. Use a landscape 4:2 aspect ratio so each cell is roughly square. There must be exactly 8 isolated item sprites. One sprite per cell. Place the subjects in this row-major order:\nRow 1, column 1. One upright takeaway coffee cup with deep teal lid, ivory paper, caramel corrugated sleeve, one small cream cloud emboss and no letters. No steam.\nRow 1, column 2. One polished antique brass wand with carved aubergine handle capped by a big lilac four-point star. 25 degrees to the right of vertical. Single object.\nRow 1, column 3. One cute sci-fi light blade desk-pet prop, slender cyan light core with sharply stepped rim and compact navy-and-copper hilt. 25 degrees to the right of vertical, no free glow or sparks.\nRow 1, column 4. One harmless carved wood toy cutlass with exaggerated blunt rounded tip, copper-and-wood grain, small sea-green fabric-wrapped handle. 25 degrees to the right of vertical. Single object.\nRow 2, column 1. One folded paper origami pinwheel throwing-star accessory, four radial cream folds, cool slate undersides and one lavender knot center. Front view, no detached trails.\nRow 2, column 2. One squat antique copper pocket lantern with honey colored glass, deep plum handle loop, tiny teal screw and faceted warm interior. No detached glow.\nRow 2, column 3. One celadon porcelain handled tea cup in front view, ivory cloud-like foam held inside its mouth, bronze foot ring. One object, leave out saucer and steam.\nRow 2, column 4. One palm-sized closed moss-leather field notebook with cream page block, brass clasp and one coral ribbon bookmark. Slightly tilted, front cover on display, no writing."
+    },
+    {
+      "output": "atlases/wear-back.png",
+      "transparentBackground": true,
+      "columns": 3,
+      "rows": 2,
+      "items": [
+        "cape",
+        "wings",
+        "jetpack",
+        "moth_wings",
+        "weather_satchel",
+        "fx_jet_exhaust"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas for Cloudy, an original cozy desktop pet game. Single straight-on front angle. Hand-placed 32-bit late-90s game pixel art, bold stepped deep-plum outlines and warm upper-left key light, clustered flat color ramps, materially distinct surfaces, large readable silhouettes at 48 pixels. Draw clean crisp square pixel clusters. Each item is a separate sprite centered in the specified cell, with ample empty alpha gutters on all four sides. Preserve the strict order. The canvas surrounds the pixels with zero alpha including the spaces between objects and holes within the objects. Exclude text, badges, visible grid lines, borders, backgrounds, drop shadows, logos, and base pet. 3 equal columns by 2 equal rows. Use a landscape 3:2 aspect ratio so each cell is roughly square. There must be exactly 6 isolated item sprites. One sprite per cell. Place the subjects in this row-major order:\nRow 1, column 1. One sweeping cherry-red hero cape with gold clasp at its narrow shoulder, deep plum lining and a wide angular hem, front view of fabric alone.\nRow 1, column 2. A symmetrical PAIR of cream feather wings, spread in flight and attached at a narrow central root, with honey lower feathers and a few pale cool shadow pixels. Both wings entirely inside the same cell.\nRow 1, column 3. A symmetrical cream-and-navy retro jetpack with TWO polished side cylinders mounted to a central deep-plum harness, teal status pixels, twin exposed copper exhaust nozzles, no exhaust.\nRow 2, column 1. A symmetrical PAIR of wide quilted luna-moth wings in soft celadon with ivory eyespots and one copper dot per wing, slender bottom tails, wings meet at central root, no full moth.\nRow 2, column 2. One compact dark-teal messenger satchel with cream linen flap, copper clasps, thick strap tucked in and tiny enamel sun charm. Front three-quarter angle, no props.\nRow 2, column 3. One short isolated stylized pixel flame pointing downwards, pale ivory core fading to turquoise on its lower stepped tip, no nozzle, used as a separate cartoon jetpack exhaust sprite."
+    },
+    {
+      "output": "atlases/friends-a.png",
+      "transparentBackground": true,
+      "columns": 3,
+      "rows": 2,
+      "items": [
+        "kitten",
+        "duckling",
+        "owl",
+        "robot",
+        "parrot",
+        "frog"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas for Cloudy, an original cozy desktop pet game. Draw six or four tiny, expressive collectible animal and creature companions for a desktop mascot. Hand-placed 32-bit late-90s game pixel art, bold stepped deep-plum outlines, warm upper-left key light, bright clustered colors. Make each friend legible at 24 pixels using a strong recognizable silhouette, a compact chunky head and body, simple two-pixel eyes, tiny friendly smile, and a clear dominant palette with rich material accents. Draw crisp square pixel clusters, compact full body in front or slight three-quarter view with the eyes facing gently toward viewer-left. Keep feet and tails within cells. Keep each design at comparable visual weight. One isolated friend per specified cell on genuine alpha. Transparent gutters on all four sides, no writing, base pet, logos, outer glow, scenery, ground shadow, borders or visible grid lines. 3 equal columns by 2 equal rows. Use a 3:2 canvas aspect ratio. The cells must have exactly 6 isolated sprites, occupying around 65–75% of each cell's width so gutters are clean. Place the subjects in this exact row-major order:\nRow 1, column 1. Calico Kitten. Ivory calico kitten sitting with one orange ear, one aubergine patch, one curled apricot tail, green bell collar and oval cheeks, eyes open.\nRow 1, column 2. Butter Duckling. Low round butter-yellow duckling, chunky persimmon bill, upright cream head tuft, feet visible, a tiny teal neckerchief.\nRow 1, column 3. Library Owl. Tiny round sleepy-eyed aubergine and cream barn owl with a heart-shaped pale face, soft gold cheek glints and small gilded brown feet. Eyes open and half lidded.\nRow 2, column 1. Orbit Robot. One squat ivory-enamel retro robot with a navy rectangular screen face and mint eye pixels, three short copper legs, an offset short antenna capped with one cyan dot, no lettering.\nRow 2, column 2. Tide Parrot. Low squat teal-and-coral parrot cocking its head, big cream face crescent, polished gold beak and two dark indigo tail feathers. Small dark feet visible.\nRow 2, column 3. Moon Frog. Flat-footed jade frog with two round raised eyes, mint cream tummy, midnight-indigo back and a tiny moon spot on one cheek, ready to crouch."
+    },
+    {
+      "output": "atlases/friends-b.png",
+      "transparentBackground": true,
+      "columns": 3,
+      "rows": 2,
+      "items": [
+        "friend_moth",
+        "friend_snail",
+        "friend_fox",
+        "friend_otter",
+        "friend_axolotl",
+        "friend_puffin"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas for Cloudy, an original cozy desktop pet game. Draw six or four tiny, expressive collectible animal and creature companions for a desktop mascot. Hand-placed 32-bit late-90s game pixel art, bold stepped deep-plum outlines, warm upper-left key light, bright clustered colors. Make each friend legible at 24 pixels using a strong recognizable silhouette, a compact chunky head and body, simple two-pixel eyes, tiny friendly smile, and a clear dominant palette with rich material accents. Draw crisp square pixel clusters, compact full body in front or slight three-quarter view with the eyes facing gently toward viewer-left. Keep feet and tails within cells. Keep each design at comparable visual weight. One isolated friend per specified cell on genuine alpha. Transparent gutters on all four sides, no writing, base pet, logos, outer glow, scenery, ground shadow, borders or visible grid lines. 3 equal columns by 2 equal rows. Use a 3:2 canvas aspect ratio. The cells must have exactly 6 isolated sprites, occupying around 65–75% of each cell's width so gutters are clean. Place the subjects in this exact row-major order:\nRow 1, column 1. Velvet Moth. Perched dusty lilac moth with two chunky folded luna wings, cream wing spots, near-black eyes and two curved plum antennae.\nRow 1, column 2. Teapot Snail. Short peach garden snail with a rounded moss-green glazed teapot shell with a small clear handle and lid, dark eyes on short stalks. One integrated character.\nRow 1, column 3. Candle Fox. Seated fox cub with a cream blaze and burnt-orange ears, a big curled tail with pale strawberry-blond tip, amber eyes and stubby dark paws.\nRow 2, column 1. Pocket Otter. Seated cocoa-brown otter pup with a cream belly, two tiny glossy paws holding one teal scallop shell, a short tail and large cheek pixels.\nRow 2, column 2. Mint Axolotl. Tiny pale mint axolotl with three bold coral gills on each side, low four-footed body and a short green tail arcing toward the viewer-right, no aquarium.\nRow 2, column 3. Button Puffin. Upright navy baby puffin with chunky ivory chest and cheek, sunrise orange triangle beak and two short tangerine feet."
+    },
+    {
+      "output": "atlases/friends-c.png",
+      "transparentBackground": true,
+      "columns": 2,
+      "rows": 2,
+      "items": [
+        "friend_jelly",
+        "friend_turtle",
+        "friend_manta",
+        "friend_firefly"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas for Cloudy, an original cozy desktop pet game. Draw six or four tiny, expressive collectible animal and creature companions for a desktop mascot. Hand-placed 32-bit late-90s game pixel art, bold stepped deep-plum outlines, warm upper-left key light, bright clustered colors. Make each friend legible at 24 pixels using a strong recognizable silhouette, a compact chunky head and body, simple two-pixel eyes, tiny friendly smile, and a clear dominant palette with rich material accents. Draw crisp square pixel clusters, compact full body in front or slight three-quarter view with the eyes facing gently toward viewer-left. Keep feet and tails within cells. Keep each design at comparable visual weight. One isolated friend per specified cell on genuine alpha. Transparent gutters on all four sides, no writing, base pet, logos, outer glow, scenery, ground shadow, borders or visible grid lines. 2 equal columns by 2 equal rows. Use a 2:2 canvas aspect ratio. The cells must have exactly 4 isolated sprites, occupying around 65–75% of each cell's width so gutters are clean. Place the subjects in this exact row-major order:\nRow 1, column 1. Jelly Lantern. Floating periwinkle jellyfish with a translucent pink-domed head, two dark eyes, warm yellow highlight and three short lavender ribbons beneath a broad cap, no loose bubbles.\nRow 1, column 2. Lighthouse Turtle. A tiny deep-sea green turtle with a carefully integrated coral lighthouse cap on top of its low ivory shell, four flippers and a friendly cream chin, no scene.\nRow 2, column 1. Paper Manta. An indigo pocket manta in a clearly readable broad kite silhouette with pale blue wing tips, curled short tail and cream belly edge. Friendly two-pixel face, entire animal visible.\nRow 2, column 2. Amber Firefly. A chubby copper-orange firefly with a large glowing pale gold abdomen, dark face and two moss-green wings neatly spread, a few ivory pixels on the tips. Keep actual glow hard-edged and integrated."
+    },
+    {
+      "output": "atlases/auras-a.png",
+      "transparentBackground": true,
+      "columns": 2,
+      "rows": 2,
+      "items": [
+        "aura_arcane",
+        "aura_stars",
+        "aura_waves",
+        "aura_moon"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas of loop-ready EQUIPPABLE MAGIC EFFECTS for Cloudy, an original cozy desktop pet game. Every sprite is a different airy wreath of luminous PIXEL ART particles around a central empty zone where a separate pet will stand. Draw each wreath viewed front-on as a wide 5:3 ellipse that arcs loosely over and around the pet. Preserve a wide, fully transparent empty hole (at least the middle 50% of effect width and middle 42% of height), and leave the area between major effect details transparent too. Build each wreath from four to seven clean stepped shapes, visible at 48 px, with an understated 2–3 step luminosity ramp and one bright anchor shape. Retain a clean recognizable silhouette with no fog, background, tinted inner disk, floor platform, heavy blur, text, logos, borders, drawn grid or pet. Keep the six or four sprites fully distinct with clean transparent gutters. 2 equal columns by 2 equal rows. Use a 2:2 canvas aspect ratio. The cells must have exactly 4 isolated sprites, occupying around 65–75% of each cell's width so gutters are clean. Place the subjects in this exact row-major order:\nRow 1, column 1. Arcane. Four segmented lilac and amber spell arcs, one pale gold four-point charm high left, spaced tiny diamond and open-circle rune shapes with no legible lettering.\nRow 1, column 2. Starfield. Thin tilted ultramarine orbital track in two arcs, five distinct large cold-cyan and pale-gold stars, one short cold-cyan comet trace high right, avoid a filled disc.\nRow 2, column 1. Tide. Two deep turquoise curling wave crests with ivory seafoam and airy teal arcs framing the bottom left and bottom right, three bright separate bubbles above.\nRow 2, column 2. Moonlight. One pale moon-silver crescent high right, two periwinkle clouds of small sharp pixels at the lower outer corners, one cool-white glint high left and sweeping indigo night arcs."
+    },
+    {
+      "output": "atlases/auras-b.png",
+      "transparentBackground": true,
+      "columns": 3,
+      "rows": 2,
+      "items": [
+        "aura_aurora",
+        "aura_ember",
+        "aura_dew",
+        "aura_bloom",
+        "aura_frost",
+        "aura_honey"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas of loop-ready EQUIPPABLE MAGIC EFFECTS for Cloudy, an original cozy desktop pet game. Every sprite is a different airy wreath of luminous PIXEL ART particles around a central empty zone where a separate pet will stand. Draw each wreath viewed front-on as a wide 5:3 ellipse that arcs loosely over and around the pet. Preserve a wide, fully transparent empty hole (at least the middle 50% of effect width and middle 42% of height), and leave the area between major effect details transparent too. Build each wreath from four to seven clean stepped shapes, visible at 48 px, with an understated 2–3 step luminosity ramp and one bright anchor shape. Retain a clean recognizable silhouette with no fog, background, tinted inner disk, floor platform, heavy blur, text, logos, borders, drawn grid or pet. Keep the six or four sprites fully distinct with clean transparent gutters. 3 equal columns by 2 equal rows. Use a 3:2 canvas aspect ratio. The cells must have exactly 6 isolated sprites, occupying around 65–75% of each cell's width so gutters are clean. Place the subjects in this exact row-major order:\nRow 1, column 1. Aurora Ribbon. One mint-to-lilac folded pixel ribbon looping overhead in two widely spaced wisps, two tidy pale mint cross glints below.\nRow 1, column 2. Copper Ember. Two narrow upward-sweeping terracotta trails, three isolated honey-and-rust embers, one joined bright flame-shaped spark toward the upper left.\nRow 1, column 3. Morning Dew. Three translucent-looking aquamarine teardrops, one moss-green curved leaf on either side, a few bright pale highlights. Emphasize separated dewdrop silhouettes and an open center.\nRow 2, column 1. Petal Drift. Five windblown wild-rose petals with warm ivory highlights arranged in an open diagonal swirl, one cluster of three adjacent tiny buds paired with leaf pixels, airy transparent center.\nRow 2, column 2. Frost Lace. One bold six-point icy crystal high left, two pale-blue half snowflakes at the edges and angled threads of arctic cyan crystal pixels, middle remains empty.\nRow 2, column 3. Honey Halo. An open broken oval of polished amber hexagon fragments and a pair of softly colored honey droplet shapes, one warm ivory sparkle, no solid honeycomb sheet."
+    },
+    {
+      "output": "atlases/auras-c.png",
+      "transparentBackground": true,
+      "columns": 2,
+      "rows": 2,
+      "items": [
+        "aura_dusk",
+        "aura_firefly",
+        "aura_prism",
+        "aura_thunder"
+      ],
+      "prompt": "Use case: stylized-concept. Create one transparent PNG sprite atlas of loop-ready EQUIPPABLE MAGIC EFFECTS for Cloudy, an original cozy desktop pet game. Every sprite is a different airy wreath of luminous PIXEL ART particles around a central empty zone where a separate pet will stand. Draw each wreath viewed front-on as a wide 5:3 ellipse that arcs loosely over and around the pet. Preserve a wide, fully transparent empty hole (at least the middle 50% of effect width and middle 42% of height), and leave the area between major effect details transparent too. Build each wreath from four to seven clean stepped shapes, visible at 48 px, with an understated 2–3 step luminosity ramp and one bright anchor shape. Retain a clean recognizable silhouette with no fog, background, tinted inner disk, floor platform, heavy blur, text, logos, borders, drawn grid or pet. Keep the six or four sprites fully distinct with clean transparent gutters. 2 equal columns by 2 equal rows. Use a 2:2 canvas aspect ratio. The cells must have exactly 4 isolated sprites, occupying around 65–75% of each cell's width so gutters are clean. Place the subjects in this exact row-major order:\nRow 1, column 1. Velvet Dusk. One soft stepped plum cloud drift at bottom-left and another at upper-right, wine and raspberry shading, with a quiet coral horizon accent and one gold pinprick.\nRow 1, column 2. Firefly Circle. Six widely spaced yellow-green light motes and two tiny organic olive arcs suggesting an uneven circular flight path. No insect bodies. Crisp lit centers with a deep olive rim for small-size legibility.\nRow 2, column 1. Prism Wake. Three broken beveled rainbow facets with distinct coral, aqua, rose and honey interiors, two compact lens-shaped lavender glints, empty center and gaps between shards.\nRow 2, column 2. Quiet Thunder. Two short slate-blue cloud clusters across the top sides, one small angular buttery-gold bolt near top right and three pale cyan rain ticks at the peripheral corners, avoid any large flash.",
+      "cleanupPrompt": "Use case: background-extraction. The referenced PNG is the edit target. Return a new transparent PNG ready to slice into a 2 by 2 Cloudy inventory atlas. Keep its FOUR specific pixel-art designs in their original quadrants and their current sizes. Top left raspberry clouds and a gold star, top right chartreuse firefly stars, bottom left three iridescent prism shards and two lilac stars, bottom right slate clouds with a little yellow bolt and cyan rain ticks. Remove all milky white veils, bloom, soft haloes and shadow fades. Keep only the outlined crisp colored pixel shapes themselves. The transparent regions must have 0% opacity: fully clear outside the silhouettes, fully clear at the central hole of every effect, and fully clear in the horizontal and vertical gutters. Bake in no white, dark, pastel, or checkerboard backdrop. No haze. Even in the source areas that look white behind the designs, use genuine zero-alpha transparency. Preserve outlines, colors and the distinctive stepped pixel borders."
+    }
+  ],
+  "fitReference": {
+    "refs": [
+      "assets/pets/ref/tangerine.png",
+      "assets/store/premium/sprites/wizard_hat.png",
+      "assets/store/premium/sprites/round_glasses.png",
+      "assets/store/premium/sprites/wand.png",
+      "assets/store/premium/sprites/owl.png"
+    ],
+    "output": "wizard-try-on.png",
+    "prompt": "Use case: compositing. Make a single clean, front-on try-on illustration for the Cloudy pixel-art desktop pet, specifically the Wizard School outfit. Image 1 is the edit target and the exact original orange Cloudy/Tangerine Bun identity. Maintain the rounded orange body silhouette, dark plum step outlines, peach highlights, two dark tall oval eyes, two coral round cheeks, small mouth and little feet from Image 1. Images 2 through 5 are the actual store accessory artwork to fit onto the pet, with their designs and colors preserved. Image 2 is the aubergine wizard hat; seat its brim on the head above the eyes so it covers the cream curl. Image 3 is the pair of clear warm-brass round glasses; center the rings around the two eyes and keep the face readable through them. Image 4 is the lilac star wand; Cloudy's small hand on the viewer's right holds its base so the star points up and outward. Image 5 is a small aubergine-and-cream owl; place it independently on viewer-left next to the pet, with its feet on the same line, about one-third of the pet body height. Draw one lilac-and-gold spell aura: four loosely connected segments of lilac and brass pixel arcs framing the outside of Cloudy, one gold four-point charm high left and three spaced tiny lilac diamond runes. Airy transparent negative space surrounds each shape and shows through the aura's middle. Position the spell arc behind Cloudy and preserve the pet's readable face. Treat the accessories as a deliberately positioned outfitting composite. Keep all new parts in the original stepped clustered pixel style, with crisp edges. Retain transparent negative space outside the discrete silhouettes. Frame the whole group together in one large centered composition with generous padding. Single pet, single owl, single wand, no card, no text, no interface, no box, no watermark."
+  }
+}

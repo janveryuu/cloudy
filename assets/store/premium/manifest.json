@@ -1,0 +1,1840 @@
+{
+  "schemaVersion": 1,
+  "sections": {
+    "wear": {
+      "redesigns": 21,
+      "additions": 10
+    },
+    "friends": {
+      "redesigns": 6,
+      "additions": 10
+    },
+    "auras": {
+      "redesigns": 4,
+      "additions": 10
+    }
+  },
+  "items": [
+    {
+      "id": "party_hat",
+      "name": "Party hat",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/party_hat.png",
+      "size": [
+        356,
+        447
+      ],
+      "sourceAtlas": "atlases/wear-head-a.png",
+      "sourceRect": [
+        83,
+        37,
+        356,
+        447
+      ],
+      "placement": {
+        "width": 10.5,
+        "pivot": [
+          0.5,
+          0.92
+        ]
+      }
+    },
+    {
+      "id": "beanie",
+      "name": "Cozy beanie",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/beanie.png",
+      "size": [
+        419,
+        428
+      ],
+      "sourceAtlas": "atlases/wear-head-a.png",
+      "sourceRect": [
+        551,
+        44,
+        419,
+        428
+      ],
+      "placement": {
+        "width": 16,
+        "pivot": [
+          0.5,
+          0.89
+        ]
+      }
+    },
+    {
+      "id": "flower_crown",
+      "name": "Flower crown",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/flower_crown.png",
+      "size": [
+        464,
+        263
+      ],
+      "sourceAtlas": "atlases/wear-head-a.png",
+      "sourceRect": [
+        1040,
+        127,
+        464,
+        263
+      ],
+      "placement": {
+        "width": 16.4,
+        "pivot": [
+          0.5,
+          0.56
+        ]
+      }
+    },
+    {
+      "id": "headphones",
+      "name": "Headphones",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/headphones.png",
+      "size": [
+        457,
+        393
+      ],
+      "sourceAtlas": "atlases/wear-head-a.png",
+      "sourceRect": [
+        31,
+        568,
+        457,
+        393
+      ],
+      "placement": {
+        "width": 21,
+        "pivot": [
+          0.5,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": "crown",
+      "name": "Tiny crown",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/crown.png",
+      "size": [
+        409,
+        289
+      ],
+      "sourceAtlas": "atlases/wear-head-a.png",
+      "sourceRect": [
+        561,
+        617,
+        409,
+        289
+      ],
+      "placement": {
+        "width": 10.4,
+        "pivot": [
+          0.5,
+          0.9
+        ]
+      }
+    },
+    {
+      "id": "wizard_hat",
+      "name": "Wizard hat",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/wizard_hat.png",
+      "size": [
+        474,
+        413
+      ],
+      "sourceAtlas": "atlases/wear-head-a.png",
+      "sourceRect": [
+        1030,
+        553,
+        474,
+        413
+      ],
+      "placement": {
+        "width": 16.2,
+        "pivot": [
+          0.5,
+          0.88
+        ]
+      }
+    },
+    {
+      "id": "pilot_helmet",
+      "name": "Pilot helmet",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/pilot_helmet.png",
+      "size": [
+        483,
+        433
+      ],
+      "sourceAtlas": "atlases/wear-head-b.png",
+      "sourceRect": [
+        24,
+        49,
+        483,
+        433
+      ],
+      "placement": {
+        "width": 23,
+        "pivot": [
+          0.5,
+          0.43
+        ]
+      }
+    },
+    {
+      "id": "pirate_hat",
+      "name": "Pirate hat",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/pirate_hat.png",
+      "size": [
+        498,
+        312
+      ],
+      "sourceAtlas": "atlases/wear-head-b.png",
+      "sourceRect": [
+        519,
+        109,
+        498,
+        312
+      ],
+      "placement": {
+        "width": 17.8,
+        "pivot": [
+          0.5,
+          0.85
+        ]
+      }
+    },
+    {
+      "id": "ninja_band",
+      "name": "Ninja band",
+      "slot": "head",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/ninja_band.png",
+      "size": [
+        488,
+        191
+      ],
+      "sourceAtlas": "atlases/wear-head-b.png",
+      "sourceRect": [
+        1040,
+        209,
+        488,
+        191
+      ],
+      "placement": {
+        "width": 20,
+        "pivot": [
+          0.39,
+          0.33
+        ]
+      }
+    },
+    {
+      "id": "rainbell_hood",
+      "name": "Rainbell hood",
+      "slot": "head",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/rainbell_hood.png",
+      "size": [
+        498,
+        429
+      ],
+      "sourceAtlas": "atlases/wear-head-b.png",
+      "sourceRect": [
+        11,
+        554,
+        498,
+        429
+      ],
+      "placement": {
+        "width": 23.6,
+        "pivot": [
+          0.5,
+          0.43
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 4
+      }
+    },
+    {
+      "id": "comet_clip",
+      "name": "Comet clip",
+      "slot": "head",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/comet_clip.png",
+      "size": [
+        398,
+        248
+      ],
+      "sourceAtlas": "atlases/wear-head-b.png",
+      "sourceRect": [
+        566,
+        646,
+        398,
+        248
+      ],
+      "placement": {
+        "width": 6.4,
+        "pivot": [
+          0.36,
+          0.54
+        ],
+        "offset": [
+          4.3,
+          -1.8
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "common",
+        "price": 80,
+        "minLevel": 2
+      }
+    },
+    {
+      "id": "tea_garden_bonnet",
+      "name": "Tea garden bonnet",
+      "slot": "head",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/tea_garden_bonnet.png",
+      "size": [
+        493,
+        403
+      ],
+      "sourceAtlas": "atlases/wear-head-b.png",
+      "sourceRect": [
+        1027,
+        562,
+        493,
+        403
+      ],
+      "placement": {
+        "width": 23.2,
+        "pivot": [
+          0.5,
+          0.43
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 7
+      }
+    },
+    {
+      "id": "round_glasses",
+      "name": "Round glasses",
+      "slot": "face",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/round_glasses.png",
+      "size": [
+        414,
+        201
+      ],
+      "sourceAtlas": "atlases/wear-face.png",
+      "sourceRect": [
+        48,
+        178,
+        414,
+        201
+      ],
+      "placement": {
+        "width": 12.7,
+        "pivot": [
+          0.5,
+          0.52
+        ]
+      }
+    },
+    {
+      "id": "sunglasses",
+      "name": "Sunglasses",
+      "slot": "face",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/sunglasses.png",
+      "size": [
+        455,
+        163
+      ],
+      "sourceAtlas": "atlases/wear-face.png",
+      "sourceRect": [
+        537,
+        194,
+        455,
+        163
+      ],
+      "placement": {
+        "width": 13.2,
+        "pivot": [
+          0.5,
+          0.49
+        ]
+      }
+    },
+    {
+      "id": "eyepatch",
+      "name": "Eyepatch",
+      "slot": "face",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/eyepatch.png",
+      "size": [
+        458,
+        252
+      ],
+      "sourceAtlas": "atlases/wear-face.png",
+      "sourceRect": [
+        1050,
+        137,
+        458,
+        252
+      ],
+      "placement": {
+        "width": 16,
+        "pivot": [
+          0.51,
+          0.48
+        ]
+      }
+    },
+    {
+      "id": "ninja_mask",
+      "name": "Ninja mask",
+      "slot": "face",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/ninja_mask.png",
+      "size": [
+        448,
+        170
+      ],
+      "sourceAtlas": "atlases/wear-face.png",
+      "sourceRect": [
+        32,
+        706,
+        448,
+        170
+      ],
+      "placement": {
+        "width": 14,
+        "pivot": [
+          0.5,
+          0.48
+        ],
+        "offset": [
+          0,
+          3.1
+        ]
+      }
+    },
+    {
+      "id": "aurora_visor",
+      "name": "Aurora visor",
+      "slot": "face",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/aurora_visor.png",
+      "size": [
+        472,
+        190
+      ],
+      "sourceAtlas": "atlases/wear-face.png",
+      "sourceRect": [
+        528,
+        677,
+        472,
+        190
+      ],
+      "placement": {
+        "width": 13.9,
+        "pivot": [
+          0.5,
+          0.51
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 8
+      }
+    },
+    {
+      "id": "constellation_freckles",
+      "name": "Constellation freckles",
+      "slot": "face",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/constellation_freckles.png",
+      "size": [
+        433,
+        139
+      ],
+      "sourceAtlas": "atlases/wear-face.png",
+      "sourceRect": [
+        1060,
+        704,
+        433,
+        139
+      ],
+      "placement": {
+        "width": 14.9,
+        "pivot": [
+          0.5,
+          0.55
+        ],
+        "offset": [
+          0,
+          2.7
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 3
+      }
+    },
+    {
+      "id": "coffee",
+      "name": "Takeaway coffee",
+      "slot": "hands",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/coffee.png",
+      "size": [
+        266,
+        371
+      ],
+      "sourceAtlas": "atlases/wear-hands.png",
+      "sourceRect": [
+        99,
+        43,
+        266,
+        371
+      ],
+      "placement": {
+        "width": 5.7,
+        "pivot": [
+          0.26,
+          0.62
+        ]
+      }
+    },
+    {
+      "id": "wand",
+      "name": "Star wand",
+      "slot": "hands",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/wand.png",
+      "size": [
+        291,
+        416
+      ],
+      "sourceAtlas": "atlases/wear-hands.png",
+      "sourceRect": [
+        532,
+        12,
+        291,
+        416
+      ],
+      "placement": {
+        "width": 6.1,
+        "pivot": [
+          0.29,
+          0.84
+        ]
+      }
+    },
+    {
+      "id": "lightsword",
+      "name": "Light blade",
+      "slot": "hands",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/lightsword.png",
+      "size": [
+        237,
+        413
+      ],
+      "sourceAtlas": "atlases/wear-hands.png",
+      "sourceRect": [
+        990,
+        15,
+        237,
+        413
+      ],
+      "placement": {
+        "width": 5.4,
+        "pivot": [
+          0.29,
+          0.84
+        ]
+      }
+    },
+    {
+      "id": "cutlass",
+      "name": "Wooden cutlass",
+      "slot": "hands",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/cutlass.png",
+      "size": [
+        280,
+        413
+      ],
+      "sourceAtlas": "atlases/wear-hands.png",
+      "sourceRect": [
+        1409,
+        15,
+        280,
+        413
+      ],
+      "placement": {
+        "width": 6.2,
+        "pivot": [
+          0.29,
+          0.84
+        ]
+      }
+    },
+    {
+      "id": "shuriken",
+      "name": "Paper shuriken",
+      "slot": "hands",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/shuriken.png",
+      "size": [
+        378,
+        368
+      ],
+      "sourceAtlas": "atlases/wear-hands.png",
+      "sourceRect": [
+        40,
+        470,
+        378,
+        368
+      ],
+      "placement": {
+        "width": 5,
+        "pivot": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": "pocket_lantern",
+      "name": "Pocket lantern",
+      "slot": "hands",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/pocket_lantern.png",
+      "size": [
+        286,
+        416
+      ],
+      "sourceAtlas": "atlases/wear-hands.png",
+      "sourceRect": [
+        521,
+        453,
+        286,
+        416
+      ],
+      "placement": {
+        "width": 5.7,
+        "pivot": [
+          0.5,
+          0.13
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 4
+      }
+    },
+    {
+      "id": "cloud_tea",
+      "name": "Cloud tea",
+      "slot": "hands",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/cloud_tea.png",
+      "size": [
+        408,
+        328
+      ],
+      "sourceAtlas": "atlases/wear-hands.png",
+      "sourceRect": [
+        904,
+        502,
+        408,
+        328
+      ],
+      "placement": {
+        "width": 6.6,
+        "pivot": [
+          0.84,
+          0.6
+        ],
+        "offset": [
+          1,
+          0
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "common",
+        "price": 80,
+        "minLevel": 1
+      }
+    },
+    {
+      "id": "field_notebook",
+      "name": "Field notebook",
+      "slot": "hands",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/field_notebook.png",
+      "size": [
+        363,
+        399
+      ],
+      "sourceAtlas": "atlases/wear-hands.png",
+      "sourceRect": [
+        1369,
+        469,
+        363,
+        399
+      ],
+      "placement": {
+        "width": 6.4,
+        "pivot": [
+          0.23,
+          0.68
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "common",
+        "price": 80,
+        "minLevel": 2
+      }
+    },
+    {
+      "id": "cape",
+      "name": "Hero cape",
+      "slot": "back",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/cape.png",
+      "size": [
+        467,
+        426
+      ],
+      "sourceAtlas": "atlases/wear-back.png",
+      "sourceRect": [
+        28,
+        59,
+        467,
+        426
+      ],
+      "placement": {
+        "width": 23,
+        "pivot": [
+          0.5,
+          0.4
+        ],
+        "offset": [
+          0,
+          -1
+        ]
+      }
+    },
+    {
+      "id": "wings",
+      "name": "Angel wings",
+      "slot": "back",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/wings.png",
+      "size": [
+        503,
+        297
+      ],
+      "sourceAtlas": "atlases/wear-back.png",
+      "sourceRect": [
+        517,
+        109,
+        503,
+        297
+      ],
+      "placement": {
+        "width": 33,
+        "pivot": [
+          0.5,
+          0.57
+        ]
+      }
+    },
+    {
+      "id": "jetpack",
+      "name": "Jetpack",
+      "slot": "back",
+      "section": "wear",
+      "status": "redesign",
+      "image": "sprites/jetpack.png",
+      "size": [
+        417,
+        405
+      ],
+      "sourceAtlas": "atlases/wear-back.png",
+      "sourceRect": [
+        1067,
+        64,
+        417,
+        405
+      ],
+      "placement": {
+        "width": 29.5,
+        "pivot": [
+          0.5,
+          0.59
+        ]
+      }
+    },
+    {
+      "id": "moth_wings",
+      "name": "Quilted moth wings",
+      "slot": "back",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/moth_wings.png",
+      "size": [
+        499,
+        378
+      ],
+      "sourceAtlas": "atlases/wear-back.png",
+      "sourceRect": [
+        10,
+        582,
+        499,
+        378
+      ],
+      "placement": {
+        "width": 29,
+        "pivot": [
+          0.5,
+          0.42
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "legendary",
+        "price": 900,
+        "minLevel": 12
+      }
+    },
+    {
+      "id": "weather_satchel",
+      "name": "Weather satchel",
+      "slot": "back",
+      "section": "wear",
+      "status": "addition",
+      "image": "sprites/weather_satchel.png",
+      "size": [
+        449,
+        392
+      ],
+      "sourceAtlas": "atlases/wear-back.png",
+      "sourceRect": [
+        518,
+        562,
+        449,
+        392
+      ],
+      "placement": {
+        "width": 13,
+        "pivot": [
+          0.51,
+          0.44
+        ],
+        "offset": [
+          -7.2,
+          1.4
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 5
+      }
+    },
+    {
+      "id": "kitten",
+      "name": "Kitten",
+      "slot": "friend",
+      "section": "friends",
+      "status": "redesign",
+      "image": "sprites/kitten.png",
+      "size": [
+        438,
+        433
+      ],
+      "sourceAtlas": "atlases/friends-a.png",
+      "sourceRect": [
+        50,
+        40,
+        438,
+        433
+      ],
+      "placement": {
+        "width": 8.5,
+        "pivot": [
+          0.51,
+          0.95
+        ],
+        "mode": "ground"
+      }
+    },
+    {
+      "id": "duckling",
+      "name": "Duckling",
+      "slot": "friend",
+      "section": "friends",
+      "status": "redesign",
+      "image": "sprites/duckling.png",
+      "size": [
+        390,
+        441
+      ],
+      "sourceAtlas": "atlases/friends-a.png",
+      "sourceRect": [
+        560,
+        45,
+        390,
+        441
+      ],
+      "placement": {
+        "width": 8.1,
+        "pivot": [
+          0.54,
+          0.95
+        ],
+        "mode": "ground"
+      }
+    },
+    {
+      "id": "owl",
+      "name": "Owl",
+      "slot": "friend",
+      "section": "friends",
+      "status": "redesign",
+      "image": "sprites/owl.png",
+      "size": [
+        428,
+        431
+      ],
+      "sourceAtlas": "atlases/friends-a.png",
+      "sourceRect": [
+        1054,
+        54,
+        428,
+        431
+      ],
+      "placement": {
+        "width": 8.3,
+        "pivot": [
+          0.49,
+          0.95
+        ],
+        "mode": "ground"
+      }
+    },
+    {
+      "id": "robot",
+      "name": "Robot buddy",
+      "slot": "friend",
+      "section": "friends",
+      "status": "redesign",
+      "image": "sprites/robot.png",
+      "size": [
+        391,
+        438
+      ],
+      "sourceAtlas": "atlases/friends-a.png",
+      "sourceRect": [
+        46,
+        536,
+        391,
+        438
+      ],
+      "placement": {
+        "width": 8.2,
+        "pivot": [
+          0.49,
+          0.95
+        ],
+        "mode": "ground"
+      }
+    },
+    {
+      "id": "parrot",
+      "name": "Parrot",
+      "slot": "friend",
+      "section": "friends",
+      "status": "redesign",
+      "image": "sprites/parrot.png",
+      "size": [
+        451,
+        417
+      ],
+      "sourceAtlas": "atlases/friends-a.png",
+      "sourceRect": [
+        532,
+        549,
+        451,
+        417
+      ],
+      "placement": {
+        "width": 8.8,
+        "pivot": [
+          0.48,
+          0.95
+        ],
+        "mode": "ground"
+      }
+    },
+    {
+      "id": "frog",
+      "name": "Frog",
+      "slot": "friend",
+      "section": "friends",
+      "status": "redesign",
+      "image": "sprites/frog.png",
+      "size": [
+        437,
+        330
+      ],
+      "sourceAtlas": "atlases/friends-a.png",
+      "sourceRect": [
+        1054,
+        631,
+        437,
+        330
+      ],
+      "placement": {
+        "width": 9.2,
+        "pivot": [
+          0.49,
+          0.95
+        ],
+        "mode": "ground"
+      }
+    },
+    {
+      "id": "friend_moth",
+      "name": "Velvet Moth",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_moth.png",
+      "size": [
+        438,
+        380
+      ],
+      "sourceAtlas": "atlases/friends-b.png",
+      "sourceRect": [
+        50,
+        70,
+        438,
+        380
+      ],
+      "placement": {
+        "width": 8.9,
+        "pivot": [
+          0.46,
+          0.52
+        ],
+        "mode": "hover"
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 6
+      }
+    },
+    {
+      "id": "friend_snail",
+      "name": "Teapot Snail",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_snail.png",
+      "size": [
+        459,
+        381
+      ],
+      "sourceAtlas": "atlases/friends-b.png",
+      "sourceRect": [
+        544,
+        69,
+        459,
+        381
+      ],
+      "placement": {
+        "width": 10,
+        "pivot": [
+          0.5,
+          0.95
+        ],
+        "mode": "ground"
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 3
+      }
+    },
+    {
+      "id": "friend_fox",
+      "name": "Candle Fox",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_fox.png",
+      "size": [
+        452,
+        448
+      ],
+      "sourceAtlas": "atlases/friends-b.png",
+      "sourceRect": [
+        1035,
+        6,
+        452,
+        448
+      ],
+      "placement": {
+        "width": 8.8,
+        "pivot": [
+          0.5,
+          0.95
+        ],
+        "mode": "ground"
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 7
+      }
+    },
+    {
+      "id": "friend_otter",
+      "name": "Pocket Otter",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_otter.png",
+      "size": [
+        419,
+        431
+      ],
+      "sourceAtlas": "atlases/friends-b.png",
+      "sourceRect": [
+        50,
+        542,
+        419,
+        431
+      ],
+      "placement": {
+        "width": 8.8,
+        "pivot": [
+          0.48,
+          0.95
+        ],
+        "mode": "ground"
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 4
+      }
+    },
+    {
+      "id": "friend_axolotl",
+      "name": "Mint Axolotl",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_axolotl.png",
+      "size": [
+        524,
+        360
+      ],
+      "sourceAtlas": "atlases/friends-b.png",
+      "sourceRect": [
+        497,
+        586,
+        524,
+        360
+      ],
+      "placement": {
+        "width": 10.3,
+        "pivot": [
+          0.48,
+          0.64
+        ],
+        "mode": "hover"
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 4
+      }
+    },
+    {
+      "id": "friend_puffin",
+      "name": "Button Puffin",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_puffin.png",
+      "size": [
+        388,
+        432
+      ],
+      "sourceAtlas": "atlases/friends-b.png",
+      "sourceRect": [
+        1078,
+        541,
+        388,
+        432
+      ],
+      "placement": {
+        "width": 8,
+        "pivot": [
+          0.48,
+          0.95
+        ],
+        "mode": "ground"
+      },
+      "proposedCatalog": {
+        "rarity": "common",
+        "price": 80,
+        "minLevel": 2
+      }
+    },
+    {
+      "id": "friend_jelly",
+      "name": "Jelly Lantern",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_jelly.png",
+      "size": [
+        483,
+        503
+      ],
+      "sourceAtlas": "atlases/friends-c.png",
+      "sourceRect": [
+        86,
+        88,
+        483,
+        503
+      ],
+      "placement": {
+        "width": 7.9,
+        "pivot": [
+          0.5,
+          0.54
+        ],
+        "mode": "hover"
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 8
+      }
+    },
+    {
+      "id": "friend_turtle",
+      "name": "Lighthouse Turtle",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_turtle.png",
+      "size": [
+        530,
+        544
+      ],
+      "sourceAtlas": "atlases/friends-c.png",
+      "sourceRect": [
+        656,
+        55,
+        530,
+        544
+      ],
+      "placement": {
+        "width": 9.7,
+        "pivot": [
+          0.48,
+          0.95
+        ],
+        "mode": "ground"
+      },
+      "proposedCatalog": {
+        "rarity": "legendary",
+        "price": 900,
+        "minLevel": 12
+      }
+    },
+    {
+      "id": "friend_manta",
+      "name": "Paper Manta",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_manta.png",
+      "size": [
+        580,
+        440
+      ],
+      "sourceAtlas": "atlases/friends-c.png",
+      "sourceRect": [
+        27,
+        692,
+        580,
+        440
+      ],
+      "placement": {
+        "width": 10.5,
+        "pivot": [
+          0.5,
+          0.56
+        ],
+        "mode": "hover"
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 7
+      }
+    },
+    {
+      "id": "friend_firefly",
+      "name": "Amber Firefly",
+      "slot": "friend",
+      "section": "friends",
+      "status": "addition",
+      "image": "sprites/friend_firefly.png",
+      "size": [
+        579,
+        413
+      ],
+      "sourceAtlas": "atlases/friends-c.png",
+      "sourceRect": [
+        643,
+        719,
+        579,
+        413
+      ],
+      "placement": {
+        "width": 8.1,
+        "pivot": [
+          0.5,
+          0.54
+        ],
+        "mode": "hover"
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 5
+      }
+    },
+    {
+      "id": "aura_arcane",
+      "name": "Arcane aura",
+      "slot": "aura",
+      "section": "auras",
+      "status": "redesign",
+      "image": "sprites/aura_arcane.png",
+      "size": [
+        548,
+        369
+      ],
+      "sourceAtlas": "atlases/auras-a.png",
+      "sourceRect": [
+        39,
+        136,
+        548,
+        369
+      ],
+      "placement": {
+        "width": 39,
+        "pivot": [
+          0.5,
+          0.52
+        ]
+      }
+    },
+    {
+      "id": "aura_stars",
+      "name": "Starfield aura",
+      "slot": "aura",
+      "section": "auras",
+      "status": "redesign",
+      "image": "sprites/aura_stars.png",
+      "size": [
+        587,
+        364
+      ],
+      "sourceAtlas": "atlases/auras-a.png",
+      "sourceRect": [
+        638,
+        136,
+        587,
+        364
+      ],
+      "placement": {
+        "width": 40,
+        "pivot": [
+          0.5,
+          0.52
+        ]
+      }
+    },
+    {
+      "id": "aura_waves",
+      "name": "Tide aura",
+      "slot": "aura",
+      "section": "auras",
+      "status": "redesign",
+      "image": "sprites/aura_waves.png",
+      "size": [
+        583,
+        375
+      ],
+      "sourceAtlas": "atlases/auras-a.png",
+      "sourceRect": [
+        19,
+        743,
+        583,
+        375
+      ],
+      "placement": {
+        "width": 40,
+        "pivot": [
+          0.5,
+          0.52
+        ]
+      }
+    },
+    {
+      "id": "aura_moon",
+      "name": "Moonlight aura",
+      "slot": "aura",
+      "section": "auras",
+      "status": "redesign",
+      "image": "sprites/aura_moon.png",
+      "size": [
+        589,
+        369
+      ],
+      "sourceAtlas": "atlases/auras-a.png",
+      "sourceRect": [
+        642,
+        744,
+        589,
+        369
+      ],
+      "placement": {
+        "width": 39,
+        "pivot": [
+          0.5,
+          0.51
+        ]
+      }
+    },
+    {
+      "id": "aura_aurora",
+      "name": "Aurora Ribbon",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_aurora.png",
+      "size": [
+        464,
+        304
+      ],
+      "sourceAtlas": "atlases/auras-b.png",
+      "sourceRect": [
+        27,
+        103,
+        464,
+        304
+      ],
+      "placement": {
+        "width": 39,
+        "pivot": [
+          0.5,
+          0.54
+        ],
+        "offset": [
+          0,
+          -1.2
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "legendary",
+        "price": 900,
+        "minLevel": 12
+      }
+    },
+    {
+      "id": "aura_ember",
+      "name": "Copper Ember",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_ember.png",
+      "size": [
+        471,
+        297
+      ],
+      "sourceAtlas": "atlases/auras-b.png",
+      "sourceRect": [
+        527,
+        104,
+        471,
+        297
+      ],
+      "placement": {
+        "width": 38,
+        "pivot": [
+          0.5,
+          0.5
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 4
+      }
+    },
+    {
+      "id": "aura_dew",
+      "name": "Morning Dew",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_dew.png",
+      "size": [
+        473,
+        306
+      ],
+      "sourceAtlas": "atlases/auras-b.png",
+      "sourceRect": [
+        1032,
+        94,
+        473,
+        306
+      ],
+      "placement": {
+        "width": 37,
+        "pivot": [
+          0.5,
+          0.52
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "common",
+        "price": 80,
+        "minLevel": 2
+      }
+    },
+    {
+      "id": "aura_bloom",
+      "name": "Petal Drift",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_bloom.png",
+      "size": [
+        459,
+        300
+      ],
+      "sourceAtlas": "atlases/auras-b.png",
+      "sourceRect": [
+        23,
+        606,
+        459,
+        300
+      ],
+      "placement": {
+        "width": 39,
+        "pivot": [
+          0.5,
+          0.5
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 3
+      }
+    },
+    {
+      "id": "aura_frost",
+      "name": "Frost Lace",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_frost.png",
+      "size": [
+        466,
+        337
+      ],
+      "sourceAtlas": "atlases/auras-b.png",
+      "sourceRect": [
+        527,
+        582,
+        466,
+        337
+      ],
+      "placement": {
+        "width": 39,
+        "pivot": [
+          0.5,
+          0.53
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 7
+      }
+    },
+    {
+      "id": "aura_honey",
+      "name": "Honey Halo",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_honey.png",
+      "size": [
+        486,
+        296
+      ],
+      "sourceAtlas": "atlases/auras-b.png",
+      "sourceRect": [
+        1032,
+        613,
+        486,
+        296
+      ],
+      "placement": {
+        "width": 39,
+        "pivot": [
+          0.5,
+          0.51
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 5
+      }
+    },
+    {
+      "id": "aura_dusk",
+      "name": "Velvet Dusk",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_dusk.png",
+      "size": [
+        576,
+        354
+      ],
+      "sourceAtlas": "atlases/auras-c.png",
+      "sourceRect": [
+        35,
+        154,
+        576,
+        354
+      ],
+      "placement": {
+        "width": 39,
+        "pivot": [
+          0.5,
+          0.52
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 8
+      }
+    },
+    {
+      "id": "aura_firefly",
+      "name": "Firefly Circle",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_firefly.png",
+      "size": [
+        484,
+        357
+      ],
+      "sourceAtlas": "atlases/auras-c.png",
+      "sourceRect": [
+        685,
+        151,
+        484,
+        357
+      ],
+      "placement": {
+        "width": 38,
+        "pivot": [
+          0.5,
+          0.5
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "rare",
+        "price": 200,
+        "minLevel": 4
+      }
+    },
+    {
+      "id": "aura_prism",
+      "name": "Prism Wake",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_prism.png",
+      "size": [
+        518,
+        378
+      ],
+      "sourceAtlas": "atlases/auras-c.png",
+      "sourceRect": [
+        46,
+        757,
+        518,
+        378
+      ],
+      "placement": {
+        "width": 38,
+        "pivot": [
+          0.5,
+          0.51
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "legendary",
+        "price": 900,
+        "minLevel": 13
+      }
+    },
+    {
+      "id": "aura_thunder",
+      "name": "Quiet Thunder",
+      "slot": "aura",
+      "section": "auras",
+      "status": "addition",
+      "image": "sprites/aura_thunder.png",
+      "size": [
+        559,
+        340
+      ],
+      "sourceAtlas": "atlases/auras-c.png",
+      "sourceRect": [
+        661,
+        752,
+        559,
+        340
+      ],
+      "placement": {
+        "width": 39,
+        "pivot": [
+          0.5,
+          0.55
+        ],
+        "offset": [
+          0,
+          -1.2
+        ]
+      },
+      "proposedCatalog": {
+        "rarity": "epic",
+        "price": 450,
+        "minLevel": 9
+      }
+    }
+  ],
+  "effects": [
+    {
+      "id": "fx_jet_exhaust",
+      "uses": [
+        "jetpack"
+      ],
+      "image": "sprites/fx_jet_exhaust.png",
+      "size": [
+        232,
+        403
+      ],
+      "sourceAtlas": "atlases/wear-back.png",
+      "sourceRect": [
+        1158,
+        550,
+        232,
+        403
+      ],
+      "placement": {
+        "width": 1.4,
+        "pivot": [
+          0.5,
+          0.08
+        ]
+      },
+      "nozzlePivots": [
+        [
+          0.2,
+          0.96
+        ],
+        [
+          0.8,
+          0.96
+        ]
+      ]
+    }
+  ]
+}

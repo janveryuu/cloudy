@@ -1,8 +1,10 @@
-import { memo, useId, type CSSProperties } from "react";
+import { memo, useId, useRef, type CSSProperties } from "react";
 import type { Particle, Pose } from "./engine";
 import type { PetKind } from "./types";
 import { effortProfile } from "./effort";
-import { AuraLayer, BackLayer, FaceLayer, FriendLayer, HandsLayer, HeadLayer, slotOf, type Slot } from "./Accessories";
+import { AuraLayer, FriendLayer, HandsLayer, WornLayer, hidesTuft, slotOf, type Slot } from "./Accessories";
+import { reactionOf, triggerOf, MOTIONS, type Ctx } from "./items/motion";
+import type { PetAction } from "./types";
 import { LOOK_NAME, RIGS, lookFor, type ClassicLook } from "./sprites/looks";
 import { SpritePet, anchorsOf } from "./sprites/SpritePet";
 
@@ -30,6 +32,8 @@ export interface CloudyPetProps {
   kind?: PetKind;
   /** Classic pet's look; used when kind is "mochi". Defaults to Vanilla Bun. */
   classic?: ClassicLook | string | null;
+  /** Store try-on: play this item's reaction once, starting at pose time `since`. */
+  reaction?: { id: string; since: number } | null;
 }
 
 export const CloudyPet = memo(function CloudyPet({
@@ -41,6 +45,7 @@ export const CloudyPet = memo(function CloudyPet({
   equipped = [],
   kind = "cloudy",
   classic,
+  reaction = null,
 }: CloudyPetProps) {
   const look = lookFor(kind, classic);
   const rig = RIGS[look];
@@ -50,8 +55,8 @@ export const CloudyPet = memo(function CloudyPet({
     const slot = slotOf(id);
     if (slot) wear[slot] = id;
   }
-  const moving = pose.action !== "idle" && pose.action !== "sleep";
   const uid = useId().replace(/:/g, "");
+  const history = useActionHistory(pose.action);
   // Swimmers never touch the ground: they hover and drift.
   const hover = rig.hover ? -2.2 + Math.sin(pose.time * 1.8) * 0.9 * (pose.reducedMotion ? 0.35 : 1) : 0;
   const lift = Math.max(0, -(pose.bob + hover));
@@ -59,6 +64,19 @@ export const CloudyPet = memo(function CloudyPet({
   const typing =
     pose.action === "type" ||
     (pose.action === "agent-work" && pose.agentStatus === "writing");
+
+  // Item motion: one shared trigger per frame, each item picks its own reaction.
+  const triggers = triggerOf(pose.action, history, typing);
+  const dv = pose.action === "drag" ? Math.max(-1, Math.min(1, pose.dragVX / 800)) : 0;
+  const ctxFor = (id: string | undefined): Ctx | null => {
+    if (!id || pose.reducedMotion) return null;
+    const select = reaction && reaction.id === id ? pose.time - reaction.since : null;
+    return { t: pose.time, p: reactionOf(MOTIONS[id], triggers, pose.actionTime, select), dv, sleep: pose.action === "sleep", typing };
+  };
+  // Held props rest beside the keyboard while typing.
+  const paw = typing
+    ? { x: anchors.hand.x + 1.6, y: anchors.hand.y + 1.2 }
+    : { x: anchors.hand.x + (pose.arms[1] ?? 0) * 0.6, y: anchors.hand.y - (pose.arms[1] ?? 0) * 3.2 };
 
   const b = anchors.box;
   const pad = 0.6;
@@ -92,7 +110,7 @@ export const CloudyPet = memo(function CloudyPet({
         opacity={0.16 * shadowScale}
       />
 
-      <AuraLayer id={wear.aura} pose={pose} />
+      <AuraLayer id={wear.aura} a={anchors} ctx={ctxFor(wear.aura)} uid={uid} lift={pose.bob + hover} />
 
       {/* Effort aura */}
       {pose.auraStrength > 0.01 && (
@@ -113,21 +131,16 @@ export const CloudyPet = memo(function CloudyPet({
 
       <g transform={`translate(${pose.shakeX} ${pose.bob + hover})`}>
         <g transform={`rotate(${pose.tilt} 0 8) translate(0 8) scale(${pose.squashX} ${pose.squashY}) translate(0 -8)`}>
-          {wear.back && (
-            <g transform={`translate(${anchors.back.x} ${anchors.back.y}) scale(${anchors.back.k})`}>
-              <BackLayer id={wear.back} t={pose.time} moving={moving} />
-            </g>
-          )}
+          <WornLayer slot="back" id={wear.back} a={anchors} ctx={ctxFor(wear.back)} uid={uid} />
           <SpritePet
             look={look}
             pose={pose}
-            hide={wear.head ? rig.hatHides : undefined}
-            faceLayer={wear.face ? <FaceLayer id={wear.face} /> : undefined}
-            headLayer={wear.head ? <HeadLayer id={wear.head} t={pose.time} /> : undefined}
+            hide={hidesTuft(wear.head) ? rig.hatHides : undefined}
+            faceLayer={wear.face ? <WornLayer slot="face" id={wear.face} a={anchors} ctx={ctxFor(wear.face)} uid={uid} /> : undefined}
+            headLayer={wear.head ? <WornLayer slot="head" id={wear.head} a={anchors} ctx={ctxFor(wear.head)} uid={uid} /> : undefined}
           />
-          {pose.action !== "drink" && (
-            <HandsLayer id={wear.hands} t={pose.time} arm={pose.arms[1] ?? 0} x={anchors.hand.x} y={anchors.hand.y} />
-          )}
+          {/* Drinking water takes the paw from the held prop. */}
+          {pose.action !== "drink" && <HandsLayer id={wear.hands} x={paw.x} y={paw.y} ctx={ctxFor(wear.hands)} uid={uid} />}
 
           {pose.sweat && (
             <path
@@ -145,7 +158,7 @@ export const CloudyPet = memo(function CloudyPet({
         <StatusProp pose={pose} accent={pose.auraColor} />
       </g>
 
-      <FriendLayer id={wear.friend} t={pose.time} />
+      <FriendLayer id={wear.friend} a={anchors} ctx={ctxFor(wear.friend)} uid={uid} lag={pose.reducedMotion ? 0 : -dv * 1.5} />
       <Orbs pose={pose} front />
 
       {pose.agentStatus === "needs-you" && <Bell angle={pose.bell} />}
@@ -157,6 +170,12 @@ export const CloudyPet = memo(function CloudyPet({
   );
 });
 
+/** The action before the current one (for "on release" reactions). */
+function useActionHistory(action: PetAction): PetAction | null {
+  const ref = useRef<{ now: PetAction; prev: PetAction | null }>({ now: action, prev: null });
+  if (ref.current.now !== action) ref.current = { now: action, prev: ref.current.now };
+  return ref.current.prev;
+}
 
 // ------------------------------------------------------------------ props
 

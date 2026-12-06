@@ -71,7 +71,7 @@ interface SpritePetProps {
   pose: Pose;
   /** Parts to hide (e.g. a curl under a hat). */
   hide?: readonly string[];
-  /** Accessories drawn in the classic pet frame, moved onto this pet's head and face. */
+  /** Accessories in pet units (placed on anchorsOf(look)); they ride the head. */
   headLayer?: ReactNode;
   faceLayer?: ReactNode;
 }
@@ -83,11 +83,10 @@ export function SpritePet({ look, pose, hide = [], headLayer, faceLayer }: Sprit
   const xf = rig.motion(motionOf(pose));
   const order = pose.action === "sleep" && rig.sleepOrder ? rig.sleepOrder : rig.order;
   const parent = rig.parent ?? {};
-  const a = anchorsOf(look);
   const accessories = (
     <>
-      {faceLayer && <g transform={`translate(${a.face.x} ${a.face.y}) scale(${a.face.k}) translate(0 1.6)`}>{faceLayer}</g>}
-      {headLayer && <g transform={`translate(${a.head.x} ${a.head.y}) scale(${a.head.k}) translate(0 7)`}>{headLayer}</g>}
+      {faceLayer}
+      {headLayer}
     </>
   );
   // Accessories ride the face's parent so a moving head carries its hat.

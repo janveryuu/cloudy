@@ -1,6 +1,0 @@
-{
-  "source": "Generated with OpenAI Codex image generation (codex exec), 2026-11-30",
-  "prompt": "assets/prompts/farm-01-background.md",
-  "original": "assets/raw/farm/farm-background.png (1600x1001, not committed)",
-  "processing": "ffmpeg libwebp quality 82"
-}
