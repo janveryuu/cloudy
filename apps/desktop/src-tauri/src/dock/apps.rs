@@ -447,6 +447,12 @@ pub fn force_foreground(hwnd: isize) {
     platform::activate(hwnd);
 }
 
+/// Let process `pid` take the foreground (e.g. a tray app opening its menu)
+/// even though the dock, which got the click, never activates.
+pub fn grant_foreground(pid: u32) {
+    platform::grant_foreground(pid);
+}
+
 /// Primary mouse button held (respects swapped buttons).
 pub fn button_held() -> bool {
     platform::button_held()
@@ -793,6 +799,19 @@ mod platform {
         }
     }
 
+    pub fn grant_foreground(pid: u32) {
+        use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+        // A masked Alt tap (Alt + an unassigned key) makes this process the last
+        // to receive input, which is what Windows requires before it may pass the
+        // foreground on; the unassigned key keeps apps' menu bars from lighting up.
+        let mask = VIRTUAL_KEY(0xE8);
+        // SAFETY: synthetic key events tagged as ours, then a plain permission call.
+        unsafe {
+            SendInput(&[key(VK_MENU, false), key(mask, false), key(mask, true), key(VK_MENU, true)], std::mem::size_of::<INPUT>() as i32);
+            let _ = AllowSetForegroundWindow(pid);
+        }
+    }
+
     pub fn activate(hwnd: isize) {
         let h = HWND(hwnd as *mut _);
         // SAFETY: window calls on a handle that may have gone away; all fail safely.
@@ -922,6 +941,7 @@ mod platform {
         Err("The dock is only available on Windows.".into())
     }
     pub fn activate(_: isize) {}
+    pub fn grant_foreground(_: u32) {}
     pub fn button_held() -> bool {
         false
     }
