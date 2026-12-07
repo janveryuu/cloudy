@@ -173,7 +173,7 @@ export function LauncherWindow() {
         <div className="min-h-0 flex-1 overflow-y-auto px-3">
           <AnimatePresence mode="popLayout" initial={false}>
             {query.trim() ? (
-              <motion.ul key="results" role="listbox" aria-label="Apps" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}>
+              <motion.ul key="results" role="listbox" aria-label={t("launcher.apps")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}>
                 {index === null &&
                   Array.from({ length: 5 }, (_, i) => (
                     <li key={i} className="flex h-11 items-center gap-3 px-2">
@@ -337,7 +337,7 @@ function ResultRow({ app, selected, onHover, onOpen }: { app: IndexedApp; select
         type="button"
         onMouseEnter={onHover}
         onClick={onOpen}
-        className="flex h-11 w-full items-center gap-3 rounded-[12px] px-2 text-left text-[13.5px] font-medium outline-none"
+        className="flex h-11 w-full items-center gap-3 rounded-[12px] px-2 text-start text-[13.5px] font-medium outline-none"
         style={{ background: selected ? "var(--d-hover)" : undefined }}
       >
         {icon ? <img src={icon} alt="" className="h-7 w-7" draggable={false} /> : <span className={icon === undefined ? "dock-skeleton h-7 w-7" : "h-7 w-7 rounded-[8px]"} style={icon === null ? { background: "var(--d-well)" } : undefined} />}
@@ -390,7 +390,7 @@ function Toggle({
       disabled={disabled || busy}
       title={note}
       onClick={() => onChange(!on)}
-      className="flex h-12 items-center gap-2.5 rounded-[14px] px-3 text-left text-[12.5px] font-semibold outline-none transition-[background-color,color,transform] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+      className="flex h-12 items-center gap-2.5 rounded-[14px] px-3 text-start text-[12.5px] font-semibold outline-none transition-[background-color,color,transform] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
       style={{
         background: on ? "var(--d-accent)" : "var(--d-well)",
         color: on ? "var(--d-on-accent)" : undefined,
@@ -408,7 +408,7 @@ function ActionTile({ label, icon, onClick }: { label: string; icon: React.React
     <button
       type="button"
       onClick={onClick}
-      className="flex h-12 items-center gap-2.5 rounded-[14px] px-3 text-left text-[12.5px] font-semibold outline-none transition-[background-color,transform] hover:bg-[var(--d-hover)] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+      className="flex h-12 items-center gap-2.5 rounded-[14px] px-3 text-start text-[12.5px] font-semibold outline-none transition-[background-color,transform] hover:bg-[var(--d-hover)] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
       style={{ background: "var(--d-well)" }}
     >
       <span aria-hidden>{icon}</span>

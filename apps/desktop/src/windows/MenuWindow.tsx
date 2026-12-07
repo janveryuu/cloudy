@@ -263,7 +263,7 @@ function MenuItem({ icon, label, onClick, chevron }: { icon: ReactNode; label: s
           {icon}
         </span>
         {label}
-        {chevron && <ChevronRight size={16} className="ml-auto text-muted" aria-hidden />}
+        {chevron && <ChevronRight size={16} className="ms-auto text-muted" aria-hidden />}
       </button>
     </li>
   );
@@ -353,12 +353,12 @@ function DockView() {
                 role="radio"
                 aria-checked={active}
                 onClick={() => set("dock.theme", t.id)}
-                className={`flex w-full flex-col gap-1.5 rounded-[12px] p-2 text-left transition-[background-color,transform] active:scale-[0.98] ${active ? "bg-accent-soft" : "hover:bg-surface-2"}`}
+                className={`flex w-full flex-col gap-1.5 rounded-[12px] p-2 text-start transition-[background-color,transform] active:scale-[0.98] ${active ? "bg-accent-soft" : "hover:bg-surface-2"}`}
               >
                 <DockPreview fill={t.fill} well={t.well} text={t.text} glass={t.id === "glass"} />
                 <span className="flex items-center gap-1 text-[0.76rem] font-semibold">
                   {t.label}
-                  {active && <Check size={13} className="ml-auto text-accent" aria-hidden />}
+                  {active && <Check size={13} className="ms-auto text-accent" aria-hidden />}
                 </span>
               </button>
             </li>
@@ -455,7 +455,7 @@ function PetView() {
                 set("pet.main", k);
                 set("pet.name", PET_LABEL[k].name);
               }}
-              className={`flex h-12 w-full items-center gap-3 rounded-[10px] px-2.5 text-left transition-colors ${
+              className={`flex h-12 w-full items-center gap-3 rounded-[10px] px-2.5 text-start transition-colors ${
                 settings["pet.main"] === k ? "bg-accent-soft" : "hover:bg-surface-2"
               }`}
             >
@@ -532,7 +532,7 @@ function LangView() {
             }`}
           >
             {l.id === "auto" ? t("lang.auto") : l.label}
-            {current === l.id && <Check size={15} className="ml-auto text-accent" aria-hidden />}
+            {current === l.id && <Check size={15} className="ms-auto text-accent" aria-hidden />}
           </button>
         </li>
       ))}

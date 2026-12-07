@@ -37,7 +37,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("dock.startFit", "fill"),
     ("dock.playerDetached", "0"),
     ("dock.playerPos", ""),
-    ("dock.autohide", "0"),
+    ("dock.autohide", "1"),
     ("dock.winkey", "1"),
     ("dock.capture", "1"),
     ("dock.clear", "0"),
@@ -48,6 +48,9 @@ pub const KEYS: &[(&str, &str)] = &[
 
 /// Keys the core writes but the UI may only read.
 const INTERNAL: &[&str] = &["dock.taskbarHidden", "dock.taskbarState", "dock.seeded"];
+
+/// UI languages (`LANG_IDS` in src/lib/i18n.ts) plus "auto".
+const LANG_IDS: &[&str] = &["auto", "en", "fil", "es", "fr", "de", "pt", "it", "tr", "ru", "ja", "ko", "zh", "ar", "he"];
 
 /// Dock theme ids; must match DOCK_THEMES in src/dock/themes.ts.
 const DOCK_THEME_IDS: &[&str] = &["oat", "obsidian", "porcelain", "cobalt", "amethyst", "teal", "lagoon", "rose", "tangerine", "glass"];
@@ -73,6 +76,7 @@ pub fn settings_get(app: AppHandle) -> serde_json::Map<String, serde_json::Value
 /// Settings with a fixed set of choices; anything else is rejected.
 fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
     match key {
+        "lang" => Some(LANG_IDS),
         "pet.main" => Some(&["cloudy", "puff", "nova", "mochi"]),
         "pet.classic" => Some(&["vanilla", "seal", "pup", "turtle", "mouse"]),
         "app.mode" => Some(&["both", "pet", "island"]),
@@ -209,6 +213,15 @@ mod tests {
             assert!(ui.contains(&format!("id: \"{id}\"")), "{id} missing from dock/themes.ts");
         }
         assert_eq!(ui.matches("    id: \"").count(), super::DOCK_THEME_IDS.len(), "dock/themes.ts has a theme the core doesn't know");
+    }
+
+    #[test]
+    fn lang_ids_match_the_ui() {
+        let ui = include_str!("../../src/lib/i18n.ts");
+        let start = ui.find("export const LANG_IDS = [").expect("LANG_IDS list");
+        let list = &ui[start..start + ui[start..].find("] as const").expect("end of LANG_IDS")];
+        let ids: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+        assert_eq!(ids, super::LANG_IDS[1..].to_vec(), "i18n.ts LANG_IDS and settings.rs disagree");
     }
 
     #[test]

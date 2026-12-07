@@ -12,10 +12,10 @@ import { isTauri } from "../lib/agents";
 import { DOCK_THEMES, dockTheme, glassVariant, hexToRgb, themeVars, type DockTheme } from "./themes";
 import { wallMapping, type ShapeState } from "./LiquidShape";
 import { BUMP_LIFT, DockEngine } from "./engine";
-import { useDockApps, useDockStats, useOverlayCursor, useOverlayPress, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
+import { useDockApps, useDockStats, useOverlayCursor, useOverlayPress, usePrefersReducedMotion, useTrayIcons, type CursorPayload, type DockApp, type TrayItem } from "./useDock";
 import { AppIcon } from "./AppIcon";
 import { StartSlot } from "./StartSlot";
-import { Clock, MusicPill, SearchField, ShowDesktop, StatPills, useArtTint } from "./Widgets";
+import { Clock, MusicPill, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint } from "./Widgets";
 
 /** Gap between the bar and the bottom of the screen (CSS px). */
 const BOTTOM_GAP = 8;
@@ -25,6 +25,8 @@ const MENU_W = 236;
 const HIDE_SHIFT = BAR_H + BOTTOM_GAP + 24;
 /** Pointer travel that turns a press on the music pill into a detach. */
 const DETACH_PX = 12;
+/** How long the cursor must be away before an auto-hidden bar slides off. */
+const HIDE_DELAY_MS = 600;
 
 type T = (k: StringKey, v?: Record<string, string | number>) => string;
 
@@ -51,7 +53,11 @@ function withAmbience(t: DockTheme, art: [number, number, number] | null): DockT
   return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
 }
 
-type MenuSpec = { kind: "app"; app: DockApp; x: number } | { kind: "start"; x: number } | { kind: "bar"; x: number };
+type MenuSpec = { kind: "app"; app: DockApp; x: number } | { kind: "start"; x: number } | { kind: "bar"; x: number } | { kind: "tray"; x: number };
+
+/** Tray popover: icons per row and cell size (CSS px). */
+const TRAY_COLS = 5;
+const TRAY_CELL = 40;
 
 interface WallpaperInfo {
   hasImage: boolean;
@@ -66,6 +72,7 @@ export function DockWindow() {
   const t = useT();
   const apps = useDockApps();
   const stats = useDockStats();
+  const tray = useTrayIcons();
   const { media, send } = useMedia();
   const reducedMotion = usePrefersReducedMotion();
   const [wallLuma, setWallLuma] = useState(0.4);
@@ -91,7 +98,9 @@ export function DockWindow() {
   /** Distance from the window bottom to the bar's top edge (for menus/tooltips). */
   const [barTopFromBottom, setBarTopFromBottom] = useState(BOTTOM_GAP + BAR_H);
   const [hiddenState, setHidden] = useState(false);
-  const hidden = autohide && hiddenState;
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  const keepShown = !!menu || dragging || launcherOpen;
+  const hidden = autohide && hiddenState && !keepShown;
   const stageRef = useRef<HTMLDivElement>(null);
 
   // ------------------------------------------------------------- renderer
@@ -132,6 +141,25 @@ export function DockWindow() {
     void invoke("set_hitboxes", { hitboxes: boxes }).catch(() => undefined);
   }, [engine, dragging, hidden]);
 
+  // Where each icon sits (as if showing), so a window minimised from its title
+  // bar can pour into the right one. Coalesced: layout settles in bursts.
+  const iconsTimer = useRef(0);
+  const publishIcons = useCallback(() => {
+    if (!isTauri() || iconsTimer.current) return;
+    iconsTimer.current = window.setTimeout(() => {
+      iconsTimer.current = 0;
+      const dy = stageRef.current?.getBoundingClientRect().top ?? 0;
+      const rects: [string, [number, number, number, number]][] = [];
+      barRef.current?.querySelectorAll<HTMLElement>("[data-app-id]").forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width > 8) rects.push([el.dataset.appId!, [r.left + 4, r.top - dy + 4, r.width - 8, r.height - 8]]);
+      });
+      void invoke("dock_icon_rects", { rects }).catch(() => undefined);
+    }, 160);
+  }, []);
+  useEffect(() => publishIcons(), [apps, publishIcons]);
+  useEffect(() => () => window.clearTimeout(iconsTimer.current), []);
+
   // The shape follows the content on every frame it changes (incl. while
   // icons animate in or out), so outline and content never drift apart.
   useLayoutEffect(() => {
@@ -145,6 +173,7 @@ export function DockWindow() {
       engine.setRect(r.left, r.top - dy, r.right, r.bottom - dy);
       setBarTopFromBottom(Math.round(window.innerHeight - (r.top - dy)));
       publishHitboxes();
+      publishIcons();
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -154,7 +183,7 @@ export function DockWindow() {
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [engine, publishHitboxes]);
+  }, [engine, publishHitboxes, publishIcons]);
 
   useEffect(() => {
     publishHitboxes();
@@ -162,26 +191,61 @@ export function DockWindow() {
 
   // ------------------------------------------------------------- auto-hide
   const hideTimer = useRef(0);
-  const keepShown = !!menu || dragging;
+  const lastCursor = useRef<CursorPayload | null>(null);
+  const armHide = useCallback(() => {
+    if (hideTimer.current) return;
+    hideTimer.current = window.setTimeout(() => {
+      hideTimer.current = 0;
+      setHidden(true);
+    }, HIDE_DELAY_MS);
+  }, []);
   const onEdge = useCallback(
     (p: CursorPayload) => {
+      lastCursor.current = p;
       if (!autohide) return;
       const s = engine.shape;
-      const atEdge = p.y >= window.innerHeight - 3;
-      const overBar = p.x >= s.x0 - 24 && p.x <= s.x1 + 24 && p.y >= s.y0 - 40;
-      if (atEdge || overBar || keepShown) {
+      const onScreen = p.x >= 0 && p.x <= window.innerWidth;
+      const atEdge = onScreen && p.y >= window.innerHeight - 3;
+      const overBar = p.x >= s.x0 - 24 && p.x <= s.x1 + 24 && p.y >= s.y0 - 40 && p.y <= window.innerHeight + 2;
+      if (atEdge || keepShown || (overBar && !hiddenState)) {
         window.clearTimeout(hideTimer.current);
         hideTimer.current = 0;
         if (atEdge || keepShown) setHidden(false);
-      } else if (!hideTimer.current) {
-        hideTimer.current = window.setTimeout(() => {
-          hideTimer.current = 0;
-          setHidden(true);
-        }, 700);
+      } else {
+        armHide();
       }
     },
-    [autohide, engine, keepShown],
+    [autohide, engine, keepShown, hiddenState, armHide],
   );
+  // A menu or the launcher just closed: tuck away again unless the cursor is on the bar.
+  useEffect(() => {
+    if (!autohide || keepShown) return;
+    const p = lastCursor.current;
+    const s = engine.shape;
+    const overBar = !!p && p.x >= s.x0 - 24 && p.x <= s.x1 + 24 && p.y >= s.y0 - 40;
+    if (!overBar) armHide();
+  }, [autohide, keepShown, engine, armHide]);
+  // Something pours into the dock (title-bar genie): come up, then tuck away again.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const un = listen("dock://peek", () => {
+      setHidden(false);
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = window.setTimeout(() => {
+        hideTimer.current = 0;
+        setHidden(true);
+      }, HIDE_DELAY_MS + 900);
+    });
+    return () => void un.then((f) => f());
+  }, []);
+  useEffect(() => {
+    if (!isTauri()) return;
+    const un = listen<boolean>("dock://launcher", ({ payload }) => {
+      setLauncherOpen(payload);
+      if (payload) setHidden(false);
+    });
+    return () => void un.then((f) => f());
+  }, []);
   useEffect(() => {
     if (!autohide) return;
     const first = window.setTimeout(() => setHidden(true), 1200);
@@ -342,6 +406,7 @@ export function DockWindow() {
     [set, engine],
   );
 
+  const menuWidth = menu?.kind === "tray" ? Math.min(TRAY_COLS, Math.max(tray.length, 3)) * TRAY_CELL + 12 : MENU_W;
   const vars = themeVars(theme) as CSSProperties;
   const colorfulStats = theme.id === "oat" || theme.id === "porcelain" || theme.id === "obsidian" || theme.id === "glass";
 
@@ -489,8 +554,9 @@ export function DockWindow() {
             )}
           </AnimatePresence>
 
+          {tray.length > 0 && <TrayButton open={menu?.kind === "tray"} label={t("tray.label")} onOpen={(x) => setMenu((m) => (m?.kind === "tray" ? null : { kind: "tray", x }))} />}
           <Clock onClick={() => void invoke("dock_open_notifications").catch(() => undefined)} />
-          <ShowDesktop />
+          <ShowDesktop label={t("bar.showDesktop")} />
         </div>
       </div>
       </div>
@@ -522,8 +588,8 @@ export function DockWindow() {
             className="dock-popover p-1.5"
             role="menu"
             style={{
-              width: MENU_W,
-              left: Math.min(Math.max(menu.x - MENU_W / 2, 8), window.innerWidth - MENU_W - 8),
+              width: menuWidth,
+              left: Math.min(Math.max(menu.x - menuWidth / 2, 8), window.innerWidth - menuWidth - 8),
               bottom: barTopFromBottom + 12,
               transformOrigin: "50% 100%",
             }}
@@ -536,6 +602,7 @@ export function DockWindow() {
             {menu.kind === "app" && <AppMenu t={t} app={byId.get(menu.app.id) ?? menu.app} close={closeMenu} />}
             {menu.kind === "start" && <StartMenu t={t} settings={settings} set={set} close={closeMenu} />}
             {menu.kind === "bar" && <BarMenu t={t} theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} close={closeMenu} />}
+            {menu.kind === "tray" && <TrayMenu t={t} items={tray} close={closeMenu} />}
           </motion.div>
         )}
       </AnimatePresence>
@@ -544,6 +611,64 @@ export function DockWindow() {
 }
 
 // ------------------------------------------------------------------ menus
+
+/**
+ * Other apps' tray icons. Left click acts at once (a second click within the
+ * double-click time sends a double-click); right click opens the app's menu.
+ */
+function TrayMenu({ t, items, close }: { t: T; items: TrayItem[]; close: () => void }) {
+  const [hover, setHover] = useState<TrayItem | null>(null);
+  const lastClick = useRef<{ key: string; at: number } | null>(null);
+  const closeTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  const send = (item: TrayItem, button: "left" | "right" | "double", el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    void invoke("dock_tray_click", { key: item.key, button, x: r.left + r.width / 2, y: r.top + r.height / 2 }).catch(() => undefined);
+  };
+  return (
+    <div>
+      <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(TRAY_COLS, Math.max(items.length, 3))}, ${TRAY_CELL}px)` }}>
+        {items.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="menuitem"
+            aria-label={item.tip || t("tray.unnamed")}
+            className="dock-item"
+            style={{ width: TRAY_CELL, height: TRAY_CELL - 4 }}
+            onPointerEnter={() => setHover(item)}
+            onPointerLeave={() => setHover((h) => (h?.key === item.key ? null : h))}
+            onClick={(e) => {
+              const now = performance.now();
+              const prev = lastClick.current;
+              window.clearTimeout(closeTimer.current);
+              if (prev && prev.key === item.key && now - prev.at < 420) {
+                lastClick.current = null;
+                send(item, "double", e.currentTarget);
+                close();
+                return;
+              }
+              lastClick.current = { key: item.key, at: now };
+              send(item, "left", e.currentTarget);
+              closeTimer.current = window.setTimeout(close, 420);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              send(item, "right", e.currentTarget);
+              close();
+            }}
+          >
+            {item.icon && <img src={item.icon} alt="" width={20} height={20} draggable={false} className="pointer-events-none block" style={{ width: 20, height: 20 }} />}
+          </button>
+        ))}
+      </div>
+      <div className="truncate px-1.5 pt-1 text-[11.5px] font-medium" style={{ opacity: 0.65, minHeight: 18 }}>
+        {hover ? hover.tip || t("tray.unnamed") : t("tray.hint")}
+      </div>
+    </div>
+  );
+}
 
 function MenuItem({ icon, label, onClick, disabled, checked }: { icon?: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; checked?: boolean }) {
   return (

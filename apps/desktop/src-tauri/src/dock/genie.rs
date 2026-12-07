@@ -7,12 +7,18 @@
 //!    turned off for it, and the overlay warps the image into the dock icon.
 //!
 //! Restore plays the cached image in reverse and shows the real window at the
-//! end. Windows minimised from their title bar restore normally (there is no
-//! image of them to animate).
+//! end.
+//!
+//! Title-bar minimise: a light poll of the left button (no hooks) hit-tests the
+//! window under a fresh press. On its minimise button, the window is captured
+//! and the overlay pre-painted over it ("hold"), with Windows' own animation
+//! turned off. If the window minimises within a moment of the release, the
+//! overlay pours it into its dock icon; otherwise everything is undone.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::ipc::Response;
@@ -35,11 +41,21 @@ struct Play {
     seq: u64,
     hwnd: isize,
     restore: bool,
+    /// Title-bar minimise: paint, then wait for `go` (the real minimise).
+    hold: bool,
+    /// The overlay has painted its first frame.
+    ready: bool,
+    /// The real window minimised; animate as soon as the overlay is ready.
+    go: bool,
 }
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 static CACHE: Mutex<Vec<Frame>> = Mutex::new(Vec::new());
 static CURRENT: Mutex<Option<Play>> = Mutex::new(None);
+/// Each dock window's icon rects (dock app id, physical screen rect).
+type IconRects = HashMap<String, Vec<(String, Target)>>;
+static ICON_RECTS: Mutex<Option<IconRects>> = Mutex::new(None);
+static WATCHING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +67,7 @@ struct PlayEvent {
     /// Source (window) and target (icon) rects in overlay CSS px: x, y, w, h.
     from: [f64; 4],
     to: [f64; 4],
+    hold: bool,
 }
 
 /// Icon rectangle in physical screen px.
@@ -102,7 +119,7 @@ fn to_css(r: [f64; 4], origin: (i32, i32), scale: f64) -> [f64; 4] {
     [(r[0] - origin.0 as f64) / scale, (r[1] - origin.1 as f64) / scale, r[2] / scale, r[3] / scale]
 }
 
-fn start(app: &AppHandle<Wry>, hwnd: isize, target: Target, restore: bool) -> bool {
+fn start(app: &AppHandle<Wry>, hwnd: isize, target: Target, restore: bool, hold: bool) -> bool {
     let Ok(w) = ensure(app) else { return false };
     let Some((origin, scale)) = cover_monitor(app, &w, target) else { return false };
     let (width, height, rect) = {
@@ -121,7 +138,7 @@ fn start(app: &AppHandle<Wry>, hwnd: isize, target: Target, restore: bool) -> bo
         return false;
     }
     let seq = SEQ.fetch_add(1, Ordering::SeqCst) + 1;
-    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Play { seq, hwnd, restore });
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Play { seq, hwnd, restore, hold, ready: false, go: false });
     let ev = PlayEvent {
         seq,
         restore,
@@ -129,50 +146,63 @@ fn start(app: &AppHandle<Wry>, hwnd: isize, target: Target, restore: bool) -> bo
         height,
         from: to_css([rect[0] as f64, rect[1] as f64, rect[2] as f64, rect[3] as f64], origin, scale),
         to: to_css([target.x, target.y, target.w, target.h], origin, scale),
+        hold,
     };
     let _ = w.show();
     let _ = app.emit_to(LABEL, "genie://play", ev);
-    // Safety net: if the overlay never answers, don't leave the window stuck.
-    let app2 = app.clone();
+    if !hold {
+        safety_net(app, seq);
+    }
+    true
+}
+
+/// If the overlay never answers, don't leave the window stuck.
+fn safety_net(app: &AppHandle<Wry>, seq: u64) {
+    let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1500));
         let stale = CURRENT.lock().ok().and_then(|c| c.as_ref().map(|p| p.seq == seq)).unwrap_or(false);
         if stale {
-            finish(&app2, seq, true);
+            finish(&app, seq, true);
         }
     });
-    true
 }
 
 /// Minimise `hwnd` into the icon at `target` with the genie effect.
 /// Returns false when the effect can't run (caller minimises normally).
 pub fn minimize(app: &AppHandle<Wry>, hwnd: isize, target: Target) -> bool {
     let Some(frame) = platform::capture(hwnd) else { return false };
-    {
-        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        cache.retain(|f| f.hwnd != hwnd);
-        cache.push(frame);
-        if cache.len() > MAX_CACHED {
-            cache.remove(0);
-        }
-    }
-    start(app, hwnd, target, false)
+    remember(frame);
+    start(app, hwnd, target, false, false)
 }
 
 /// Restore `hwnd` out of the icon. Returns false when there's no snapshot.
 pub fn restore(app: &AppHandle<Wry>, hwnd: isize, target: Target) -> bool {
-    has_snapshot(hwnd) && start(app, hwnd, target, true)
+    has_snapshot(hwnd) && start(app, hwnd, target, true, false)
 }
 
 /// Overlay painted the first frame: now it's safe to hide the real window.
 #[tauri::command]
-pub fn genie_ready(seq: u64) {
-    let cur = CURRENT.lock().ok().and_then(|c| c.as_ref().map(|p| (p.seq, p.hwnd, p.restore)));
-    if let Some((s, hwnd, restore)) = cur {
-        if s == seq && !restore {
-            platform::minimize_instantly(hwnd);
-        }
+pub fn genie_ready(app: AppHandle, seq: u64) {
+    let cur = {
+        let mut c = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+        c.as_mut().filter(|p| p.seq == seq).map(|p| {
+            p.ready = true;
+            (p.hwnd, p.restore, p.hold, p.go)
+        })
+    };
+    match cur {
+        Some((hwnd, false, false, _)) => platform::minimize_instantly(hwnd),
+        // Title bar: the window already went while the overlay was loading.
+        Some((_, _, true, true)) => go_now(&app, seq),
+        _ => {}
     }
+}
+
+fn go_now(app: &AppHandle<Wry>, seq: u64) {
+    super::reveal(app);
+    let _ = app.emit_to(LABEL, "genie://go", seq);
+    safety_net(app, seq);
 }
 
 /// Animation finished.
@@ -193,6 +223,8 @@ fn finish(app: &AppHandle<Wry>, seq: u64, timed_out: bool) {
     if play.restore {
         platform::restore_instantly(play.hwnd);
         super::apps::force_foreground(play.hwnd);
+    } else if play.hold {
+        platform::transitions_later(play.hwnd);
     } else if timed_out {
         platform::minimize_instantly(play.hwnd);
     }
@@ -226,6 +258,154 @@ pub fn prune(alive: &[isize]) {
     }
 }
 
+fn remember(frame: Frame) {
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|f| f.hwnd != frame.hwnd);
+    cache.push(frame);
+    if cache.len() > MAX_CACHED {
+        cache.remove(0);
+    }
+}
+
+// ------------------------------------------------------------------ title-bar minimise
+
+/// A dock window reports where its icons are (CSS px, relative to the window,
+/// as if the dock were showing).
+#[tauri::command]
+pub fn dock_icon_rects(window: tauri::WebviewWindow, rects: Vec<(String, [f64; 4])>) {
+    let (Ok(p), Ok(s)) = (window.outer_position(), window.scale_factor()) else { return };
+    let list = rects
+        .into_iter()
+        .take(64)
+        .filter(|(_, r)| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0)
+        .map(|(id, r)| (id, Target { x: p.x as f64 + r[0] * s, y: p.y as f64 + r[1] * s, w: r[2] * s, h: r[3] * s }))
+        .collect();
+    let mut all = ICON_RECTS.lock().unwrap_or_else(|e| e.into_inner());
+    all.get_or_insert_with(HashMap::new).insert(window.label().to_owned(), list);
+}
+
+/// Drop rects of dock windows that closed.
+pub fn forget_rects(label: &str) {
+    if let Ok(mut all) = ICON_RECTS.lock() {
+        if let Some(m) = all.as_mut() {
+            m.remove(label);
+        }
+    }
+}
+
+/// The icon for `id` on the dock that shares a monitor with point (x, y).
+fn icon_near(app: &AppHandle<Wry>, id: &str, x: f64, y: f64) -> Option<Target> {
+    let mon = app.monitor_from_point(x, y).ok().flatten()?;
+    let (mp, ms) = (*mon.position(), *mon.size());
+    let inside = |t: &Target| {
+        let (cx, cy) = (t.x + t.w / 2.0, t.y + t.h / 2.0);
+        cx >= mp.x as f64 && cx < (mp.x + ms.width as i32) as f64 && cy >= mp.y as f64 && cy < (mp.y + ms.height as i32) as f64
+    };
+    let all = ICON_RECTS.lock().ok()?;
+    all.as_ref()?.values().flatten().find(|(i, t)| i == id && inside(t)).map(|(_, t)| *t)
+}
+
+/// Start the title-bar watcher (once). It idles cheaply while the dock or
+/// the genie setting is off.
+pub fn watch(app: &AppHandle<Wry>) {
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    let _ = std::thread::Builder::new().name("cloudy-genie-watch".into()).spawn(move || {
+        let mut was_down = true;
+        let mut on = false;
+        let mut checked: Option<Instant> = None;
+        loop {
+            if checked.is_none_or(|c| c.elapsed() >= Duration::from_secs(1)) {
+                checked = Some(Instant::now());
+                on = super::enabled() && crate::settings::get(&app, "dock.genie") != "0" && platform::animations_on();
+            }
+            if !on {
+                was_down = true;
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            std::thread::sleep(Duration::from_millis(12));
+            let down = super::apps::button_held();
+            if down && !was_down {
+                if let Some((x, y)) = super::apps::cursor() {
+                    on_press(&app, x, y);
+                }
+                // That press was followed to its end; wait for a fresh one.
+                was_down = super::apps::button_held();
+                continue;
+            }
+            was_down = down;
+        }
+    });
+}
+
+fn on_press(app: &AppHandle<Wry>, x: f64, y: f64) {
+    if CURRENT.lock().map(|c| c.is_some()).unwrap_or(true) {
+        return;
+    }
+    let Some(hwnd) = platform::min_button_at(x as i32, y as i32) else { return };
+    let Some(id) = super::apps::app_for_hwnd(hwnd) else { return };
+    let Some(target) = icon_near(app, &id, x, y) else { return };
+    // Off first: the release may come any moment now.
+    platform::transitions(hwnd, false);
+    let armed = platform::capture(hwnd).is_some_and(|f| {
+        remember(f);
+        start(app, hwnd, target, false, true)
+    });
+    if !armed {
+        platform::transitions(hwnd, true);
+        return;
+    }
+    let seq = SEQ.load(Ordering::SeqCst);
+    let pressed = Instant::now();
+    while super::apps::button_held() && pressed.elapsed() < Duration::from_secs(8) {
+        if platform::is_minimized(hwnd) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    let released = Instant::now();
+    let mut minimized = false;
+    while released.elapsed() < Duration::from_millis(300) {
+        if platform::is_minimized(hwnd) {
+            minimized = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(6));
+    }
+    if minimized {
+        let ready = {
+            let mut c = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+            c.as_mut().filter(|p| p.seq == seq).map(|p| {
+                p.go = true;
+                p.ready
+            })
+        };
+        if ready == Some(true) {
+            go_now(app, seq);
+        }
+    } else {
+        cancel(app, seq);
+        platform::transitions(hwnd, true);
+    }
+}
+
+fn cancel(app: &AppHandle<Wry>, seq: u64) {
+    {
+        let mut cur = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+        if cur.as_ref().map(|p| p.seq) != Some(seq) {
+            return;
+        }
+        *cur = None;
+    }
+    let _ = app.emit_to(LABEL, "genie://cancel", seq);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.hide();
+    }
+}
+
 #[cfg(windows)]
 mod platform {
     use super::Frame;
@@ -237,17 +417,78 @@ mod platform {
         DIB_RGB_COLORS, HGDIOBJ,
     };
     use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, ShowWindow, SW_MINIMIZE, SW_RESTORE};
+    use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetAncestor, GetWindowRect, GetWindowThreadProcessId, IsIconic, SendMessageTimeoutW, ShowWindow, SystemParametersInfoW, WindowFromPoint,
+        GA_ROOT, SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETCLIENTAREAANIMATION, SW_MINIMIZE, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        WM_NCHITTEST,
+    };
 
     const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
     /// Largest side we keep; bigger windows are animated from a scaled image.
     const MAX_SIDE: i32 = 2560;
 
-    fn transitions(h: HWND, enabled: bool) {
+    /// `WM_NCHITTEST` answer for the minimise button.
+    const HTMINBUTTON: usize = 8;
+
+    fn set_transitions(h: HWND, enabled: bool) {
         let v = BOOL(if enabled { 0 } else { 1 });
         // SAFETY: documented attribute on a top-level window; size matches BOOL.
         unsafe {
             let _ = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &v as *const BOOL as _, 4);
+        }
+    }
+
+    pub fn transitions(hwnd: isize, enabled: bool) {
+        set_transitions(HWND(hwnd as *mut _), enabled);
+    }
+
+    /// Give Windows its animation back once the minimise has settled.
+    pub fn transitions_later(hwnd: isize) {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            set_transitions(HWND(hwnd as *mut _), true);
+        });
+    }
+
+    pub fn is_minimized(hwnd: isize) -> bool {
+        // SAFETY: read-only query; a stale handle just reads false.
+        unsafe { IsIconic(HWND(hwnd as *mut _)).as_bool() }
+    }
+
+    /// Windows' "Animation effects" setting.
+    pub fn animations_on() -> bool {
+        let mut on = BOOL(1);
+        // SAFETY: writes one BOOL.
+        unsafe {
+            let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut BOOL as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+        }
+        on.as_bool()
+    }
+
+    /// The top-level window (of another app) whose minimise button is at (x, y).
+    pub fn min_button_at(x: i32, y: i32) -> Option<isize> {
+        // SAFETY: plain window queries; the hit-test is sent with a short timeout
+        // and gives up on hung windows.
+        unsafe {
+            let child = WindowFromPoint(POINT { x, y });
+            if child.is_invalid() {
+                return None;
+            }
+            let root = GetAncestor(child, GA_ROOT);
+            if root.is_invalid() {
+                return None;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(root, Some(&mut pid));
+            if pid == 0 || pid == GetCurrentProcessId() {
+                return None;
+            }
+            let lp = LPARAM((((y as i16 as u16 as u32) << 16) | (x as i16 as u16 as u32)) as isize);
+            let mut hit = 0usize;
+            let ok = SendMessageTimeoutW(root, WM_NCHITTEST, WPARAM(0), lp, SMTO_ABORTIFHUNG | SMTO_BLOCK, 40, Some(&mut hit));
+            (ok.0 != 0 && hit == HTMINBUTTON).then_some(root.0 as isize)
         }
     }
 
@@ -328,7 +569,7 @@ mod platform {
 
     pub fn minimize_instantly(hwnd: isize) {
         let h = HWND(hwnd as *mut _);
-        transitions(h, false);
+        set_transitions(h, false);
         // SAFETY: plain window command.
         unsafe {
             let _ = ShowWindow(h, SW_MINIMIZE);
@@ -336,20 +577,20 @@ mod platform {
         // Give Windows its own animation back afterwards (title-bar use etc.).
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(700));
-            transitions(HWND(hwnd as *mut _), true);
+            set_transitions(HWND(hwnd as *mut _), true);
         });
     }
 
     pub fn restore_instantly(hwnd: isize) {
         let h = HWND(hwnd as *mut _);
-        transitions(h, false);
+        set_transitions(h, false);
         // SAFETY: plain window command.
         unsafe {
             let _ = ShowWindow(h, SW_RESTORE);
         }
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(700));
-            transitions(HWND(hwnd as *mut _), true);
+            set_transitions(HWND(hwnd as *mut _), true);
         });
     }
 }
@@ -362,4 +603,15 @@ mod platform {
     }
     pub fn minimize_instantly(_: isize) {}
     pub fn restore_instantly(_: isize) {}
+    pub fn transitions(_: isize, _: bool) {}
+    pub fn transitions_later(_: isize) {}
+    pub fn is_minimized(_: isize) -> bool {
+        false
+    }
+    pub fn animations_on() -> bool {
+        false
+    }
+    pub fn min_button_at(_: i32, _: i32) -> Option<isize> {
+        None
+    }
 }

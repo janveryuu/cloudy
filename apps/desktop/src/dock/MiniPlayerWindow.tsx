@@ -71,7 +71,7 @@ export function MiniPlayerWindow() {
       <motion.div
         animate={controls}
         initial={{ scale: 1, opacity: 1 }}
-        className="absolute flex items-center gap-3 overflow-hidden rounded-[18px] pl-2.5 pr-2 text-white"
+        className="absolute flex items-center gap-3 overflow-hidden rounded-[18px] ps-2.5 pe-2 text-white"
         style={{
           left: CARD.x,
           top: CARD.y,

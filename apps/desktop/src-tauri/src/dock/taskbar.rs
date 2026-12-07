@@ -93,12 +93,12 @@ pub fn run_watchdog(args: &[String]) {
 
 #[cfg(windows)]
 mod platform {
-    use windows::core::{w, BOOL};
+    use windows::core::BOOL;
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WAIT_TIMEOUT};
-    use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+    use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
     use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, FindWindowW, GetClassNameW, IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNA,
+        EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNA,
     };
 
     fn class_of(hwnd: HWND) -> String {
@@ -112,7 +112,8 @@ mod platform {
         unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
             let out = &mut *(lparam.0 as *mut Vec<HWND>);
             let c = class_of(hwnd);
-            if c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd" {
+            // Skip Cloudy's own tray stand-in (see tray.rs).
+            if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") && !own(hwnd) {
                 out.push(hwnd);
             }
             BOOL(1)
@@ -125,9 +126,17 @@ mod platform {
         out
     }
 
+    fn own(hwnd: HWND) -> bool {
+        let mut pid = 0u32;
+        // SAFETY: writes the pid only.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        // SAFETY: no arguments.
+        pid == unsafe { GetCurrentProcessId() }
+    }
+
+    /// Explorer's taskbar (never Cloudy's tray stand-in).
     fn primary() -> Option<HWND> {
-        // SAFETY: plain lookup by class name.
-        unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.ok().filter(|h| !h.is_invalid())
+        crate::dock::tray::real_tray().map(|h| HWND(h as *mut _))
     }
 
     pub fn is_taskbar(hwnd: isize) -> bool {

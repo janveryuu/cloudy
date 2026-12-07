@@ -36,12 +36,12 @@ export function AppearancePage() {
                   role="radio"
                   aria-checked={on}
                   onClick={() => set("home.look", l.id)}
-                  className={`glass-card glass-card-hover flex flex-col gap-3 p-3.5 text-left ${on ? "!border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : ""}`}
+                  className={`glass-card glass-card-hover flex flex-col gap-3 p-3.5 text-start ${on ? "!border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : ""}`}
                 >
                   <LookSwatch look={l.id} />
                   <span className="flex items-center gap-2 text-[0.92rem] font-extrabold">
                     <Icon size={16} className="text-accent" aria-hidden /> {l.label}
-                    {on && <Check size={15} className="ml-auto text-accent" aria-hidden />}
+                    {on && <Check size={15} className="ms-auto text-accent" aria-hidden />}
                   </span>
                 </button>
               );
@@ -81,7 +81,7 @@ export function AppearancePage() {
               );
             })}
           </div>
-          <p className="mt-3 text-[0.78rem] text-muted">Language applies to the pet menu and island. Cloudy Home is in English for now.</p>
+          <p className="mt-3 text-[0.78rem] text-muted">Language applies to the pet menu, island and dock. Cloudy Home is in English for now.</p>
         </Card>
       </div>
     </div>

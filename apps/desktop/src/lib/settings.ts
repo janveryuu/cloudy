@@ -67,7 +67,7 @@ const DEFAULTS: Settings = {
   "dock.startFit": "fill",
   "dock.playerDetached": "0",
   "dock.playerPos": "",
-  "dock.autohide": "0",
+  "dock.autohide": "1",
   "dock.winkey": "1",
   "dock.capture": "1",
   "dock.clear": "0",

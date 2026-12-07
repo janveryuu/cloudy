@@ -51,6 +51,30 @@ export function useDockApps(): DockApp[] | null {
   return apps;
 }
 
+export interface TrayItem {
+  key: string;
+  tip: string;
+  icon: string | null;
+}
+
+/** Other apps' tray icons, live from the core (see tray.rs). */
+export function useTrayIcons(): TrayItem[] {
+  const [items, setItems] = useState<TrayItem[]>([]);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let alive = true;
+    invoke<TrayItem[]>("dock_tray_icons")
+      .then((t) => alive && setItems(t))
+      .catch(() => undefined);
+    const un = listen<TrayItem[]>("dock://tray", ({ payload }) => setItems(payload));
+    return () => {
+      alive = false;
+      void un.then((f) => f());
+    };
+  }, []);
+  return items;
+}
+
 export function useDockStats(): DockStats | null {
   const [stats, setStats] = useState<DockStats | null>(null);
   useEffect(() => {

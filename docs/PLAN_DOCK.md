@@ -149,3 +149,13 @@ Hardened, all of D0–D9: large (multi-session). D0–D5 are the core; D6–D9 f
 | D9 Polish | Auto-hide, dock/launcher/player strings in EN + FIL, reduced motion respected. Not done: 14 languages + RTL (needs the whole app translated and a native-speaker check), tray icons (no public API; needs a spike). |
 | Merge note | Dock windows use their own WebView2 profile with the GPU on; the rest of Cloudy keeps `--disable-gpu`. |
 
+
+## 9. Round 2 plan (2026-12-07): finish D9
+
+| Step | Work | Done when |
+|---|---|---|
+| R1 Auto-hide by default | `dock.autohide` defaults to on. The bar slides away 600 ms after the cursor leaves and comes back when the cursor touches the bottom edge of that screen. It stays up while a menu, the launcher, a drag or the tray popover is open. Win key / launcher open also reveals it. Maximised windows use the full screen (1 px reserve). | Hover-bottom reveal and hide seen on screen. |
+| R2 Tray icons | `dock/tray.rs`: a hidden top-level `Shell_TrayWnd`-class window kept above Explorer's so `Shell_NotifyIcon` (WM_COPYDATA) reaches Cloudy first. Every message is forwarded unchanged to Explorer (so Windows keeps working, incl. AppBar calls), icons are decoded (HICON → PNG) and kept in a list. `TaskbarCreated` is broadcast once so running apps re-add their icons. Dock: tray chevron opens a themed popover grid; left click / right click are delivered with the app's callback message (v0–v3 and v4 formats), with foreground rights handed over so their menus open. Removed when the dock turns off. | Real tray apps listed with icons; left and right click work. |
+| R3 Title-bar genie | Polls the left button (no hooks). On press, hit-tests the window under the cursor (`WM_NCHITTEST`, 40 ms timeout). On `HTMINBUTTON`: capture the window, turn off Windows' minimise animation for it, and pre-paint the overlay. If it minimises within 1.5 s, the overlay warps into its dock icon (icon rects are published by each dock window); otherwise everything is undone. | Title-bar minimise pours into the icon. |
+| R4 14 languages + RTL | English, Filipino, Español, Français, Deutsch, Português (Brasil), Italiano, Türkçe, Русский, 日本語, 한국어, 简体中文, العربية, עברית. Every key in every language (type-checked). `dir="rtl"` for Arabic/Hebrew: menus, launcher, settings and the dock itself mirror. Machine-written; flagged for native review. | Type check + a test that every language has every key and the same placeholders. |
+| R5 Installer | Release build (NSIS), install over the current Cloudy, launch, screenshot. | Installed build shows the dock. |

@@ -11,6 +11,8 @@ interface PlayEvent {
   height: number;
   from: [number, number, number, number];
   to: [number, number, number, number];
+  /** Title-bar minimise: paint in place, then wait for `genie://go`. */
+  hold: boolean;
 }
 
 const MIN_MS = 520;
@@ -91,6 +93,9 @@ export function GenieWindow() {
 
     let raf = 0;
     let playing = 0;
+    /** Resolves a held animation: true = go, false = cancelled. */
+    const held = new Map<number, (go: boolean) => void>();
+    const early = new Set<number>();
 
     const size = () => {
       const dpr = window.devicePixelRatio || 1;
@@ -138,7 +143,19 @@ export function GenieWindow() {
       // Two frames: the first is on screen before the real window disappears.
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       if (playing !== ev.seq) return;
-      void invoke("genie_ready", { seq: ev.seq });
+      if (ev.hold) {
+        // The real window is still there under this exact image; wait until it minimises.
+        const go = early.delete(ev.seq) || (await new Promise<boolean>((r) => {
+          held.set(ev.seq, r);
+          void invoke("genie_ready", { seq: ev.seq });
+        }));
+        if (!go || playing !== ev.seq) {
+          if (playing === ev.seq) clear();
+          return;
+        }
+      } else {
+        void invoke("genie_ready", { seq: ev.seq });
+      }
       const dur = ev.restore ? RESTORE_MS : MIN_MS;
       const t0 = performance.now();
       const frame = (now: number) => {
@@ -159,10 +176,25 @@ export function GenieWindow() {
       raf = requestAnimationFrame(frame);
     };
 
-    const un = getCurrentWebviewWindow().listen<PlayEvent>("genie://play", ({ payload }) => void play(payload));
+    const settle = (seq: number, go: boolean) => {
+      const r = held.get(seq);
+      held.delete(seq);
+      if (r) r(go);
+      else if (go) early.add(seq);
+      if (!go && playing === seq) {
+        playing = 0;
+        clear();
+      }
+    };
+    const win = getCurrentWebviewWindow();
+    const uns = [
+      win.listen<PlayEvent>("genie://play", ({ payload }) => void play(payload)),
+      win.listen<number>("genie://go", ({ payload }) => settle(payload, true)),
+      win.listen<number>("genie://cancel", ({ payload }) => settle(payload, false)),
+    ];
     return () => {
       cancelAnimationFrame(raf);
-      void un.then((f) => f());
+      for (const un of uns) void un.then((f) => f());
     };
   }, []);
 

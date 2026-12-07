@@ -1,5 +1,18 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useSettings } from "./settings";
+import { fil } from "./locales/fil";
+import { es } from "./locales/es";
+import { fr } from "./locales/fr";
+import { de } from "./locales/de";
+import { pt } from "./locales/pt";
+import { it } from "./locales/it";
+import { tr } from "./locales/tr";
+import { ru } from "./locales/ru";
+import { ja } from "./locales/ja";
+import { ko } from "./locales/ko";
+import { zh } from "./locales/zh";
+import { ar } from "./locales/ar";
+import { he } from "./locales/he";
 
 /**
  * UI strings. English is the source; every other language must define every
@@ -89,7 +102,7 @@ const en = {
   "dock.winkey": "Win key opens Cloudy first",
   "dock.winkeyNote": "Press Win again for Windows Start.",
   "dock.genie": "Genie animation",
-  "dock.genieNote": "Windows pour into the dock when you minimise them from it.",
+  "dock.genieNote": "Windows pour into the dock when you minimise them.",
   "menu.open": "Open",
   "menu.home": "Home",
   "menu.openStore": "Store",
@@ -154,168 +167,44 @@ const en = {
   "update.install": "Update",
   "update.installing": "Updating",
   "update.failed": "The update didn't install. Try again later.",
+  "tray.label": "Show hidden icons",
+  "tray.unnamed": "Tray icon",
+  "tray.hint": "Click to open · right-click for more",
+  "bar.showDesktop": "Show desktop",
+  "start.open": "Open Cloudy menu",
+  "start.stretch": "Stretch the Start button",
+  "app.windows": "{name}, {n} windows",
+  "clock.label": "{time}, {date}. Open notifications",
+  "stats.cpu": "Processor in use",
+  "stats.ram": "Memory in use",
+  "stats.unmute": "Unmute",
+  "stats.volume": "Volume {n}%. Scroll to change, click to mute",
+  "stats.off": "Off",
+  "launcher.apps": "Apps",
 };
 
 export type StringKey = keyof typeof en;
 
-const fil: Record<StringKey, string> = {
-  "lang.label": "Wika",
-  "lang.auto": "Kapareho ng Windows",
-  "loading": "Naglo-load…",
-  "level": "Level {n}",
-  "streak": "{n} araw na sunod-sunod",
-  "xp.progress": "{a} / {b} XP",
-  "xp.toNext": "{n} XP pa bago mag-level {level}",
-  "xp.max": "max",
-  "tasks.today": "Mga gawain ngayon",
-  "tasks.claim": "Kunin +15 XP",
-  "tasks.claimed": "Nakuha na",
-  "level.progress": "Progreso sa level",
-  "menu.store": "Mga gantimpala at tindahan",
-  "menu.farm": "Bukid",
-  "menu.focus": "Simulan ang focus",
-  "menu.pet": "Ang alaga mo",
-  "menu.agents": "Ikonekta ang mga agent",
-  "menu.reminders": "Mga paalala",
-  "menu.theme": "Tema ng menu",
-  "menu.dock": "Dock",
-  "dock.use": "Gamitin ang Cloudy dock",
-  "dock.useNote": "Papalitan nito ang taskbar ng Windows. Pindutin ang {keys} kahit kailan para ibalik ang taskbar.",
-  "dock.themeCount": "Tema · {n} matte + Liquid Glass",
-  "dock.bulge": "Liquid bulge",
-  "dock.bulgeNote": "Umaangat ang gilid ng dock sa ilalim ng cursor mo.",
-  "dock.showOn": "Ipakita sa",
-  "dock.allScreens": "Lahat ng screen",
-  "dock.mainScreen": "Pangunahing screen",
-  "dock.tip": "I-right-click ang dock para sa mabilisang tema. I-right-click ang Start button para gumamit ng sariling larawan o GIF, o hilahin ang gilid nito para pahabain.",
-  "dock.label": "Cloudy dock",
-  "search.placeholder": "Maghanap o magbukas",
-  "app.openNew": "Magbukas ng bagong window",
-  "app.open": "Buksan",
-  "app.pin": "I-pin sa dock",
-  "app.unpin": "Alisin sa dock",
-  "app.closeAll": "Isara lahat ng window",
-  "app.close": "Isara ang window",
-  "start.choose": "Pumili ng larawan o GIF…",
-  "start.choosing": "Pumipili…",
-  "start.fill": "Punuin",
-  "start.whole": "Buong larawan",
-  "start.pet": "Ipakita na lang ang pet ko",
-  "start.reset": "Ibalik ang laki",
-  "bar.theme": "Tema · {name}",
-  "bar.off": "Patayin ang dock",
-  "bar.quit": "Ibalik ang taskbar at umalis",
-  "player.label": "Music player",
-  "player.dropToDock": "Bitawan para ibalik sa dock",
-  "player.unknown": "Hindi kilalang kanta",
-  "player.previous": "Nakaraang kanta",
-  "player.next": "Susunod na kanta",
-  "player.play": "I-play",
-  "player.pause": "I-pause",
-  "player.backToDock": "Ibalik sa dock",
-  "launcher.search": "Maghanap ng app",
-  "launcher.pinned": "Naka-pin",
-  "launcher.noPins": "I-right-click ang isang app sa dock at piliin ang I-pin sa dock para lumabas ito rito.",
-  "launcher.quick": "Mabilisang setting",
-  "launcher.none": "Walang app na tugma sa “{q}”.",
-  "launcher.you": "Ikaw",
-  "quick.wifi": "Wi-Fi",
-  "quick.bluetooth": "Bluetooth",
-  "quick.clear": "Clear mode",
-  "quick.ambience": "Music ambience",
-  "quick.dnd": "Huwag istorbohin",
-  "quick.bulge": "Bulge effect",
-  "quick.capture": "Kita sa screenshot",
-  "quick.settings": "Settings ng Windows",
-  "quick.unavailable": "Wala sa PC na ito",
-  "power.label": "Power",
-  "power.lock": "I-lock",
-  "power.sleep": "I-sleep",
-  "power.signout": "Mag-sign out",
-  "power.restart": "I-restart",
-  "power.shutdown": "I-shut down",
-  "power.confirmSignout": "I-click ulit para mag-sign out",
-  "power.confirmRestart": "I-click ulit para i-restart",
-  "power.confirmShutdown": "I-click ulit para i-shut down",
-  "dock.autohide": "Kusang itago ang dock",
-  "dock.autohideNote": "Bumababa ito at bumabalik kapag umabot ang cursor mo sa ibaba ng screen.",
-  "dock.winkey": "Cloudy muna ang bubukas sa Win key",
-  "dock.winkeyNote": "Pindutin ulit ang Win para sa Start ng Windows.",
-  "dock.genie": "Genie animation",
-  "dock.genieNote": "Pumapasok ang mga window sa dock kapag mini-minimize mo mula rito.",
-  "menu.open": "Buksan",
-  "menu.home": "Home",
-  "menu.openStore": "Tindahan",
-  "menu.hidePet": "Itago ang alaga",
-  "menu.lab": "Pet lab",
-  "menu.quit": "Isara ang Cloudy",
-  "reminder.water": "Uminom ng tubig",
-  "reminder.stretch": "Mag-stretch",
-  "reminder.eyes": "Ipahinga ang mata",
-  "reminder.posture": "Ayusin ang upo",
-  "reminder.every": "Bawat",
-  "reminder.minutes": "{n} min",
-  "reminder.less": "Mas madalang",
-  "reminder.more": "Mas madalas",
-  "reminder.note": "Humihinto ang mga paalala habang wala ka at naghihintay hanggang magsara ang mga full-screen na app.",
-  "pet.main": "Pangunahing alaga",
-  "pet.typeAlong": "Sabayan mo akong mag-type",
-  "pet.typeAlongNote": "Bilang lang ng pindot ang tinitingnan, hindi kung anong key.",
-  "pet.autostart": "Buksan kasabay ng Windows",
-  "blurb.cloudy": "Tangerine bun ni Claude",
-  "blurb.puff": "Mallow bunny ni Codex",
-  "blurb.nova": "Comet axolotl ni Gemini",
-  "blurb.mochi": "Pumili ng itsura. Gumagana kahit walang agent",
-  "pet.classic": "Itsura ng Classic",
-  "look.vanilla": "Vanilla Bun",
-  "look.seal": "Pebble Seal",
-  "look.pup": "Honey Pup",
-  "look.turtle": "Clover Turtle",
-  "look.mouse": "Berry Mouse",
-  "welcome.step": "Hakbang {a} sa {b}",
-  "welcome.skip": "Laktawan",
-  "welcome.back": "Bumalik",
-  "welcome.continue": "Tuloy",
-  "welcome.start": "Simulan kasama si {name}",
-  "welcome.pet.title": "Pumili ng kasama",
-  "welcome.pet.body": "Bawat alaga ay sumusunod sa isang AI agent. Puwede mo itong palitan kahit kailan.",
-  "welcome.privacy.title": "Nagbibilang ang Cloudy, hindi nagbabasa",
-  "welcome.privacy.body": "Isang mabilis na pangako bago tayo magsimula.",
-  "welcome.privacy.1": "Hindi kailanman ang mga prompt mo, sagot ng agent, code, o kung anong key ang pinindot mo.",
-  "welcome.privacy.2": "Bilang at estado lang, gaya ng 'Gumagana si Claude' o '12 pindot'.",
-  "welcome.privacy.3": "Libre, walang ads, walang tracking. Opsyonal ang cloud account.",
-  "welcome.typing.title": "Sabay tayong mag-type?",
-  "welcome.typing.body": "Puwedeng sumabay ang alaga mo kapag nagta-type ka at sumakay kapag nag-i-scroll ka.",
-  "welcome.typing.promise": "Binibilang lang nito na may pinindot. Hindi nito nakikita kung anong key, at walang lumalabas sa PC mo.",
-  "welcome.typing.on": "Buksan",
-  "welcome.typing.off": "Hindi muna",
-  "welcome.nudges.title": "Pumili ng mga paalala",
-  "welcome.nudges.body": "Magagaan na paalala. Humihinto habang wala ka o naka-full-screen.",
-  "welcome.nudges.every": "bawat {n} min",
-  "welcome.agents.title": "Ikonekta ang mga agent mo",
-  "welcome.agents.body": "Gumagalaw ang alaga mo kapag gumagana sila, kailangan ka nila, o tapos na sila.",
-  "welcome.done.title": "Handa ka na",
-  "welcome.done.menu": "I-right-click si {name} para sa menu, tindahan at settings.",
-  "welcome.done.island": "Itapat ang mouse sa itaas ng screen para buksan ang island.",
-  "welcome.done.water": "Uminom ng tubig kapag pinaalala. Sabay kayong magle-level up.",
-  "update.ready": "Handa na ang Cloudy {version}",
-  "perf.label": "Performance",
-  "perf.auto": "Auto",
-  "perf.smooth": "Makinis",
-  "perf.saver": "Tipid sa baterya",
-  "perf.note": "Gumagamit ang Auto ng Tipid sa baterya sa maliliit na PC at kapag naka-unplug.",
-  "update.install": "I-update",
-  "update.installing": "Nag-a-update",
-  "update.failed": "Hindi na-install ang update. Subukan ulit mamaya.",
-};
 
-export type Lang = "en" | "fil";
-const DICTS: Record<Lang, Record<StringKey, string>> = { en, fil };
+export const LANG_IDS = ["en", "fil", "es", "fr", "de", "pt", "it", "tr", "ru", "ja", "ko", "zh", "ar", "he"] as const;
+export type Lang = (typeof LANG_IDS)[number];
+
+const DICTS: Record<Lang, Record<StringKey, string>> = { en, fil, es, fr, de, pt, it, tr, ru, ja, ko, zh, ar, he };
+
+/** Languages written right to left: the UI mirrors for these. */
+const RTL: ReadonlySet<Lang> = new Set<Lang>(["ar", "he"]);
+
+export const isRtl = (lang: Lang) => RTL.has(lang);
+
+/** Windows language tags that map onto ours. */
+const ALIASES: Record<string, Lang> = { tl: "fil", iw: "he", nb: "en" };
 
 export function resolveLang(setting: string | undefined): Lang {
-  if (setting === "en" || setting === "fil") return setting;
+  if (setting && (LANG_IDS as readonly string[]).includes(setting)) return setting as Lang;
   const sys = (typeof navigator !== "undefined" ? navigator.language : "en").toLowerCase();
-  return sys.startsWith("fil") || sys.startsWith("tl") ? "fil" : "en";
+  const base = sys.split("-")[0] ?? "en";
+  if ((LANG_IDS as readonly string[]).includes(base)) return base as Lang;
+  return ALIASES[base] ?? "en";
 }
 
 export function translate(lang: Lang, key: StringKey, vars?: Record<string, string | number>): string {
@@ -323,17 +212,48 @@ export function translate(lang: Lang, key: StringKey, vars?: Record<string, stri
   return vars ? s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`)) : s;
 }
 
+/** The user's language (follows the setting live). */
+export function useLang(): Lang {
+  const [settings] = useSettings();
+  return resolveLang(settings.lang);
+}
+
 /** `t("key", { n: 3 })` in the user's language; follows the setting live. */
 export function useT() {
-  const [settings] = useSettings();
-  const lang = resolveLang(settings.lang);
+  const lang = useLang();
   return useCallback((key: StringKey, vars?: Record<string, string | number>) => translate(lang, key, vars), [lang]);
 }
 
+/**
+ * Keeps <html lang dir> in step with the language, so text, menus and the
+ * dock mirror for Arabic and Hebrew.
+ */
+export function useDocumentLang() {
+  const lang = useLang();
+  useEffect(() => {
+    const el = document.documentElement;
+    el.lang = lang;
+    el.dir = isRtl(lang) ? "rtl" : "ltr";
+  }, [lang]);
+}
+
+/** Each language in its own name. */
 export const LANGS: { id: "auto" | Lang; label: string }[] = [
   { id: "auto", label: "" },
   { id: "en", label: "English" },
   { id: "fil", label: "Filipino" },
+  { id: "es", label: "Español" },
+  { id: "fr", label: "Français" },
+  { id: "de", label: "Deutsch" },
+  { id: "pt", label: "Português (Brasil)" },
+  { id: "it", label: "Italiano" },
+  { id: "tr", label: "Türkçe" },
+  { id: "ru", label: "Русский" },
+  { id: "ja", label: "日本語" },
+  { id: "ko", label: "한국어" },
+  { id: "zh", label: "简体中文" },
+  { id: "ar", label: "العربية" },
+  { id: "he", label: "עברית" },
 ];
 
 export const _dicts = DICTS;

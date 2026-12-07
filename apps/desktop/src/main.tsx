@@ -18,6 +18,7 @@ import { setLoopsPaused } from "@cloudy/pet-rig";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "./lib/agents";
 import { startPerfMode } from "./lib/perf";
+import { useDocumentLang } from "./lib/i18n";
 
 /**
  * One bundle serves every window. Each Tauri window loads `index.html?window=<name>`;
@@ -27,6 +28,7 @@ const windowName = new URLSearchParams(location.search).get("window") ?? "lab";
 document.documentElement.dataset.window = windowName;
 
 function App() {
+  useDocumentLang();
   switch (windowName) {
     case "pet":
       return <PetWindow />;

@@ -15,6 +15,7 @@ pub mod start;
 pub mod stats;
 pub mod sys;
 pub mod taskbar;
+pub mod tray;
 pub mod wallpaper;
 
 use std::process::Child;
@@ -139,13 +140,21 @@ fn enable(app: &AppHandle<Wry>) {
     player::restore(app);
     winkey::start(app.clone());
     refresh_winkey(app);
+    genie::watch(app);
+    tray::start(app);
     repark_pet(app);
+}
+
+/// Bring auto-hidden docks up for a moment (e.g. a window pouring into one).
+pub fn reveal(app: &AppHandle<Wry>) {
+    let _ = app.emit("dock://peek", ());
 }
 
 fn disable(app: &AppHandle<Wry>) {
     let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     ENABLED.store(false, Ordering::SeqCst);
     winkey::set_active(false);
+    tray::stop();
     for (label, w) in app.webview_windows() {
         if is_dock_label(&label) {
             close_dock(&w);
@@ -182,6 +191,7 @@ pub fn shutdown() {
 }
 
 fn close_dock(w: &tauri::WebviewWindow) {
+    genie::forget_rects(w.label());
     if let Ok(h) = w.hwnd() {
         let hwnd = h.0 as isize;
         appbar::release(hwnd);

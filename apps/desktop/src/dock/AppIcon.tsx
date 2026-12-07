@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from "react";
 import { motion, useAnimationControls } from "motion/react";
 import type { DockApp } from "./useDock";
 import { useIcon } from "./useDock";
+import { useT } from "../lib/i18n";
 
 interface AppIconProps {
   app: DockApp;
@@ -43,13 +44,15 @@ export const AppIcon = memo(function AppIcon({ app, reducedMotion, onActivate, o
     };
   }, [launching, reducedMotion, hop]);
 
-  const label = app.windows.length > 1 ? `${app.name}, ${app.windows.length} windows` : app.name;
+  const t = useT();
+  const label = app.windows.length > 1 ? t("app.windows", { name: app.name, n: app.windows.length }) : app.name;
 
   return (
     <button
       type="button"
       aria-label={label}
       aria-pressed={app.active}
+      data-app-id={app.id}
       className="dock-item w-10"
       onClick={(e) => {
         if (!app.running) setLaunching(true);

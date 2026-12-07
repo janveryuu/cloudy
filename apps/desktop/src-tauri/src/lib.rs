@@ -153,7 +153,10 @@ pub fn run() {
             dock::quick::dock_power,
             dock::genie::genie_ready,
             dock::genie::genie_done,
-            dock::genie::genie_frame
+            dock::genie::genie_frame,
+            dock::genie::dock_icon_rects,
+            dock::tray::dock_tray_icons,
+            dock::tray::dock_tray_click
         ])
         // Closing Cloudy Home (however it's closed) brings out the companions.
         .on_window_event(|window, event| {

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CloudyPet, usePetEngine, type PetKind } from "@cloudy/pet-rig";
 import { useAgentSnapshot, isTauri } from "../lib/agents";
 import { mainPetFocus } from "../lib/petFocus";
+import { useT } from "../lib/i18n";
 
 export const START_MIN = 40;
 export const START_MAX = 260;
@@ -50,9 +51,10 @@ function useStartImage(name: string): string | null {
  * GIF. Drag its right edge to stretch it; the content stays centred.
  */
 export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, reducedMotion, onClick, onContextMenu, onResize }: StartSlotProps) {
+  const t = useT();
   const url = useStartImage(image);
   const slotRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ id: number; startX: number; startW: number } | null>(null);
+  const drag = useRef<{ id: number; startX: number; startW: number; dir: 1 | -1 } | null>(null);
   const [pressed, setPressed] = useState(false);
 
   const onHandleDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -60,21 +62,22 @@ export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, r
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { id: e.pointerId, startX: e.clientX, startW: width };
+    // Right to left, the handle sits on the slot's left edge and grows leftwards.
+    drag.current = { id: e.pointerId, startX: e.clientX, startW: width, dir: document.documentElement.dir === "rtl" ? -1 : 1 };
   };
   const onHandleMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     // The bar is centred, so the slot grows both ways: double the pointer delta
     // keeps the handle under the cursor.
-    const w = Math.round(Math.min(START_MAX, Math.max(START_MIN, d.startW + (e.clientX - d.startX) * 2)));
+    const w = Math.round(Math.min(START_MAX, Math.max(START_MIN, d.startW + (e.clientX - d.startX) * 2 * d.dir)));
     onResize(w, e.clientX, false);
   };
   const onHandleUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
-    const w = Math.round(Math.min(START_MAX, Math.max(START_MIN, d.startW + (e.clientX - d.startX) * 2)));
+    const w = Math.round(Math.min(START_MAX, Math.max(START_MIN, d.startW + (e.clientX - d.startX) * 2 * d.dir)));
     onResize(w, e.clientX, true);
   };
 
@@ -86,7 +89,7 @@ export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, r
     >
       <button
         type="button"
-        aria-label="Open Cloudy menu"
+        aria-label={t("start.open")}
         className="absolute inset-0 grid place-items-center outline-none focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
         style={{ borderRadius: 18 }}
         onPointerDown={(e) => e.button === 0 && setPressed(true)}
@@ -111,15 +114,15 @@ export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, r
           <StartPet kind={petKind} reducedMotion={reducedMotion} />
         )}
       </button>
-      {/* Stretch handle on the right edge. */}
+      {/* Stretch handle on the inner edge (right, or left for right-to-left). */}
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Stretch the Start button"
+        aria-label={t("start.stretch")}
         aria-valuemin={START_MIN}
         aria-valuemax={START_MAX}
         aria-valuenow={width}
-        className="absolute inset-y-0 right-0 w-2.5"
+        className="absolute inset-y-0 end-0 w-2.5"
         style={{ cursor: "ew-resize" }}
         onPointerDown={onHandleDown}
         onPointerMove={onHandleMove}

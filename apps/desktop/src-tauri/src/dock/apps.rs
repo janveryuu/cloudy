@@ -306,6 +306,11 @@ fn with_conn<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&Connection) -> r
     f(&conn).map_err(|e| e.to_string())
 }
 
+/// The dock app that owns window `hwnd`.
+pub fn app_for_hwnd(hwnd: isize) -> Option<String> {
+    LIST.lock().ok()?.iter().find(|a| a.windows.iter().any(|w| w.hwnd as isize == hwnd)).map(|a| a.id.clone())
+}
+
 #[tauri::command]
 pub fn dock_apps() -> Vec<DockApp> {
     LIST.lock().map(|l| l.clone()).unwrap_or_default()
