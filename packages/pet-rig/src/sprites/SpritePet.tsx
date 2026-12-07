@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import type { Pose } from "../engine";
 import type { Expression } from "../types";
 import { SPRITES } from "./data";
@@ -48,7 +48,7 @@ function center(s: SpriteSheet, part: string): [number, number] {
 }
 
 export function motionOf(pose: Pose): Motion {
-  const typing = pose.action === "type" || (pose.action === "agent-work" && pose.agentStatus === "writing");
+  const typing = pose.typing;
   return {
     t: pose.time,
     at: pose.actionTime,
@@ -122,7 +122,8 @@ export function SpritePet({ look, pose, hide = [], headLayer, faceLayer }: Sprit
   );
 }
 
-function PartImage({ s, name }: { s: SpriteSheet; name: string }) {
+/** Sprite images never change between frames, so React can skip them. */
+const PartImage = memo(function PartImage({ s, name }: { s: SpriteSheet; name: string }) {
   const p = s.parts[name]!;
   return (
     <image
@@ -132,10 +133,12 @@ function PartImage({ s, name }: { s: SpriteSheet; name: string }) {
       width={p.w * s.u}
       height={p.h * s.u}
       preserveAspectRatio="none"
-      style={{ imageRendering: "pixelated" }}
+      style={PIXELATED}
     />
   );
-}
+});
+
+const PIXELATED = { imageRendering: "pixelated" } as const;
 
 function pivot(rig: LookRig, name: string, s: SpriteSheet): [number, number] {
   const p = rig.pivots[name];
@@ -164,7 +167,7 @@ const f = (n: number) => Math.round(n * 1000) / 1000;
 
 // -------------------------------------------------------------------- face
 
-const OPEN: ReadonlySet<Expression> = new Set(["neutral", "surprised", "focused", "fierce"]);
+const OPEN: ReadonlySet<Expression> = new Set(["neutral", "surprised", "focused", "fierce", "sad"]);
 const IMAGE_MOUTH: ReadonlySet<Expression> = new Set(["neutral", "happy", "melt"]);
 
 function Face({ s, pose, xf }: { s: SpriteSheet; pose: Pose; xf: Record<string, Xf> }) {
@@ -182,20 +185,20 @@ function Face({ s, pose, xf }: { s: SpriteSheet; pose: Pose; xf: Record<string, 
           const w = part.w * s.u;
           if (OPEN.has(e)) {
             const grow = e === "surprised" ? 1.12 : 1;
-            const sy = Math.max(0.12, pose.eyeOpen) * grow;
+            const sy = Math.max(0.12, pose.eyeOpen) * grow * (e === "sad" ? 0.8 : 1);
             return (
               <g key={name}>
                 <g transform={`translate(${f(cx)} ${f(cy)}) scale(${grow} ${f(sy)}) translate(${f(-cx)} ${f(-cy)})`}>
                   <PartImage s={s} name={name} />
                 </g>
-                {(e === "focused" || e === "fierce") && (
+                {(e === "focused" || e === "fierce" || e === "sad") && (
                   <rect
                     x={cx - w * 0.45}
                     y={s.oy + part.y * s.u - p * 1.6}
                     width={w * 0.9}
                     height={p}
                     fill={s.ink}
-                    transform={`rotate(${(e === "fierce" ? 16 : 9) * (side === 0 ? 1 : -1)} ${f(cx)} ${f(s.oy + part.y * s.u - p)})`}
+                    transform={`rotate(${(e === "fierce" ? 16 : e === "sad" ? -14 : 9) * (side === 0 ? 1 : -1)} ${f(cx)} ${f(s.oy + part.y * s.u - p)})`}
                   />
                 )}
               </g>
@@ -260,6 +263,8 @@ function DrawnMouth({ s, e, p }: { s: SpriteSheet; e: Expression; p: number }) {
       );
     case "surprised":
       return <Pixels cells={[[-0.5, 0], [0.5, 0], [-0.5, 1], [0.5, 1]]} cx={cx} cy={cy} p={p} fill={s.ink} />;
+    case "sad":
+      return <Pixels cells={[[-1.5, 1], [-0.5, 0], [0.5, 0], [1.5, 1]]} cx={cx} cy={cy} p={p} fill={s.ink} />;
     case "sleepy":
       return <Pixels cells={[[0, 0.5]]} cx={cx} cy={cy} p={p} fill={s.ink} />;
     case "dizzy":

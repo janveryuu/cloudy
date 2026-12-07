@@ -9,7 +9,8 @@
 //! delay or alter keystrokes.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 
@@ -24,13 +25,28 @@ pub struct Counters {
     pub enabled: AtomicBool,
 }
 
+/// Wakes the emitter the moment input arrives, so a keypress reaches the pet
+/// on the next frame instead of waiting for a polling tick.
+static WAKE: OnceLock<SyncSender<()>> = OnceLock::new();
+
+fn wake() {
+    if let Some(tx) = WAKE.get() {
+        // A full queue already means "wake up"; dropping extras is fine.
+        let _ = tx.try_send(());
+    }
+}
+
+/// Scroll can fire hundreds of events a second on precision touchpads; batch
+/// it a little. Keys are never held back.
+const SCROLL_BATCH: Duration = Duration::from_millis(16);
+
 #[derive(Clone, Serialize)]
 struct ActivityEvent {
     keys: u32,
     scroll: i32,
 }
 
-/// Start the listener and a 30 Hz emitter that coalesces counts.
+/// Start the listener and an emitter that forwards input as soon as it lands.
 pub fn start<R: Runtime>(app: AppHandle<R>) -> Arc<Counters> {
     let counters = Arc::new(Counters::default());
     // Opt-in: off until the user turns it on during onboarding or in the menu.
@@ -49,13 +65,23 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Arc<Counters> {
             .ok();
     }
 
+    let (tx, rx) = mpsc::sync_channel::<()>(1);
+    let _ = WAKE.set(tx);
     let c = counters.clone();
     thread::Builder::new()
         .name("cloudy-activity-emit".into())
         .spawn(move || {
             let mut last_active_minute = 0i64;
             loop {
-                thread::sleep(Duration::from_millis(33));
+                match rx.recv_timeout(Duration::from_secs(1)) {
+                    Ok(()) => {}
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+                // Scroll-only bursts wait a moment so they arrive as one delta.
+                if c.keys.load(Ordering::Relaxed) == 0 {
+                    thread::sleep(SCROLL_BATCH);
+                }
                 let keys = c.keys.swap(0, Ordering::Relaxed);
                 let scroll = c.scroll.swap(0, Ordering::Relaxed);
                 if !c.enabled.load(Ordering::Relaxed) || (keys == 0 && scroll == 0) {
@@ -182,6 +208,7 @@ mod win {
             });
             if fresh {
                 counters.keys.fetch_add(1, Ordering::Relaxed);
+                super::wake();
             }
         } else if raw.header.dwType == RIM_TYPEMOUSE.0 {
             let m = raw.data.mouse.Anonymous.Anonymous;
@@ -189,6 +216,7 @@ mod win {
                 // Wheel delta: +120 per notch away from the user (scroll up).
                 let delta = m.usButtonData as i16 as i32;
                 counters.scroll.fetch_add(-delta, Ordering::Relaxed);
+                super::wake();
             }
         }
     }

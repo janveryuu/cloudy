@@ -13,6 +13,8 @@ export type AgentStatus =
   | "searching"
   | "running"
   | "writing"
+  | "delegating"
+  | "compacting"
   | "needs-you"
   | "done"
   | "error";
@@ -26,7 +28,8 @@ export type Expression =
   | "fierce"
   | "sleepy"
   | "dizzy"
-  | "melt";
+  | "melt"
+  | "sad";
 
 /** What the pet is doing this frame, chosen by the brain. */
 export type PetAction =

@@ -43,7 +43,7 @@ export function usePetController({ agentStatus, effort, reducedMotion }: Omit<Us
 }
 
 // Direct interaction and short celebrations get every frame.
-const INTERACTIVE = new Set<PetAction>(["drag", "pat", "done", "cheer"]);
+const INTERACTIVE = new Set<PetAction>(["drag", "pat", "done", "cheer", "type"]);
 
 /** How long to wait between redraws for this pose. */
 function gapFor(pose: Pose, b: FrameBudget): number {
@@ -70,9 +70,10 @@ export function usePoseLoop(engine: PetEngine, paused = false): Pose {
       const next = engine.tick(dt);
       // Drawing is the expensive part. A resting pet (breathing, blinking)
       // looks the same at a lower rate; anything lively gets more frames.
+      // A key strike always draws this frame, whatever the budget.
       const b = frameBudget();
       const gap = gapFor(next, b);
-      if (now - lastDraw >= gap) {
+      if (engine.takeUrgent() || now - lastDraw >= gap) {
         lastDraw = now;
         setPose(next);
       }
