@@ -5,7 +5,7 @@ import { LivePet, usePetController } from "@cloudy/pet-rig";
 import { AgentsView } from "../components/AgentsView";
 import { ClassicPicker } from "../components/ClassicPicker";
 import { RemindersView } from "../components/RemindersView";
-import { PET_LABEL, useSettings, type HomeLook } from "../lib/settings";
+import { useSettings, type HomeLook, petName } from "../lib/settings";
 import { useCompanions } from "./companions";
 import { DesktopPicker, HueChooser, KindChooser, PetChooser, PetNameField } from "./pickers";
 import { Segmented, ToggleRow } from "./ui";
@@ -48,7 +48,6 @@ export function Setup() {
   const finish = () => {
     if (finishing) return;
     setFinishing(true);
-    if (!settings["pet.name"].trim()) set("pet.name", PET_LABEL[settings["pet.main"]].name);
     set("onboarded", "1");
     set("onboarding.step", "signin");
     launch(true);
@@ -71,7 +70,7 @@ export function Setup() {
           <div className="relative mx-auto my-3 grid h-[150px] w-[150px] place-items-center">
             <span className="absolute inset-5 rounded-full bg-accent-soft blur-2xl" aria-hidden />
             <div className="relative -my-4">
-              <LivePet engine={engine} size={170} kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+              <LivePet engine={engine} size={170} kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
             </div>
           </div>
           <ol className="flex flex-col gap-1">
@@ -190,7 +189,7 @@ export function Setup() {
                 )}
                 {step === "launch" && (
                   <>
-                    <StepTitle title={`${settings["pet.name"] || "Cloudy"} is ready!`} body="Last few choices. After this, Cloudy runs on your desktop and starts with Windows; Home stays in the tray." />
+                    <StepTitle title={`${petName(settings)} is ready!`} body="Last few choices. After this, Cloudy runs on your desktop and starts with Windows; Home stays in the tray." />
                     <div className="glass-card max-w-[600px] divide-y divide-[var(--border)] px-5 py-1">
                       <ToggleRow icon={<Power size={18} />} title="Start with Windows" on={settings.autostart === "1"} onChange={(on) => set("autostart", on ? "1" : "0")} />
                       <ToggleRow icon={<Volume2 size={18} />} title="Sounds" body="Cheers, coins and reminder chimes." on={settings["sounds.enabled"] === "1"} onChange={(on) => set("sounds.enabled", on ? "1" : "0")} />
@@ -219,7 +218,7 @@ export function Setup() {
               )}
               {step === "launch" ? (
                 <button type="button" disabled={finishing} onClick={finish} className="btn-accent flex h-11 items-center gap-2 rounded-[14px] px-6 text-[0.92rem] font-extrabold">
-                  <Rocket size={17} aria-hidden /> Launch {settings["pet.name"] || "Cloudy"}
+                  <Rocket size={17} aria-hidden /> Launch {petName(settings)}
                 </button>
               ) : (
                 <button type="button" onClick={next} disabled={!canNext} title={canNext ? undefined : "Pick one to continue"} className="btn-accent h-11 rounded-[14px] px-7 text-[0.92rem] font-extrabold">

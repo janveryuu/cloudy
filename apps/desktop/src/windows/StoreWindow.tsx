@@ -6,7 +6,7 @@ import { CATALOG, CloudyPet, ItemPreview, usePetEngine, type CatalogItem, type S
 import { useGame } from "../lib/game";
 import { useShop } from "../lib/shop";
 import { useTheme } from "../lib/theme";
-import { useSettings } from "../lib/settings";
+import { useSettings, petName } from "../lib/settings";
 import { friendly } from "../lib/errors";
 
 const TABS: { id: string; label: string; slots: Slot[] }[] = [
@@ -95,7 +95,7 @@ export function StoreWindow() {
       <aside className="flex flex-col border-r border-line bg-surface p-5">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-[1.05rem] font-extrabold">{settings["pet.name"] || "Cloudy"}'s closet</p>
+            <p className="text-[1.05rem] font-extrabold">{petName(settings)}'s closet</p>
             <p className="text-[0.8rem] text-muted">Level {level}</p>
           </div>
           <span className="flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-[0.85rem] font-bold tabular-nums">

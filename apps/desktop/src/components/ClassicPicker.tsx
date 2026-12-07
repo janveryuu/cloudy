@@ -1,6 +1,6 @@
 import { CLASSIC_LOOKS, CloudyPet, PetEngine, type ClassicLook } from "@cloudy/pet-rig";
 import { useT } from "../lib/i18n";
-import { PET_LABEL, useSettings } from "../lib/settings";
+import { useSettings } from "../lib/settings";
 
 const STILL = new PetEngine().tick(0);
 
@@ -14,10 +14,7 @@ export function ClassicPicker({ size = 34 }: { size?: number }) {
   const current = settings["pet.classic"];
   const active = settings["pet.main"] === "mochi";
   const pick = (look: ClassicLook) => {
-    if (!active) {
-      set("pet.main", "mochi");
-      set("pet.name", PET_LABEL.mochi.name);
-    }
+    if (!active) set("pet.main", "mochi");
     set("pet.classic", look);
   };
   return (

@@ -6,7 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Monitor, Moon, Square, Sun, X, Sparkles, Coins, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { CloudyPet, PetEngine } from "@cloudy/pet-rig";
 import { isTauri } from "../lib/agents";
-import { useSettings, type HomeLook } from "../lib/settings";
+import { useSettings, type HomeLook, petName } from "../lib/settings";
 import { useGame } from "../lib/game";
 import { useAccount } from "../components/AccountSection";
 import { useResolvedLook } from "./useLook";
@@ -180,7 +180,7 @@ function TitleBar({ stage, look, setLook, maximized }: { stage: string; look: Ho
     <div className="relative z-[2] flex h-14 shrink-0 items-center gap-3 pl-5 pr-2" data-tauri-drag-region onDoubleClick={() => void win?.toggleMaximize()}>
       <div className="pointer-events-none flex items-center gap-2.5">
         <span className="grid h-8 w-8 place-items-center overflow-hidden rounded-[10px] bg-accent-soft">
-          <CloudyPet pose={STILL} size={28} portrait kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+          <CloudyPet pose={STILL} size={28} portrait kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
         </span>
         <span className="text-[1.02rem] font-black tracking-[-0.02em]">Cloudy</span>
         <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[0.68rem] font-bold text-accent">Home</span>
@@ -204,7 +204,7 @@ function TitleBar({ stage, look, setLook, maximized }: { stage: string; look: Ho
           </button>
         ) : (
           <button type="button" onClick={() => launch(true)} className="btn-accent flex h-9 items-center gap-1.5 rounded-[12px] px-4 text-[0.84rem] font-extrabold">
-            <Sparkles size={15} aria-hidden /> Launch {settings["pet.name"] || "Cloudy"}
+            <Sparkles size={15} aria-hidden /> Launch {petName(settings)}
           </button>
         )
       )}
@@ -401,7 +401,7 @@ function Sidebar({ section, go, rail, toggle, lockedRail }: { section: Section; 
         className={`glass-card glass-card-hover mt-2 flex items-center gap-3 !rounded-[16px] text-left ${rail ? "justify-center p-1.5" : "p-2.5"}`}
       >
         <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-accent-soft">
-          <CloudyPet pose={STILL} size={34} portrait kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+          <CloudyPet pose={STILL} size={34} portrait kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
         </span>
         {!rail && (
           <>

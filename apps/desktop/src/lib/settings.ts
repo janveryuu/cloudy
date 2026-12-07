@@ -9,7 +9,13 @@ export interface Settings {
   "onboarding.step": string;
   "activity.enabled": string;
   "pet.main": PetKind;
+  /** Legacy single name (migrated by the core). Read names with `petName()`. */
   "pet.name": string;
+  /** Each pet's own name. Empty = its default from PET_LABEL. */
+  "pet.name.cloudy": string;
+  "pet.name.puff": string;
+  "pet.name.nova": string;
+  "pet.name.mochi": string;
   /** Classic pet's look. Missing in older saves, which then get Vanilla Bun. */
   "pet.classic": ClassicLook;
   "sounds.enabled": string;
@@ -60,6 +66,10 @@ const DEFAULTS: Settings = {
   "activity.enabled": "0",
   "pet.main": "cloudy",
   "pet.name": "Cloudy",
+  "pet.name.cloudy": "",
+  "pet.name.puff": "",
+  "pet.name.nova": "",
+  "pet.name.mochi": "",
   "pet.classic": "vanilla",
   "sounds.enabled": "1",
   "island.enabled": "1",
@@ -135,3 +145,13 @@ export const PET_LABEL: Record<PetKind, { name: string; blurb: string }> = {
   nova: { name: "Nova", blurb: "Gemini's comet axolotl" },
   mochi: { name: "Mochi", blurb: "Pick a look. Works with or without agents" },
 };
+
+export const PET_NAME_MAX = 24;
+
+/** The settings key holding one pet's name. */
+export const petNameKey = (kind: PetKind) => `pet.name.${kind}` as const;
+
+/** What a pet is called: the user's name for it, or its default. Defaults to the main pet. */
+export function petName(settings: Settings, kind: PetKind = settings["pet.main"]): string {
+  return settings[petNameKey(kind)]?.trim() || PET_LABEL[kind]?.name || "Cloudy";
+}

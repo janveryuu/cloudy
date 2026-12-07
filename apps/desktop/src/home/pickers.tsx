@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Code2, Coffee, TriangleAlert } from "lucide-react";
 import { CloudyPet, LivePet, PetEngine, usePetController, type PetKind } from "@cloudy/pet-rig";
-import { PET_LABEL, useSettings, type AppMode, type HomeTheme } from "../lib/settings";
+import { PET_LABEL, PET_NAME_MAX, petName, petNameKey, useSettings, type AppMode, type HomeTheme } from "../lib/settings";
 import { useT } from "../lib/i18n";
 import { MODE_LABEL } from "./companions";
 
@@ -25,7 +25,6 @@ export function PetChooser({ onPick }: { onPick?: (k: PetKind) => void }) {
             aria-checked={on}
             onClick={() => {
               set("pet.main", k);
-              set("pet.name", PET_LABEL[k].name);
               onPick?.(k);
             }}
             className={`glass-card glass-card-hover relative flex flex-col items-center px-3 pb-4 pt-2 text-center ${on ? "!border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : ""}`}
@@ -36,9 +35,9 @@ export function PetChooser({ onPick }: { onPick?: (k: PetKind) => void }) {
               </span>
             )}
             <span className="grid h-[104px] place-items-center">
-              {on ? <AlivePet kind={k} classic={settings["pet.classic"]} /> : <CloudyPet pose={STILL} size={92} portrait kind={k} classic={settings["pet.classic"]} />}
+              {on ? <AlivePet kind={k} classic={settings["pet.classic"]} /> : <CloudyPet pose={STILL} size={92} portrait kind={k} title={petName(settings, k)} classic={settings["pet.classic"]} />}
             </span>
-            <span className="text-[0.98rem] font-extrabold">{PET_LABEL[k].name}</span>
+            <span className="max-w-full truncate text-[0.98rem] font-extrabold">{petName(settings, k)}</span>
             <span className="mt-0.5 text-[0.76rem] leading-snug text-muted">{t(`blurb.${k}`)}</span>
           </button>
         );
@@ -52,27 +51,37 @@ function AlivePet({ kind, classic }: { kind: PetKind; classic: string }) {
   return <LivePet engine={engine} size={92} portrait kind={kind} classic={classic} />;
 }
 
-/** Rename the pet. Letters, spaces, apostrophes and hyphens; saved when you leave the field. */
+/**
+ * Rename the current main pet. Each pet keeps its own name; saved when you
+ * leave the field or press Enter. Clearing it brings back the default name.
+ */
 export function PetNameField() {
   const [settings, set] = useSettings();
-  const [draft, setDraft] = useState(settings["pet.name"]);
+  const kind = settings["pet.main"];
+  const key = petNameKey(kind);
+  const shown = petName(settings, kind);
+  const [draft, setDraft] = useState(shown);
   const [focused, setFocused] = useState(false);
   const clean = draft.replace(/\s+/g, " ").trim();
-  const invalid = clean.length === 0 ? "Give your pet a name." : clean.length > 24 ? "Keep it to 24 characters." : null;
+  const invalid = clean.length > PET_NAME_MAX ? `Keep it to ${PET_NAME_MAX} characters.` : null;
   const save = () => {
     setFocused(false);
-    if (!invalid && clean !== settings["pet.name"]) set("pet.name", clean);
+    if (invalid) return;
+    // Saving the default name keeps the slot empty, so it follows future default changes.
+    const next = clean === PET_LABEL[kind].name ? "" : clean;
+    if (next !== settings[key]) set(key, next);
   };
   return (
     <label className="block">
       <span className="mb-1.5 block text-[0.8rem] font-bold text-muted">Pet name</span>
       <input
-        value={focused ? draft : settings["pet.name"]}
+        value={focused ? draft : shown}
         maxLength={30}
         autoComplete="off"
         spellCheck={false}
+        placeholder={PET_LABEL[kind].name}
         onFocus={() => {
-          setDraft(settings["pet.name"]);
+          setDraft(shown);
           setFocused(true);
         }}
         onChange={(e) => setDraft(e.target.value)}
@@ -83,7 +92,7 @@ export function PetNameField() {
         className="h-11 w-full rounded-[14px] border border-[var(--card-border)] bg-[var(--card)] px-4 text-[0.95rem] font-semibold outline-none transition-shadow focus:ring-2 focus:ring-[var(--ring)]"
       />
       <span id="pet-name-hint" className={`mt-1 block text-[0.76rem] ${invalid && focused ? "font-semibold text-accent" : "text-muted"}`}>
-        {invalid && focused ? invalid : "Shown in the menu and the island."}
+        {invalid && focused ? invalid : focused && !clean ? `Leave it empty to use ${PET_LABEL[kind].name}.` : "Shown everywhere this pet appears."}
       </span>
     </label>
   );
@@ -112,7 +121,7 @@ export function ModePicker({ value, onChange }: { value: AppMode; onChange: (m: 
               <span className="absolute inset-x-0 bottom-0 h-5 bg-[color-mix(in_srgb,var(--text)_14%,transparent)]" />
               {pet && (
                 <span className="absolute bottom-2 left-[58%]">
-                  <CloudyPet pose={STILL} size={46} portrait kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+                  <CloudyPet pose={STILL} size={46} portrait kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
                 </span>
               )}
             </span>
@@ -191,7 +200,7 @@ export function DesktopPicker({ withIsland = false }: { withIsland?: boolean }) 
                 )}
                 {pet && (
                   <span className={`absolute ${dock ? "bottom-[22px] left-[14%]" : "bottom-2 left-[58%]"}`}>
-                    <CloudyPet pose={STILL} size={dock ? 38 : 46} portrait kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+                    <CloudyPet pose={STILL} size={dock ? 38 : 46} portrait kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
                   </span>
                 )}
               </span>

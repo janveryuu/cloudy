@@ -5,7 +5,7 @@ import { LivePet, usePetController } from "@cloudy/pet-rig";
 import { AGENT_LABEL, focusFor, useAgentSnapshot, type AgentId } from "../../lib/agents";
 import { AgentMark, statusMeta } from "../../components/AgentCards";
 import { useGame } from "../../lib/game";
-import { useSettings } from "../../lib/settings";
+import { useSettings, petName } from "../../lib/settings";
 import { formatClock, PHASE_LABEL, useFocus, useRemaining } from "../../lib/focus";
 import { useAccount } from "../../components/AccountSection";
 import { UpdateBanner } from "../../components/UpdateBanner";
@@ -48,15 +48,15 @@ export function Overview({ go }: { go: (s: Section) => void }) {
         {/* Hero */}
         <Card className="relative col-span-12 overflow-hidden @3xl:col-span-8" labelledBy="hero-h">
           <div className="flex items-center gap-6">
-            <button type="button" aria-label={`Pat ${settings["pet.name"]}`} onClick={() => engine.perform("cheer")} className="relative grid h-[180px] w-[190px] shrink-0 place-items-center">
+            <button type="button" aria-label={`Pat ${petName(settings)}`} onClick={() => engine.perform("cheer")} className="relative grid h-[180px] w-[190px] shrink-0 place-items-center">
               <span className="absolute inset-6 rounded-full bg-accent-soft blur-2xl" aria-hidden />
               <span className="relative -my-6">
-                <LivePet engine={engine} size={200} kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+                <LivePet engine={engine} size={200} kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
               </span>
             </button>
             <div className="min-w-0 flex-1">
               <h2 id="hero-h" className="text-[1.45rem] font-black tracking-[-0.02em]">
-                {settings["pet.name"] || "Cloudy"}
+                {petName(settings)}
               </h2>
               {game ? (
                 <>
@@ -111,7 +111,7 @@ export function Overview({ go }: { go: (s: Section) => void }) {
               <p className="mt-2 text-[0.78rem] leading-snug text-muted">{DESKTOP_LABEL[desktop].body}</p>
               <div className="flex-1" />
               <button type="button" onClick={() => launch(true)} className="btn-accent mt-4 flex h-11 items-center justify-center gap-2 rounded-[14px] text-[0.9rem] font-extrabold">
-                <Sparkles size={16} aria-hidden /> {companions.launched ? "Back to the desktop" : `Launch ${settings["pet.name"] || "Cloudy"}`}
+                <Sparkles size={16} aria-hidden /> {companions.launched ? "Back to the desktop" : `Launch ${petName(settings)}`}
               </button>
             </>
           ) : (

@@ -13,7 +13,13 @@ pub const KEYS: &[(&str, &str)] = &[
     ("onboarding.step", "signin"),
     ("activity.enabled", "0"),
     ("pet.main", "cloudy"),
+    // Legacy single name, kept so old saves can migrate. The UI reads the per-pet names below.
     ("pet.name", "Cloudy"),
+    // Each pet's own name. Empty = its default (Cloudy, Puff, Nova, Mochi).
+    ("pet.name.cloudy", ""),
+    ("pet.name.puff", ""),
+    ("pet.name.nova", ""),
+    ("pet.name.mochi", ""),
     ("pet.classic", "vanilla"),
     ("sounds.enabled", "1"),
     ("island.enabled", "1"),
@@ -53,7 +59,20 @@ pub const KEYS: &[(&str, &str)] = &[
 ];
 
 /// Keys the core writes but the UI may only read.
-const INTERNAL: &[&str] = &["dock.taskbarHidden", "dock.taskbarState", "dock.seeded", "migrated.homeOnLaunch"];
+const INTERNAL: &[&str] = &[
+    "dock.taskbarHidden",
+    "dock.taskbarState",
+    "dock.seeded",
+    "migrated.homeOnLaunch",
+    "migrated.petNames",
+    "migrated.lightDefault",
+];
+
+/// Default pet names; must match PET_LABEL in src/lib/settings.ts.
+const PET_DEFAULT_NAMES: &[(&str, &str)] = &[("cloudy", "Cloudy"), ("puff", "Puff"), ("nova", "Nova"), ("mochi", "Mochi")];
+
+/// Light menu themes; must match the `mode: "light"` entries in src/lib/theme.ts.
+const LIGHT_THEME_IDS: &[&str] = &["cream", "glass", "matcha", "sakura", "ocean", "mono"];
 
 const HOURS: &[&str] = &["0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23"];
 
@@ -64,6 +83,42 @@ pub fn migrate<R: Runtime>(app: &AppHandle<R>) {
         let _ = set_value(app, "home.onLaunch", "0");
         let _ = set_value(app, "migrated.homeOnLaunch", "1");
     }
+    // v3: names belong to each pet. Keep a custom name on the pet that had it.
+    if get(app, "migrated.petNames") != "1" {
+        let main = get(app, "pet.main");
+        if let Some(name) = legacy_name_for(&main, &get(app, "pet.name")) {
+            let _ = set_value(app, &format!("pet.name.{main}"), &name);
+        }
+        let _ = set_value(app, "migrated.petNames", "1");
+    }
+    // v3: light is the default look for everyone, once. Users can pick dark again after.
+    if get(app, "migrated.lightDefault") != "1" {
+        let _ = set_value(app, "home.look", "light");
+        if !LIGHT_THEME_IDS.contains(&get(app, "menu.theme").as_str()) {
+            let _ = set_value(app, "menu.theme", "cream");
+        }
+        let _ = set_value(app, "migrated.lightDefault", "1");
+    }
+}
+
+/// The old single `pet.name`, if it was a real custom name for the main pet.
+fn legacy_name_for(main: &str, old: &str) -> Option<String> {
+    PET_DEFAULT_NAMES.iter().find(|(k, _)| *k == main)?;
+    let name = pet_name_value(old.to_owned()).ok()?;
+    let is_default = name.is_empty() || PET_DEFAULT_NAMES.iter().any(|(_, d)| *d == name);
+    (!is_default).then_some(name)
+}
+
+/// Pet names: collapse spaces, trim, at most 24 characters, no control characters. Empty = default name.
+fn pet_name_value(value: String) -> Result<String, String> {
+    if value.chars().any(char::is_control) {
+        return Err("Names can't contain special characters.".into());
+    }
+    let name = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.chars().count() > 24 {
+        return Err("Keep it to 24 characters.".into());
+    }
+    Ok(name)
 }
 
 /// Dock theme ids; must match DOCK_THEMES in src/dock/themes.ts.
@@ -164,6 +219,7 @@ pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), St
         }
     }
     let value = dock_value(&key, value)?;
+    let value = if key.starts_with("pet.name.") { pet_name_value(value)? } else { value };
     {
         let store = app.try_state::<Store>().ok_or(STARTING)?;
         let conn = store.0.lock().map_err(|e| e.to_string())?;
@@ -208,10 +264,46 @@ mod tests {
         assert!(!classic.contains(&"axolotl"));
         assert!(allowed_values("pet.main").unwrap().contains(&"mochi"));
         assert!(allowed_values("pet.name").is_none());
+        assert!(allowed_values("pet.name.mochi").is_none());
         assert!(allowed_values("app.mode").unwrap().contains(&"island"));
         assert!(!allowed_values("home.onLaunch").unwrap().contains(&"yes"));
         assert!(allowed_values("menu.theme").unwrap().contains(&"auto"));
         assert!(!allowed_values("menu.theme.dark").unwrap().contains(&"auto"));
+    }
+
+    #[test]
+    fn pet_names_are_checked() {
+        assert_eq!(super::pet_name_value("  Cutiee   patootie ".into()).unwrap(), "Cutiee patootie");
+        assert_eq!(super::pet_name_value("O'Brien".into()).unwrap(), "O'Brien");
+        assert_eq!(super::pet_name_value(String::new()).unwrap(), "");
+        assert!(super::pet_name_value("a".repeat(25)).is_err());
+        assert!(super::pet_name_value("bad\u{0}name".into()).is_err());
+    }
+
+    #[test]
+    fn legacy_names_move_to_their_pet() {
+        assert_eq!(super::legacy_name_for("mochi", "Cutiee patootie").as_deref(), Some("Cutiee patootie"));
+        assert_eq!(super::legacy_name_for("mochi", "Mochi"), None);
+        assert_eq!(super::legacy_name_for("puff", "Cloudy"), None);
+        assert_eq!(super::legacy_name_for("cloudy", "  "), None);
+        assert_eq!(super::legacy_name_for("ghost", "Boo"), None);
+    }
+
+    #[test]
+    fn light_theme_ids_match_the_ui() {
+        let ui = include_str!("../../src/lib/theme.ts");
+        for line in ui.lines().filter(|l| l.contains("{ id: \"") && l.contains("mode: \"")) {
+            let id = line.split('"').nth(1).unwrap();
+            assert_eq!(super::LIGHT_THEME_IDS.contains(&id), line.contains("mode: \"light\""), "{id} light/dark mismatch");
+        }
+    }
+
+    #[test]
+    fn pet_default_names_match_the_ui() {
+        let ui = include_str!("../../src/lib/settings.ts");
+        for (kind, name) in super::PET_DEFAULT_NAMES {
+            assert!(ui.contains(&format!("{kind}: {{ name: \"{name}\"")), "{kind} default name differs in settings.ts");
+        }
     }
 
     #[test]

@@ -9,7 +9,7 @@ import { SessionsCard, UsageCard } from "../components/AgentCards";
 import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble";
 import { focusFor, useAgentSnapshot, type PetFocus } from "../lib/agents";
 import { useShop } from "../lib/shop";
-import { PET_AGENT, useSettings } from "../lib/settings";
+import { PET_AGENT, useSettings, petName } from "../lib/settings";
 import { play, type Sfx } from "../lib/sfx";
 import { useTheme } from "../lib/theme";
 
@@ -311,7 +311,7 @@ export function PetWindow() {
               transition={{ type: "spring", stiffness: 420, damping: 30 }}
             >
               {companions.map((c) => (
-                <Companion key={c.kind} kind={c.kind} focus={c.focus} />
+                <Companion key={c.kind} kind={c.kind} focus={c.focus} name={petName(settings, c.kind)} />
               ))}
             </motion.div>
           )}
@@ -331,7 +331,7 @@ export function PetWindow() {
           void invoke("menu_open").catch(() => undefined);
         }}
       >
-        <LivePet engine={engine} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} classic={classic} title={settings["pet.name"]} />
+        <LivePet engine={engine} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} classic={classic} title={petName(settings)} />
       </div>
       <div className="flex h-full w-[200px] items-end justify-start pb-6">
         <AnimatePresence onExitComplete={sendHitboxes}>
@@ -381,7 +381,7 @@ async function restorePosition() {
 }
 
 /** A smaller pet that mirrors another agent's state next to Cloudy. */
-function Companion({ kind, focus }: { kind: PetKind; focus: PetFocus }) {
+function Companion({ kind, focus, name }: { kind: PetKind; focus: PetFocus; name: string }) {
   const engine = usePetController({ agentStatus: focus.status, effort: focus.effort });
-  return <LivePet engine={engine} size={120} kind={kind} title={kind === "puff" ? "Puff" : kind === "nova" ? "Nova" : "Cloudy"} />;
+  return <LivePet engine={engine} size={120} kind={kind} title={name} />;
 }

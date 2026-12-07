@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { CloudyPet, usePetEngine, type Performance } from "@cloudy/pet-rig";
-import { useSettings } from "../lib/settings";
+import { useSettings, petName } from "../lib/settings";
 
 interface CutIn {
   kind: "water" | "stretch" | "eyes" | "posture" | "focus" | "break" | "levelup";
@@ -97,7 +97,7 @@ export function CutInWindow() {
                 size={Math.round(window.innerHeight * 0.42)}
                 kind={settings["pet.main"]}
                 classic={settings["pet.classic"]}
-                title={settings["pet.name"] || "Cloudy"}
+                title={petName(settings)}
               />
             </motion.div>
 
