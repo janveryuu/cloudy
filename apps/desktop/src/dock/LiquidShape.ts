@@ -111,9 +111,9 @@ void main() {
   float w = max(fwidth(d), 0.0001);
   float inside = clamp(0.5 - d / w, 0.0, 1.0);
 
-  // Soft contact shadow, a little below the shape.
-  float sd = sdf(p - vec2(0.0, 3.0));
-  float shadowA = uShadow * 0.5 * (1.0 - smoothstep(-2.0, 13.0, sd));
+  // Tight contact shadow: hugs the outline so it can't pool at the ends.
+  float sd = sdf(p - vec2(0.0, 1.0));
+  float shadowA = uShadow * 0.35 * (1.0 - smoothstep(-1.0, 3.0, sd));
 
   if (inside <= 0.0 && shadowA <= 0.002) {
     o = vec4(0.0);
@@ -191,6 +191,7 @@ export class LiquidShape {
   private uniforms: Uniforms | null = null;
   private texture: WebGLTexture | null = null;
   private bitmap: ImageBitmap | null = null;
+  private live = false;
   private mapping: WallMapping = { a: [0, 0], b: [0, 0], tile: false, bg: [0.5, 0.5, 0.5] };
   private lost = false;
   private last: ShapeState | null = null;
@@ -267,7 +268,8 @@ export class LiquidShape {
 
   setWallpaper(bitmap: ImageBitmap | null, mapping: WallMapping) {
     this.mapping = mapping;
-    if (bitmap !== this.bitmap) {
+    if (bitmap !== this.bitmap || this.live) {
+      this.live = false;
       this.bitmap?.close();
       this.bitmap = bitmap;
       if (bitmap) this.upload(bitmap);
@@ -279,6 +281,25 @@ export class LiquidShape {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
     }
+  }
+
+  /** Live screen strip behind the dock (RGBA rows), covering the whole canvas. */
+  setBackdrop(px: Uint8Array, w: number, h: number) {
+    const gl = this.gl;
+    if (!gl || !this.texture) return;
+    this.bitmap?.close();
+    this.bitmap = null;
+    const cw = Math.max(1, this.canvas.clientWidth);
+    const ch = Math.max(1, this.canvas.clientHeight);
+    this.mapping = { a: [1 / cw, 1 / ch], b: [0, 0], tile: false, bg: this.mapping.bg };
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.live = true;
   }
 
   private upload(bitmap: ImageBitmap) {
@@ -308,7 +329,7 @@ export class LiquidShape {
     gl.uniform1f(u.uGlass, s.glass);
     gl.uniform1f(u.uHighlight, s.highlight);
     gl.uniform1f(u.uShadow, s.shadow);
-    gl.uniform1f(u.uHasWall, this.bitmap ? 1 : 0);
+    gl.uniform1f(u.uHasWall, this.bitmap || this.live ? 1 : 0);
     gl.uniform2f(u.uWallA, this.mapping.a[0], this.mapping.a[1]);
     gl.uniform2f(u.uWallB, this.mapping.b[0], this.mapping.b[1]);
     gl.uniform1f(u.uTile, this.mapping.tile ? 1 : 0);

@@ -73,6 +73,11 @@ export class DockEngine {
     this.draw();
   }
 
+  setBackdrop(px: Uint8Array, w: number, h: number) {
+    this.renderer?.setBackdrop(px, w, h);
+    this.draw();
+  }
+
   draw() {
     this.renderer?.draw(this.shape);
   }
@@ -98,9 +103,7 @@ export class DockEngine {
     s.y0 = y0;
     s.x1 = x1;
     s.y1 = y1;
-    const lo = x0 + BUMP_HALF_W * 0.6;
-    const hi = x1 - BUMP_HALF_W * 0.6;
-    this.x.target = Math.min(Math.max(this.x.target, lo), hi);
+    this.x.target = this.clampBump(this.x.target);
     this.draw();
     this.updateBulge();
   }
@@ -131,6 +134,13 @@ export class DockEngine {
     return this.amt.target > 0;
   }
 
+  /** Keep the bulge over the straight top edge so it never spills past the rounded ends. */
+  private clampBump(x: number): number {
+    const s = this.shape;
+    const inset = s.radius + BUMP_HALF_W * 0.9;
+    return s.x1 - s.x0 > inset * 2 ? Math.min(Math.max(x, s.x0 + inset), s.x1 - inset) : (s.x0 + s.x1) / 2;
+  }
+
   private updateBulge() {
     const s = this.shape;
     const c = this.cursor;
@@ -138,7 +148,7 @@ export class DockEngine {
     const over = this.resizeX !== null || (!!c && c.x >= s.x0 - 6 && c.x <= s.x1 + 6 && c.y >= s.y0 - 22 && c.y <= s.y1 + 10);
     const want = this.bulgeEnabled && over && !this.suppressed && s.x1 > s.x0;
     if (want && px !== null) {
-      const clamped = Math.min(Math.max(px, s.x0 + BUMP_HALF_W * 0.6), s.x1 - BUMP_HALF_W * 0.6);
+      const clamped = this.clampBump(px);
       // Rising from flat: start under the cursor instead of sliding in.
       if (this.amt.value < 0.04) this.x.snap(clamped);
       this.x.target = clamped;

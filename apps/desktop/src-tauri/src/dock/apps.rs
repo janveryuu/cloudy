@@ -396,6 +396,33 @@ pub fn dock_app_action(app: AppHandle, id: String, action: String) -> Result<(),
     Ok(())
 }
 
+/// Launch targets and lower-case names of the current pins (for the app picker's
+/// ticks; pins copied from the taskbar are shortcuts, so they match by name).
+#[tauri::command]
+pub fn dock_pinned_targets(app: AppHandle) -> Vec<String> {
+    let pins = app.try_state::<Store>().and_then(|s| s.0.lock().ok().map(|c| list_pins(&c))).unwrap_or_default();
+    pins.into_iter().flat_map(|p| [p.path, p.name.to_lowercase()]).collect()
+}
+
+/// Pin or unpin an installed app from the picker. Returns whether it is now pinned.
+#[tauri::command]
+pub async fn dock_pin_toggle(app: AppHandle, target: String) -> Result<bool, String> {
+    // Fills the index cache, so only targets Cloudy itself listed are accepted.
+    let index = super::launcher::dock_app_index().await;
+    let entry = index.into_iter().find(|a| a.target == target).ok_or("That app isn't installed.")?;
+    let pinned = with_conn(&app, |c| {
+        let n = c.execute("DELETE FROM dock_pins WHERE path = ?1 OR lower(name) = lower(?2)", [&target, &entry.name])?;
+        if n == 0 {
+            // AppsFolder ids are the app's identity (AUMID), which is how running windows match pins.
+            let aumid = target.strip_prefix("shell:AppsFolder\\").unwrap_or("");
+            insert_pin(c, &entry.name, &target, "", aumid)?;
+        }
+        Ok(n == 0)
+    })?;
+    mark_dirty();
+    Ok(pinned)
+}
+
 /// Reorder pins: `order` is the full list of pinned dock ids in their new order.
 #[tauri::command]
 pub fn dock_pins_reorder(app: AppHandle, order: Vec<String>) -> Result<(), String> {

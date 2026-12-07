@@ -232,7 +232,10 @@ fn finish(app: &AppHandle<Wry>, seq: u64, timed_out: bool) {
     // Hide the overlay a beat after the real window is in place, so there's no gap.
     if let Some(w) = app.get_webview_window(LABEL) {
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(if play.restore { 40 } else { 0 }));
+            if play.restore {
+                // Wait until the restored window has actually been composed on screen.
+                platform::wait_composed();
+            }
             let _ = w.hide();
         });
     }
@@ -311,6 +314,9 @@ pub fn watch(app: &AppHandle<Wry>) {
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
+    // Build the overlay now: a cold webview on the first minimise misses the
+    // play event and flashes before its first paint.
+    let _ = ensure(app);
     let app = app.clone();
     let _ = std::thread::Builder::new().name("cloudy-genie-watch".into()).spawn(move || {
         let mut was_down = true;
@@ -581,6 +587,16 @@ mod platform {
         });
     }
 
+    /// Block until DWM has presented a couple of frames (the restored window's first paint).
+    pub fn wait_composed() {
+        std::thread::sleep(std::time::Duration::from_millis(24));
+        // SAFETY: no arguments; returns once the next composition pass is done.
+        unsafe {
+            let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+            let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+        }
+    }
+
     pub fn restore_instantly(hwnd: isize) {
         let h = HWND(hwnd as *mut _);
         set_transitions(h, false);
@@ -603,6 +619,7 @@ mod platform {
     }
     pub fn minimize_instantly(_: isize) {}
     pub fn restore_instantly(_: isize) {}
+    pub fn wait_composed() {}
     pub fn transitions(_: isize, _: bool) {}
     pub fn transitions_later(_: isize) {}
     pub fn is_minimized(_: isize) -> bool {
