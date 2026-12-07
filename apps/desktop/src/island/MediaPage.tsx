@@ -9,7 +9,7 @@ export function MediaPage({ media, send, error }: { media: MediaState; send: (c:
   if (!media.available || !media.title) {
     return (
       <div className="flex h-full items-center gap-4">
-        <div className="grid h-14 w-14 shrink-0 place-items-center rounded-[12px] bg-white/10 text-[var(--island-muted)]">
+        <div className="grid h-14 w-14 shrink-0 place-items-center rounded-[12px] bg-fg/10 text-[var(--island-muted)]">
           <Music2 size={22} aria-hidden />
         </div>
         <div>
@@ -38,7 +38,7 @@ export function MediaPage({ media, send, error }: { media: MediaState; send: (c:
         {media.artwork ? (
           <img src={media.artwork} alt="" className="h-14 w-14 shrink-0 rounded-[12px] object-cover" draggable={false} />
         ) : (
-          <div className="grid h-14 w-14 shrink-0 place-items-center rounded-[12px] bg-white/10 text-[var(--island-muted)]">
+          <div className="grid h-14 w-14 shrink-0 place-items-center rounded-[12px] bg-fg/10 text-[var(--island-muted)]">
             <Music2 size={22} aria-hidden />
           </div>
         )}
@@ -46,13 +46,13 @@ export function MediaPage({ media, send, error }: { media: MediaState; send: (c:
           <p className="truncate text-[1rem] font-bold" title={media.title}>{media.title}</p>
           <p className="truncate text-[0.82rem] text-[var(--island-muted)]">
             {media.artist}
-            {media.app && <span className="text-white/35"> · {media.app}</span>}
+            {media.app && <span className="text-fg/35"> · {media.app}</span>}
           </p>
         </div>
         {media.playing && (
           <span className="flex h-5 shrink-0 items-end gap-[3px]" aria-hidden>
             {[0, 1, 2, 3, 4].map((i) => (
-              <span key={i} className="island-eq w-[3px] rounded-full bg-white" style={{ animationDelay: `${i * -0.21}s` }} />
+              <span key={i} className="island-eq w-[3px] rounded-full bg-fg" style={{ animationDelay: `${i * -0.21}s` }} />
             ))}
           </span>
         )}
@@ -75,8 +75,8 @@ export function MediaPage({ media, send, error }: { media: MediaState; send: (c:
           }}
           className="group relative h-4 flex-1 cursor-pointer"
         >
-          <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-white/15 transition-[height] duration-150 group-hover:h-1.5">
-            <div className="h-full rounded-full bg-white" style={{ width: `${pct}%` }} />
+          <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-fg/15 transition-[height] duration-150 group-hover:h-1.5">
+            <div className="h-full rounded-full bg-fg" style={{ width: `${pct}%` }} />
           </div>
         </div>
         <span className="w-9">-{formatTrackTime(Math.max(0, media.durationMs - position))}</span>
@@ -99,7 +99,7 @@ export function MediaPage({ media, send, error }: { media: MediaState; send: (c:
             type="button"
             aria-label={media.playing ? "Pause" : "Play"}
             onClick={() => send({ type: "toggle" })}
-            className="grid h-10 w-10 place-items-center rounded-full text-white transition-transform duration-150 hover:bg-white/10 active:scale-90"
+            className="grid h-10 w-10 place-items-center rounded-full text-fg transition-transform duration-150 hover:bg-fg/10 active:scale-90"
           >
             {media.playing ? <Pause size={24} fill="currentColor" aria-hidden /> : <Play size={24} fill="currentColor" className="ml-0.5" aria-hidden />}
           </button>
@@ -141,7 +141,7 @@ function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={`grid h-8 w-8 place-items-center rounded-full transition-[background-color,color,transform] duration-150 hover:bg-white/10 active:scale-90 disabled:opacity-30 ${
+      className={`grid h-8 w-8 place-items-center rounded-full transition-[background-color,color,transform] duration-150 hover:bg-fg/10 active:scale-90 disabled:opacity-30 ${
         active ? "text-[#7ee2a8]" : "text-[var(--island-text)]"
       }`}
     >

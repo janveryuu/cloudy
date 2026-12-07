@@ -23,7 +23,7 @@ export function FocusPage() {
             type="button"
             onClick={() => send({ type: "select", phase: t.phase })}
             className={`transition-colors duration-150 ${
-              focus.phase === t.phase ? "font-bold text-[var(--island-text)]" : "text-[var(--island-muted)] hover:text-white"
+              focus.phase === t.phase ? "font-bold text-[var(--island-text)]" : "text-[var(--island-muted)] hover:text-fg"
             }`}
           >
             {t.label}
@@ -64,7 +64,7 @@ export function FocusPage() {
               role="radio"
               aria-checked={focus.mode === m}
               onClick={() => send({ type: "mode", mode: m })}
-              className={focus.mode === m ? "font-bold text-[var(--island-text)]" : "text-[var(--island-muted)] hover:text-white"}
+              className={focus.mode === m ? "font-bold text-[var(--island-text)]" : "text-[var(--island-muted)] hover:text-fg"}
             >
               {m === "pomodoro" ? "Pomodoro" : "Zen"}
             </button>
@@ -85,7 +85,7 @@ export function FocusPage() {
             type="button"
             aria-label={focus.running ? "Pause" : "Start"}
             onClick={() => send({ type: focus.running ? "pause" : "start" })}
-            className="grid h-9 w-9 place-items-center rounded-full bg-white text-black transition-transform duration-150 active:scale-90"
+            className="grid h-9 w-9 place-items-center rounded-full bg-fg text-[var(--island-solid)] transition-transform duration-150 active:scale-90"
           >
             {focus.running ? <Pause size={16} fill="currentColor" aria-hidden /> : <Play size={16} fill="currentColor" className="ml-0.5" aria-hidden />}
           </button>
@@ -116,7 +116,7 @@ function RoundButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`grid place-items-center rounded-full text-[var(--island-text)] transition-[background-color,transform] duration-150 hover:bg-white/10 active:scale-90 ${
+      className={`grid place-items-center rounded-full text-[var(--island-text)] transition-[background-color,transform] duration-150 hover:bg-fg/10 active:scale-90 ${
         small ? "h-8 w-8" : "h-10 w-10"
       }`}
     >

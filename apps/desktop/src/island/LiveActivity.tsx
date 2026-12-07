@@ -94,7 +94,7 @@ function WorkingBars() {
       {[0, 1, 2, 3].map((i) => (
         <span
           key={i}
-          className="island-eq w-[2.5px] rounded-full bg-white"
+          className="island-eq w-[2.5px] rounded-full bg-fg"
           style={{ animationDelay: `${i * -0.17}s` }}
         />
       ))}

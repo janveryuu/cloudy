@@ -18,6 +18,7 @@
   --color-line: var(--border);
   --color-island: var(--island);
   --color-island-2: var(--island-2);
+  --color-fg: var(--island-text);
   --font-ui: var(--font-ui);
   --font-clock: var(--font-clock);
 }

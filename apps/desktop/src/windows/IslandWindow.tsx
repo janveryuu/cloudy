@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AgentsPage } from "../island/AgentsPage";
 import { ClockPage } from "../island/ClockPage";
 import { FocusPage } from "../island/FocusPage";
@@ -16,6 +15,9 @@ import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
 import { useMedia } from "../lib/media";
+import { useSettings } from "../lib/settings";
+import { resolveSkin, skinVars } from "../island/skins";
+import { Bot, Clipboard, Clock, Music, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
 
 type Mode = "notch" | "floating";
 
@@ -24,17 +26,31 @@ const SIZE = {
   bump: { w: 72, h: 7 },
   idle: { w: 180, h: 32 },
   live: { w: 250, h: 34 },
-  open: { w: 460, h: 170 },
 };
+const OPEN_W = 460;
+const SHELF_H = 30;
+/** Each page gets the height it needs; the panel reshapes between them. */
+const PAGE_H: Record<string, number> = { clock: 150, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, mixer: 190, ask: 170 };
+const MAX_OPEN_H = Math.max(...Object.values(PAGE_H)) + SHELF_H;
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
 const CLOSE_DELAY = 380;
 const DRAG_THRESHOLD = 6;
 const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9 };
+/** Tight follow while the notch is being stretched by hand. */
+const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
 
 const PAGES = ["clock", "media", "focus", "agents", "notes", "clipboard", "mixer"] as const;
 type Page = (typeof PAGES)[number];
 const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", mixer: "Volume mixer" };
+const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, mixer: SlidersHorizontal };
+
+interface DragPayload {
+  stretch: number;
+  lean: number;
+  floating: boolean;
+  home: boolean;
+}
 
 interface CursorPayload {
   x: number;
@@ -53,6 +69,11 @@ export function IslandWindow() {
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [pull, setPull] = useState<DragPayload>({ stretch: 0, lean: 0, floating: false, home: false });
+  const [settings] = useSettings();
+  const systemDark = useSystemDark();
+  const skin = resolveSkin(settings["island.color"], systemDark);
+  const material = settings["island.material"];
   const [page, setPage] = useState(0);
   const [dir, setDir] = useState(1);
   const shapeRef = useRef<HTMLDivElement>(null);
@@ -70,20 +91,26 @@ export function IslandWindow() {
     setOpen(true);
     setHidden(false);
   }
-  const size = hidden ? SIZE.bump : open ? SIZE.open : activity.kind === "none" ? SIZE.idle : SIZE.live;
-  const notch = mode === "notch";
+  const current: Page = PAGES[page] ?? "clock";
+  const openSize = { w: OPEN_W, h: (asking ? PAGE_H.ask! : PAGE_H[current]!) + (asking ? 0 : SHELF_H) };
+  const base = hidden ? SIZE.bump : open ? openSize : activity.kind === "none" ? SIZE.idle : SIZE.live;
+  // While the notch is pulled by hand it thins and lengthens like taffy.
+  const stretch = !hidden && mode === "notch" ? pull.stretch : 0;
+  const size = { w: base.w - stretch * 0.4, h: base.h + stretch };
+  const notch = (mode === "notch" && !(dragging && pull.floating)) || (dragging && pull.home);
   const radius = hidden
     ? "0 0 6px 6px"
     : notch
       ? open
         ? "0 0 30px 30px"
-        : "0 0 18px 18px"
+        : `0 0 ${18 + stretch * 0.35}px ${18 + stretch * 0.35}px`
       : open
         ? "28px"
         : `${size.h / 2}px`;
 
-  // Report the visible shape as the only clickable region.
-  const sendHitbox = useCallback(() => {
+  // Report the visible shape as the only clickable region, on every
+  // animation frame of the shape.
+  const sendShape = useCallback(() => {
     const el = shapeRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
@@ -92,22 +119,17 @@ export function IslandWindow() {
       hitboxes: [{ x: r.left - pad, y: Math.max(0, r.top - pad), width: r.width + pad * 2, height: r.height + pad * 2 }],
     }).catch(() => undefined);
   }, [hidden]);
+  const frame = useRef(0);
+  const scheduleShape = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(sendShape);
+  }, [sendShape]);
 
   useEffect(() => {
-    const el = shapeRef.current;
-    if (!el) return;
-    let raf = 0;
-    const ro = new ResizeObserver(() => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(sendHitbox);
-    });
-    ro.observe(el);
-    sendHitbox();
-    return () => {
-      ro.disconnect();
-      cancelAnimationFrame(raf);
-    };
-  }, [sendHitbox]);
+    scheduleShape();
+    return () => cancelAnimationFrame(frame.current);
+  }, [scheduleShape]);
+
 
   // Hover to open, leave to close. Cursor events come from the core, so this
   // works while the window ignores the mouse.
@@ -144,24 +166,23 @@ export function IslandWindow() {
     };
   }, [hidden, dragging]);
 
-  // Drag: pulling the notch down breaks it free; dropping near the top docks it.
+  // Drag runs in the core until the button is released; it streams the
+  // stretch, the break-free moment and the home preview back here.
   useEffect(() => {
-    if (!dragging) return;
-    let idle = 0;
-    const un = getCurrentWindow().onMoved(() => {
-      window.clearTimeout(idle);
-      idle = window.setTimeout(async () => {
-        const m = await invoke<Mode>("island_set_mode", { mode: null }).catch(() => "floating" as Mode);
-        setMode(m);
-        saveMode(m);
-        setDragging(false);
-      }, 180);
-    });
-    return () => {
-      window.clearTimeout(idle);
-      void un.then((f) => f());
-    };
-  }, [dragging]);
+    const un = getCurrentWebviewWindow().listen<DragPayload>("island://drag", ({ payload }) => setPull(payload));
+    return () => void un.then((f) => f());
+  }, []);
+
+  const startDrag = async () => {
+    setOpen(false);
+    setDragging(true);
+    const reach = { x: (WINDOW_W - OPEN_W) / 2, y: FLOAT_TOP, width: OPEN_W, height: MAX_OPEN_H };
+    const m = await invoke<Mode>("island_drag", { mode, reach }).catch(() => mode);
+    setPull({ stretch: 0, lean: 0, floating: false, home: false });
+    setMode(m);
+    saveMode(m);
+    setDragging(false);
+  };
 
   const onPointerDown = (e: ReactPointerEvent) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
@@ -173,9 +194,7 @@ export function IslandWindow() {
     if (!p || dragging) return;
     if (Math.hypot(e.screenX - p.x, e.screenY - p.y) > DRAG_THRESHOLD) {
       press.current = null;
-      setOpen(false);
-      setDragging(true);
-      void getCurrentWindow().startDragging();
+      void startDrag();
     }
   };
 
@@ -203,7 +222,16 @@ export function IslandWindow() {
     try {
       const menu = await Menu.new({
         items: [
-          { id: "hide", text: "Hide for now", action: () => { setOpen(false); setHidden(true); } },
+          {
+            id: "hide",
+            text: "Hide for now",
+            // The top edge swallows it: hiding always tucks it into the notch.
+            action: () => {
+              setOpen(false);
+              setHidden(true);
+              if (mode === "floating") void dock();
+            },
+          },
           ...(mode === "floating"
             ? [{ id: "dock", text: "Back to the notch", action: () => void dock() }]
             : []),
@@ -224,51 +252,56 @@ export function IslandWindow() {
     saveMode(m);
   };
 
-  const current: Page = PAGES[page] ?? "clock";
   useEffect(() => {
     askingRef.current = !!asking;
   }, [asking]);
 
   return (
-    <div className="relative h-full w-full select-none" style={{ width: WINDOW_W }}>
+    <div className="relative h-full w-full select-none" style={{ width: WINDOW_W, ...skinVars(skin, material) }}>
       <motion.div
         ref={shapeRef}
         role="region"
         aria-label="Cloudy island"
-        className="absolute overflow-hidden bg-[var(--island)] text-[var(--island-text)]"
+        className="absolute overflow-hidden text-[var(--island-text)]"
         initial={false}
         animate={{
           width: size.w,
           height: size.h,
-          left: (WINDOW_W - size.w) / 2,
+          left: (WINDOW_W - size.w) / 2 + (stretch ? pull.lean : 0),
           top: notch ? 0 : FLOAT_TOP,
           borderRadius: radius,
           boxShadow: notch && !open ? "0 0 0 0 rgba(0,0,0,0)" : "0 18px 40px -14px rgba(0,0,0,0.55)",
         }}
-        transition={SPRING}
+        transition={dragging && !pull.floating ? STRETCH : SPRING}
+        onUpdate={scheduleShape}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onWheel={onWheel}
         onContextMenu={onContextMenu}
-        style={{ cursor: hidden ? "pointer" : dragging ? "grabbing" : "default" }}
+        style={{
+          cursor: hidden ? "pointer" : dragging ? "grabbing" : "default",
+          background: "var(--island-sheen), var(--island)",
+          transition: "background-color 280ms var(--ease-out)",
+        }}
       >
+        <span aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--island-ring)]" />
         <AnimatePresence initial={false} mode="popLayout">
           {hidden ? null : open ? (
             <motion.div
               key="open"
-              className="absolute inset-0 flex"
+              className="absolute inset-0 flex flex-col"
               initial={{ opacity: 0, scale: 0.96, filter: "blur(6px)" }}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
               exit={{ opacity: 0, scale: 0.98, filter: "blur(4px)", transition: { duration: 0.12 } }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1], delay: 0.06 }}
             >
-              <div className="relative min-w-0 flex-1 px-6 pb-4 pt-4">
+              <div className="relative min-w-0 flex-1">
                 <AnimatePresence initial={false} mode="popLayout" custom={dir}>
                   <motion.div
                     key={asking ? `ask-${asking.id}` : current}
                     custom={dir}
-                    className="absolute inset-0 px-6 pb-4 pt-4"
+                    className={`absolute inset-0 px-6 pt-4 ${asking ? "pb-4" : "pb-1.5"}`}
                     initial={{ opacity: 0, y: dir * 18 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: dir * -14, transition: { duration: 0.14 } }}
@@ -290,27 +323,32 @@ export function IslandWindow() {
                   </motion.div>
                 </AnimatePresence>
               </div>
-              <nav aria-label="Island pages" className="flex w-6 shrink-0 flex-col items-center justify-center gap-1.5 pr-2.5">
-                {PAGES.map((p, i) => (
-                  <button
-                    key={p}
-                    type="button"
-                    aria-label={PAGE_LABEL[p]}
-                    aria-current={i === page ? "page" : undefined}
-                    onClick={() => {
-                      setDir(i > page ? 1 : -1);
-                      setPage(i);
-                    }}
-                    className="grid h-3 w-3 place-items-center"
-                  >
-                    <span
-                      className={`block rounded-full transition-all duration-200 ${
-                        i === page ? "h-2 w-1.5 bg-white" : "h-1 w-1 bg-white/35 hover:bg-white/70"
-                      }`}
-                    />
-                  </button>
-                ))}
-              </nav>
+              {!asking && (
+                <nav aria-label="Island pages" className="flex shrink-0 items-center justify-center gap-1 pb-2" style={{ height: SHELF_H }}>
+                  {PAGES.map((p, i) => {
+                    const Icon = PAGE_ICON[p];
+                    const on = i === page;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        title={PAGE_LABEL[p]}
+                        aria-label={PAGE_LABEL[p]}
+                        aria-current={on ? "page" : undefined}
+                        onClick={() => {
+                          setDir(i > page ? 1 : -1);
+                          setPage(i);
+                        }}
+                        className={`relative grid h-[22px] w-8 place-items-center rounded-full transition-[color,background-color,transform] duration-150 active:scale-90 ${
+                          on ? "bg-fg/[0.12] text-fg" : "text-[var(--island-muted)] hover:bg-fg/[0.07] hover:text-fg"
+                        }`}
+                      >
+                        <Icon size={13} strokeWidth={2.2} aria-hidden />
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
             </motion.div>
           ) : (
             <motion.div
@@ -346,4 +384,16 @@ function saveMode(m: Mode) {
   } catch {
     // non-fatal
   }
+}
+
+/** Windows light/dark, for the Auto island colour. */
+function useSystemDark() {
+  const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const on = () => setDark(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return dark;
 }

@@ -20,6 +20,9 @@ export interface Settings {
   "pet.classic": ClassicLook;
   "sounds.enabled": string;
   "island.enabled": string;
+  /** Island finish: matte, satin sheen, or real Acrylic glass. */
+  "island.material": IslandMaterial;
+  "island.color": IslandColor;
   autostart: string;
   lang: string;
   "perf.mode": string;
@@ -59,6 +62,8 @@ export interface Settings {
 export type AppMode = "both" | "pet" | "island";
 export type HomeLook = "system" | "light" | "dark";
 export type HomeTheme = "sakura" | "azure";
+export type IslandMaterial = "matte" | "satin" | "glass";
+export type IslandColor = "auto" | "obsidian" | "graphite" | "porcelain" | "midnight" | "plum" | "sage";
 
 const DEFAULTS: Settings = {
   onboarded: "0",
@@ -73,6 +78,8 @@ const DEFAULTS: Settings = {
   "pet.classic": "vanilla",
   "sounds.enabled": "1",
   "island.enabled": "1",
+  "island.material": "matte",
+  "island.color": "obsidian",
   autostart: "1",
   lang: "auto",
   "perf.mode": "auto",

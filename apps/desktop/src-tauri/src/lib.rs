@@ -63,6 +63,7 @@ pub fn run() {
             focus::focus_state,
             focus::focus_command,
             island::island_set_mode,
+            island::island_drag,
             island::open_window,
             island::app_quit,
             island::menu_open,

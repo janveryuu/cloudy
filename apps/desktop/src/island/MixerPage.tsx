@@ -98,7 +98,7 @@ export function MixerPage() {
   if (!state) {
     return (
       <div className="flex h-full items-center text-[0.85rem] text-[var(--island-muted)]">
-        {error ?? <span className="h-3 w-40 animate-pulse rounded-full bg-white/10" aria-label="Loading" />}
+        {error ?? <span className="h-3 w-40 animate-pulse rounded-full bg-fg/10" aria-label="Loading" />}
       </div>
     );
   }
@@ -126,7 +126,7 @@ export function MixerPage() {
       </div>
       <div className="flex min-h-0 flex-1 items-stretch gap-3">
         <Dial value={state.master} muted={state.muted} onChange={(v) => change({ target: "master", volume: v })} />
-        <div className="w-px self-stretch bg-white/10" aria-hidden />
+        <div className="w-px self-stretch bg-fg/10" aria-hidden />
         <div className="flex min-w-0 flex-1 items-stretch gap-2 overflow-x-auto">
           {state.apps.length === 0 && (
             <p className="self-center text-[0.8rem] text-[var(--island-muted)]">No apps are playing sound.</p>
@@ -155,8 +155,8 @@ function ToggleIcon({ children, label, on, onClick }: { children: ReactNode; lab
       title={label}
       aria-pressed={!on}
       onClick={onClick}
-      className={`grid h-7 w-7 place-items-center rounded-full transition-[background-color,color,transform] duration-150 hover:bg-white/10 active:scale-90 ${
-        on ? "text-white" : "text-[#ff6b7a]"
+      className={`grid h-7 w-7 place-items-center rounded-full transition-[background-color,color,transform] duration-150 hover:bg-fg/10 active:scale-90 ${
+        on ? "text-fg" : "text-[#ff6b7a]"
       }`}
     >
       {children}
@@ -213,7 +213,7 @@ function Dial({ value, muted, onChange }: { value: number; muted: boolean; onCha
               y1={-Math.cos(a) * 40}
               x2={Math.sin(a) * 46}
               y2={-Math.cos(a) * 46}
-              stroke={lit ? "#fff" : "rgba(255,255,255,0.2)"}
+              stroke={lit ? "var(--island-text)" : "color-mix(in srgb, var(--island-text) 20%, transparent)"}
               strokeWidth={2.2}
               strokeLinecap="round"
             />
@@ -221,7 +221,7 @@ function Dial({ value, muted, onChange }: { value: number; muted: boolean; onCha
         })}
         <circle r={32} fill="#1c1c20" />
         <g transform={`rotate(${angle})`}>
-          <line x1={0} y1={-14} x2={0} y2={-25} stroke="#fff" strokeWidth={3} strokeLinecap="round" />
+          <line x1={0} y1={-14} x2={0} y2={-25} stroke="var(--island-text)" strokeWidth={3} strokeLinecap="round" />
         </g>
       </svg>
       <span className="pointer-events-none absolute bottom-0 text-[0.68rem] tabular-nums text-[var(--island-muted)]">
@@ -279,11 +279,11 @@ function VerticalSlider({
           e.stopPropagation();
           onChange(clamp01(value - Math.sign(e.deltaY) * 0.05));
         }}
-        className="relative w-[26px] flex-1 cursor-ns-resize touch-none overflow-hidden rounded-[8px] bg-white/10"
+        className="relative w-[26px] flex-1 cursor-ns-resize touch-none overflow-hidden rounded-[8px] bg-fg/10"
       >
         <div
           className="absolute inset-x-0 bottom-0 rounded-[8px] transition-[height] duration-75"
-          style={{ height: `${value * 100}%`, background: muted ? "rgba(255,255,255,0.25)" : "#fff" }}
+          style={{ height: `${value * 100}%`, background: muted ? "color-mix(in srgb, var(--island-text) 25%, transparent)" : "var(--island-text)" }}
         />
       </div>
       <button
@@ -292,7 +292,7 @@ function VerticalSlider({
         title={muted ? `Unmute ${label}` : `Mute ${label}`}
         aria-label={muted ? `Unmute ${label}` : `Mute ${label}`}
         className={`grid h-5 w-5 place-items-center rounded-[6px] text-[0.62rem] font-extrabold transition-colors ${
-          muted ? "bg-[#ff6b7a] text-black" : "bg-white/15 text-white hover:bg-white/25"
+          muted ? "bg-[#ff6b7a] text-[var(--island-solid)]" : "bg-fg/15 text-fg hover:bg-fg/25"
         }`}
       >
         {label.slice(0, 1).toUpperCase()}
