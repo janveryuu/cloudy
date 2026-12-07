@@ -51,7 +51,7 @@ export function chooseExpression(
     case "done":
       return "joy";
     case "error":
-      return "surprised";
+      return "sad";
     case "sleep":
       return "sleepy";
     case "type":

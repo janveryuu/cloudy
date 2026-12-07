@@ -111,6 +111,14 @@ const STROKE_MIN_TRAVEL = 6;
 const DIZZY_REVERSALS = 6;
 const DIZZY_SECONDS = 2.4;
 const DONE_SECONDS = 6;
+/** Sleep starts with a yawn this long, then the pet settles down. */
+export const YAWN_SECONDS = 1.4;
+/** The cursor has to sit still this long before an idle pet looks around. */
+const LOOK_AROUND_AFTER = 2.5;
+
+type FidgetKind = "look" | "shift" | "hop" | "blink";
+const FIDGETS: FidgetKind[] = ["look", "look", "shift", "hop", "blink"];
+const FIDGET_SECONDS: Record<FidgetKind, number> = { look: 1.6, shift: 1.8, hop: 0.55, blink: 0.3 };
 
 let particleSeq = 0;
 
@@ -163,6 +171,10 @@ export class PetEngine {
   private lastZzz = 0;
   private lastSweat = 0;
   private lastBellRing = 0;
+  private lookMovedAt = 0;
+  private fidget: { kind: FidgetKind; since: number; until: number; x: number; y: number; side: number } | null = null;
+  private nextFidgetAt = 5;
+  private errorSweat = false;
   private performing: { kind: Performance; until: number; since: number } | null = null;
 
   private lastAction: PetAction = "idle";
@@ -191,7 +203,10 @@ export class PetEngine {
       this.statusSince = this.time;
       if (status === "done") this.celebrate();
       if (status === "needs-you") this.ringBell();
-      if (status === "error") kick(this.squash, -3);
+      if (status === "error") {
+        kick(this.squash, -3);
+        this.errorSweat = false;
+      }
     }
     this.effort = effort;
   }
@@ -287,10 +302,12 @@ export class PetEngine {
   }
 
   dragEnd(): void {
+    // A faster drop lands harder.
+    const fall = Math.min(Math.max(this.dragVY, 0), 1500) / 300;
     this.dragging = false;
     this.dragVX = 0;
     this.dragVY = 0;
-    kick(this.squash, 7);
+    kick(this.squash, 6 + fall);
     this.spawn("dust", -7, 9, 0.6);
     this.spawn("dust", 7, 9, 0.6);
   }
@@ -317,8 +334,11 @@ export class PetEngine {
 
   /** Where the cursor is, normalised -1..1 around the pet, for eye tracking. */
   look(x: number, y: number): void {
-    this.lookX = clamp(x, -1, 1);
-    this.lookY = clamp(y, -1, 1);
+    const nx = clamp(x, -1, 1);
+    const ny = clamp(y, -1, 1);
+    if (Math.abs(nx - this.lookX) + Math.abs(ny - this.lookY) > 0.04) this.lookMovedAt = this.time;
+    this.lookX = nx;
+    this.lookY = ny;
   }
 
   // ----------------------------------------------------------------- frame
@@ -376,6 +396,12 @@ export class PetEngine {
     const action: PetAction =
       performing && !this.dragging ? performing.kind : chooseAction(inputs);
     if (action !== this.lastAction) {
+      // Waking up: a startled little stretch and a double blink.
+      if (this.lastAction === "sleep") {
+        kick(this.squash, -4);
+        this.blinkUntil = t + 0.1;
+        this.nextBlinkAt = t + 0.25;
+      }
       this.lastAction = action;
       this.actionSince = t;
     }
@@ -389,10 +415,18 @@ export class PetEngine {
     const bored = action === "idle" ? clamp((idleSeconds - BORED_AFTER_SECONDS) / 2, 0, 1) : 0;
     const dizzy = t < this.dizzyUntil && this.lab !== "drag";
     const dragSpeed = Math.hypot(this.dragVX, this.dragVY);
+    const actionTime = t - this.actionSince;
+    const yawning = action === "sleep" && actionTime < YAWN_SECONDS;
+    if (action === "idle" && !rm) this.idleFidget(t);
+    else this.fidget = null;
+    const fidget = this.fidget;
+    const fidgetP = fidget ? clamp((t - fidget.since) / (fidget.until - fidget.since), 0, 1) : 0;
     const expression: Expression =
       action === "drag" && !dizzy
-        ? dragSpeed > 900 ? "surprised" : "happy"
-        : action === "drink" || action === "stretch" ? "happy" : action === "cheer" ? "joy" : chooseExpression(action, inputs, dizzy);
+        ? actionTime < 0.35 || dragSpeed > 900 ? "surprised" : "happy"
+        : yawning
+          ? "surprised"
+          : action === "drink" || action === "stretch" ? "happy" : action === "cheer" ? "joy" : chooseExpression(action, inputs, dizzy);
 
     // Tempo: working pets move at the effort's pace.
     const tempo = action === "agent-work" || action === "type" ? profile.tempo : 1;
@@ -405,15 +439,25 @@ export class PetEngine {
     switch (action) {
       case "idle":
         bobTarget = Math.sin(t * 1.6) * 0.9 * amp;
+        if (fidget?.kind === "shift") tiltTarget = Math.sin(fidgetP * Math.PI) * 4 * fidget.side;
+        if (fidget?.kind === "hop") bobTarget -= Math.sin(fidgetP * Math.PI) * 3;
         break;
-      case "sleep":
-        bobTarget = 1.2;
-        squashTarget = 0.06 + Math.sin(t * 1.1) * 0.05 * amp;
+      case "sleep": {
+        // Yawn and stretch tall, then sink down and breathe slowly.
+        if (yawning) {
+          squashTarget = -0.1 * Math.sin((actionTime / YAWN_SECONDS) * Math.PI) * amp;
+          tiltTarget = -3 * amp;
+          break;
+        }
+        const settle = clamp((actionTime - YAWN_SECONDS) / 1.6, 0, 1);
+        bobTarget = 1.2 * settle;
+        squashTarget = (0.06 + Math.sin(t * 1.1) * 0.05 * amp) * settle;
         if (t - this.lastZzz > 1.6) {
           this.lastZzz = t;
           this.spawn("zzz", 7, -12, 2.4);
         }
         break;
+      }
       case "drag":
         // Dangles like a held plushie: swings behind the pull, lags vertical moves,
         // stretches a little while lifted, and sways gently when held still.
@@ -473,9 +517,19 @@ export class PetEngine {
         bobTarget = since < 1.6 ? -Math.abs(Math.sin(since * 7)) * 6 * amp : Math.sin(t * 2) * 0.8;
         break;
       }
-      case "error":
-        tiltTarget = Math.sin(t * 18) * 3 * amp * Math.max(0, 1 - (t - this.statusSince));
+      case "error": {
+        // Flinch and shake it off, then droop: shoulders down, head low.
+        const since = t - this.statusSince;
+        const droop = clamp((since - 0.8) / 0.8, 0, 1);
+        tiltTarget = Math.sin(t * 18) * 3 * amp * Math.max(0, 1 - since) - 3 * droop * amp;
+        bobTarget = 1.3 * droop;
+        squashTarget = 0.05 * droop + Math.sin(t * 1.4) * 0.025 * amp;
+        if (!this.errorSweat && since > 0.3) {
+          this.errorSweat = true;
+          this.spawn("sweat", 9, -8, 1.2);
+        }
         break;
+      }
       case "drink": {
         const p = t - (performing?.since ?? t);
         tiltTarget = -8 * Math.min(1, p * 2) * amp; // lean back to sip
@@ -510,7 +564,12 @@ export class PetEngine {
     // Arms: wave on done, flail on needs-you, type on agent work.
     this.arms.forEach((arm, i) => {
       let target = 0;
-      if (action === "done" || action === "cheer") target = 0.5 + Math.sin(t * 10 + i * Math.PI) * 0.5;
+      if (action === "cheer") target = 0.5 + Math.sin(t * 10 + i * Math.PI) * 0.5;
+      else if (action === "done") {
+        // Waves for a couple of seconds, then rests content.
+        const wave = clamp(2.4 - (t - this.statusSince), 0, 1);
+        target = (0.5 + Math.sin(t * 10 + i * Math.PI) * 0.5) * wave + 0.12 * (1 - wave);
+      } else if (action === "sleep" && yawning) target = 0.85 * Math.sin((actionTime / YAWN_SECONDS) * Math.PI);
       else if (action === "stretch") target = 1.1;
       else if (action === "drink") target = i === 1 ? 0.9 : 0.2;
       else if (action === "needs-you") target = 0.9;
@@ -527,7 +586,7 @@ export class PetEngine {
     });
 
     // Where the eyes look: at the keys, the screen, the book, or your cursor.
-    const gaze = this.gazeFor(action, status, typing, agentTyping, statusTime, t, profile.glance);
+    const gaze = this.gazeFor(action, status, typing, agentTyping, statusTime, t, profile.glance, fidget);
     this.gazeX.target = gaze.x;
     this.gazeY.target = gaze.y;
 
@@ -536,7 +595,7 @@ export class PetEngine {
       this.blinkUntil = t + 0.12;
       this.nextBlinkAt = t + rand(2, 6);
     }
-    this.eye.target = t < this.blinkUntil ? 0 : 1;
+    this.eye.target = t < this.blinkUntil ? 0 : yawning ? 0.15 : 1;
 
     this.blush.target = action === "pat" ? 0.9 + this.patLevel * 0.1 : 0.8;
     const auraFor =
@@ -591,7 +650,7 @@ export class PetEngine {
       time: t,
       dragVX: this.dragVX,
       dragVY: this.dragVY,
-      actionTime: t - this.actionSince,
+      actionTime,
       typingRate,
       bored,
       reducedMotion: rm,
@@ -626,10 +685,20 @@ export class PetEngine {
     statusTime: number,
     t: number,
     glance: number,
+    fidget: PetEngine["fidget"],
   ): { x: number; y: number } {
     const atKeys = { x: (this.lastPaw === 0 ? -1 : 1) * 0.3, y: 0.75 };
     const atScreen = { x: 0.75, y: -0.8 };
     if (action === "type") return atKeys;
+    if (action === "sleep") return { x: 0, y: 0.4 };
+    if (action === "drag") return { x: 0, y: 0.7 }; // looks down at the ground
+    if (action === "error") {
+      // Shakes its head, then looks down at its feet.
+      const since = t - this.statusSince;
+      return since < 1.2 ? { x: Math.sin(since * 14) * 0.6 * (1 - since / 1.2), y: 0.2 } : { x: -0.2, y: 0.65 };
+    }
+    if (action === "done" && t - this.statusSince < 1.8) return { x: 0, y: -0.1 }; // looks at you, proud
+    if (action === "idle" && fidget?.kind === "look") return { x: fidget.x, y: fidget.y };
     if (action !== "agent-work") return { x: this.lookX, y: this.lookY };
     switch (status) {
       case "writing": {
@@ -665,6 +734,33 @@ export class PetEngine {
   }
 
   // --------------------------------------------------------------- helpers
+
+  /** Idle pets don't freeze: every few seconds they glance, shift or hop. */
+  private idleFidget(t: number): void {
+    if (this.fidget && t < this.fidget.until) return;
+    this.fidget = null;
+    if (t < this.nextFidgetAt) return;
+    const kind = FIDGETS[Math.floor(Math.random() * FIDGETS.length)]!;
+    // Only look around when the cursor isn't giving the eyes something to follow.
+    if (kind === "look" && t - this.lookMovedAt < LOOK_AROUND_AFTER) {
+      this.nextFidgetAt = t + rand(1, 2);
+      return;
+    }
+    this.fidget = {
+      kind,
+      since: t,
+      until: t + FIDGET_SECONDS[kind],
+      x: rand(-0.8, 0.8),
+      y: rand(-0.6, 0.3),
+      side: Math.random() < 0.5 ? -1 : 1,
+    };
+    if (kind === "blink") {
+      this.blinkUntil = t + 0.1;
+      this.nextBlinkAt = t + 0.22;
+    }
+    if (kind === "hop") kick(this.squash, 3);
+    this.nextFidgetAt = t + rand(4, 9);
+  }
 
   private touch(): void {
     this.lastActivity = this.time;
