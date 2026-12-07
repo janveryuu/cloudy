@@ -192,10 +192,20 @@ export function DockWindow() {
   // ------------------------------------------------------------- auto-hide
   const hideTimer = useRef(0);
   const lastCursor = useRef<CursorPayload | null>(null);
+  // Cursor events arrive between renders: read the live state from refs, so a
+  // move right after a reveal never sees the old "hidden" value.
+  const hiddenRef = useRef(false);
+  const keepRef = useRef(false);
+  useLayoutEffect(() => {
+    hiddenRef.current = hiddenState;
+    keepRef.current = keepShown;
+  });
   const armHide = useCallback(() => {
     if (hideTimer.current) return;
     hideTimer.current = window.setTimeout(() => {
       hideTimer.current = 0;
+      if (keepRef.current) return;
+      hiddenRef.current = true;
       setHidden(true);
     }, HIDE_DELAY_MS);
   }, []);
@@ -207,15 +217,19 @@ export function DockWindow() {
       const onScreen = p.x >= 0 && p.x <= window.innerWidth;
       const atEdge = onScreen && p.y >= window.innerHeight - 3;
       const overBar = p.x >= s.x0 - 24 && p.x <= s.x1 + 24 && p.y >= s.y0 - 40 && p.y <= window.innerHeight + 2;
-      if (atEdge || keepShown || (overBar && !hiddenState)) {
+      const keep = keepRef.current;
+      if (atEdge || keep || (overBar && !hiddenRef.current)) {
         window.clearTimeout(hideTimer.current);
         hideTimer.current = 0;
-        if (atEdge || keepShown) setHidden(false);
-      } else {
+        if (atEdge || keep) {
+          hiddenRef.current = false;
+          setHidden(false);
+        }
+      } else if (!hiddenRef.current) {
         armHide();
       }
     },
-    [autohide, engine, keepShown, hiddenState, armHide],
+    [autohide, engine, armHide],
   );
   // A menu or the launcher just closed: tuck away again unless the cursor is on the bar.
   useEffect(() => {
@@ -229,10 +243,13 @@ export function DockWindow() {
   useEffect(() => {
     if (!isTauri()) return;
     const un = listen("dock://peek", () => {
+      hiddenRef.current = false;
       setHidden(false);
       window.clearTimeout(hideTimer.current);
       hideTimer.current = window.setTimeout(() => {
         hideTimer.current = 0;
+        if (keepRef.current) return;
+        hiddenRef.current = true;
         setHidden(true);
       }, HIDE_DELAY_MS + 900);
     });
@@ -242,7 +259,10 @@ export function DockWindow() {
     if (!isTauri()) return;
     const un = listen<boolean>("dock://launcher", ({ payload }) => {
       setLauncherOpen(payload);
-      if (payload) setHidden(false);
+      if (payload) {
+        hiddenRef.current = false;
+        setHidden(false);
+      }
     });
     return () => void un.then((f) => f());
   }, []);
