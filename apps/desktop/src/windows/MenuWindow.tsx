@@ -23,7 +23,7 @@ import {
   Timer,
 } from "lucide-react";
 import { CloudyPet, PetEngine, type PetKind } from "@cloudy/pet-rig";
-import { PET_LABEL, useSettings } from "../lib/settings";
+import { useSettings, petName } from "../lib/settings";
 import { AgentsView, Switch } from "../components/AgentsView";
 import { useGame, type GameState } from "../lib/game";
 import { AUTO_THEME, themeMeta, useTheme, useAutoPair, type ThemeChoice, type ThemeId } from "../lib/theme";
@@ -122,10 +122,10 @@ function Header({ game }: { game: GameState | null }) {
     <div className="border-b border-line px-4 pb-3 pt-3.5">
       <div className="flex items-center gap-3">
         <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-accent-soft">
-          <CloudyPet pose={AVATAR_POSE} size={38} portrait kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+          <CloudyPet pose={AVATAR_POSE} size={38} portrait kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[1rem] font-extrabold leading-tight">{settings["pet.name"] || "Cloudy"}</p>
+          <p className="text-[1rem] font-extrabold leading-tight">{petName(settings)}</p>
           <p className="text-[0.78rem] text-muted">{game ? t("level", { n: game.level }) : t("loading")}</p>
         </div>
         <span className="flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-[0.8rem] font-bold tabular-nums">
@@ -453,15 +453,14 @@ function PetView() {
               aria-checked={settings["pet.main"] === k}
               onClick={() => {
                 set("pet.main", k);
-                set("pet.name", PET_LABEL[k].name);
               }}
               className={`flex h-12 w-full items-center gap-3 rounded-[10px] px-2.5 text-start transition-colors ${
                 settings["pet.main"] === k ? "bg-accent-soft" : "hover:bg-surface-2"
               }`}
             >
-              <CloudyPet pose={AVATAR_POSE} size={30} portrait kind={k} classic={settings["pet.classic"]} />
+              <CloudyPet pose={AVATAR_POSE} size={30} portrait kind={k} title={petName(settings, k)} classic={settings["pet.classic"]} />
               <span className="min-w-0 flex-1">
-                <span className="block text-[0.88rem] font-bold">{PET_LABEL[k].name}</span>
+                <span className="block truncate text-[0.88rem] font-bold">{petName(settings, k)}</span>
                 <span className="block truncate text-[0.72rem] text-muted">{t(`blurb.${k}`)}</span>
               </span>
               {settings["pet.main"] === k && <Check size={15} className="text-accent" aria-hidden />}

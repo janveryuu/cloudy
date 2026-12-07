@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { CupSoda, Gauge, Keyboard, PartyPopper, StretchHorizontal } from "lucide-react";
 import { LivePet, usePetController } from "@cloudy/pet-rig";
 import { ClassicPicker } from "../../components/ClassicPicker";
-import { useSettings } from "../../lib/settings";
+import { useSettings, petName } from "../../lib/settings";
 import { useShop } from "../../lib/shop";
 import { PetChooser, PetNameField } from "../pickers";
 import { Card, CardTitle, PageHeader, Segmented, ToggleRow } from "../ui";
@@ -62,7 +62,7 @@ export function PetPage() {
           <div className="relative grid h-[260px] w-full place-items-center">
             <span className="absolute inset-10 rounded-full bg-accent-soft blur-3xl" aria-hidden />
             <div className="relative -my-8">
-              <LivePet engine={engine} size={280} kind={settings["pet.main"]} classic={settings["pet.classic"]} equipped={shop.equipped} />
+              <LivePet engine={engine} size={280} kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} equipped={shop.equipped} />
             </div>
           </div>
           <div className="mt-2 grid w-full grid-cols-3 gap-2">

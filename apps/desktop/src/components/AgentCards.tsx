@@ -1,34 +1,22 @@
 import { forwardRef } from "react";
 import type { AgentStatus } from "@cloudy/pet-rig";
+import claudeLogo from "../assets/agents/claude.svg";
+import codexLogo from "../assets/agents/codex.svg";
+import geminiLogo from "../assets/agents/gemini.svg";
+import antigravityLogo from "../assets/agents/antigravity.svg";
 import { AGENT_LABEL, resetsIn, type AgentId, type AgentSession, type UsageLimits, type UsageWindow } from "../lib/agents";
 
-/** Small per-agent mark. Colour and shape only, never a vendor logo. */
+/** Official brand logos (LobeHub icons, MIT), bundled so nothing loads from the network. */
+const AGENT_LOGO: Record<AgentId, string> = {
+  claude: claudeLogo,
+  codex: codexLogo,
+  gemini: geminiLogo,
+  antigravity: antigravityLogo,
+};
+
+/** Small per-agent brand logo. Decorative: the agent's name is always shown next to it. */
 export function AgentMark({ agent, size = 14 }: { agent: AgentId; size?: number }) {
-  switch (agent) {
-    case "claude":
-      return (
-        <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden>
-          <rect x="2" y="3" width="10" height="7" fill="#6EA8FF" stroke="#1C2747" strokeWidth="1.2" />
-          <rect x="4.5" y="5" width="1.3" height="2.4" fill="#1C2747" />
-          <rect x="8.2" y="5" width="1.3" height="2.4" fill="#1C2747" />
-          <rect x="3" y="10" width="1.6" height="2" fill="#1C2747" />
-          <rect x="9.4" y="10" width="1.6" height="2" fill="#1C2747" />
-        </svg>
-      );
-    case "codex":
-      return (
-        <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden>
-          <path d="M3.5 11h7.2a2.8 2.8 0 0 0 .3-5.6A3.6 3.6 0 0 0 4 5.2 2.9 2.9 0 0 0 3.5 11Z" fill="#9BE3C4" stroke="#163B2E" strokeWidth="1.1" />
-          <rect x="6" y="7.6" width="2.4" height="1" rx="0.4" fill="#163B2E" />
-        </svg>
-      );
-    default:
-      return (
-        <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden>
-          <path d="M7 1.5 8.6 5.4 12.5 7 8.6 8.6 7 12.5 5.4 8.6 1.5 7 5.4 5.4Z" fill="#A78BFA" stroke="#2A1B5C" strokeWidth="1" strokeLinejoin="round" />
-        </svg>
-      );
-  }
+  return <img src={AGENT_LOGO[agent]} width={size} height={size} alt="" aria-hidden draggable={false} className="shrink-0 select-none" />;
 }
 
 const STATUS_META: Record<AgentStatus, { label: string; color: string }> = {

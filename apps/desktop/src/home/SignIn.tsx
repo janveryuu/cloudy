@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Bot, Cloud, Gamepad2, HeartPulse, LoaderCircle, LogIn, ShieldCheck } from "lucide-react";
 import { LivePet, usePetController } from "@cloudy/pet-rig";
 import { useAccount } from "../components/AccountSection";
-import { useSettings } from "../lib/settings";
+import { useSettings, petName } from "../lib/settings";
 import { Skeleton } from "./ui";
 
 const errorText = (e: unknown) => (typeof e === "string" ? e : "Sign-in didn't finish. Please try again.");
@@ -70,7 +70,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
           >
             <span className="absolute inset-6 rounded-full bg-accent-soft blur-2xl" aria-hidden />
             <span className="relative -my-6">
-              <LivePet engine={engine} size={250} kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+              <LivePet engine={engine} size={250} kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
             </span>
           </button>
           <ul className="grid grid-cols-2 gap-2.5 text-[0.84rem] font-semibold">
