@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Check } from "lucide-react";
+import { Check, Code2, Coffee, TriangleAlert } from "lucide-react";
 import { CloudyPet, LivePet, PetEngine, usePetController, type PetKind } from "@cloudy/pet-rig";
-import { PET_LABEL, useSettings, type AppMode } from "../lib/settings";
+import { PET_LABEL, useSettings, type AppMode, type HomeTheme } from "../lib/settings";
 import { useT } from "../lib/i18n";
 import { MODE_LABEL } from "./companions";
 
@@ -125,6 +125,184 @@ export function ModePicker({ value, onChange }: { value: AppMode; onChange: (m: 
               )}
             </span>
             <span className="mt-0.5 text-[0.78rem] leading-snug text-muted">{MODE_LABEL[m].body}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ desktop setup
+
+/** What's on the desktop: the app mode plus the dock, as one choice. */
+export type DesktopSetup = "pet" | "both" | "all" | "island";
+
+export const DESKTOP_LABEL: Record<DesktopSetup, { title: string; body: string }> = {
+  pet: { title: "Pet only", body: "Just your pet, sitting on the taskbar." },
+  both: { title: "Pet + island", body: "Your pet plus the notch island: clock, music, focus, agents." },
+  all: { title: "Pet + island + dock", body: "The full Cloudy desktop. The dock replaces the Windows taskbar." },
+  island: { title: "Island only", body: "Just the notch island at the top of the screen." },
+};
+
+export function useDesktopSetup() {
+  const [settings, set] = useSettings();
+  const mode = settings["app.mode"];
+  const value: DesktopSetup = settings["dock.enabled"] === "1" && mode === "both" ? "all" : mode;
+  const choose = (v: DesktopSetup) => {
+    set("app.mode", (v === "all" ? "both" : v) as AppMode);
+    set("dock.enabled", v === "all" ? "1" : "0");
+  };
+  return [value, choose] as const;
+}
+
+/** Big visual cards with a sketch of each desktop. */
+export function DesktopPicker({ withIsland = false }: { withIsland?: boolean }) {
+  const [settings] = useSettings();
+  const [value, choose] = useDesktopSetup();
+  const options: DesktopSetup[] = withIsland ? ["pet", "both", "all", "island"] : ["pet", "both", "all"];
+  return (
+    <div className="flex flex-col gap-3">
+      <div role="radiogroup" aria-label="On your desktop" className={`grid gap-3 ${withIsland ? "grid-cols-2 @3xl:grid-cols-4" : "grid-cols-3"}`}>
+        {options.map((m) => {
+          const on = value === m;
+          const pet = m !== "island";
+          const island = m !== "pet";
+          const dock = m === "all";
+          return (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => choose(m)}
+              className={`glass-card glass-card-hover flex flex-col p-3.5 text-left ${on ? "!border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : ""}`}
+            >
+              <span className="relative block h-[118px] overflow-hidden rounded-[14px] border border-[var(--card-border)] bg-surface-2" aria-hidden>
+                {island && <span className="absolute left-1/2 top-2.5 h-4 w-[72px] -translate-x-1/2 rounded-full bg-[#141016] shadow-md" />}
+                {dock ? (
+                  <span className="absolute bottom-1.5 left-1/2 flex h-6 w-[78%] -translate-x-1/2 items-center gap-1 rounded-[9px] bg-[var(--card-hover)] px-1.5 shadow-md ring-1 ring-[var(--card-border)]">
+                    <span className="h-3.5 w-5 rounded-[5px] bg-accent-soft" />
+                    {[0, 1, 2, 3].map((i) => (
+                      <span key={i} className="h-3.5 w-3.5 rounded-[4px] bg-[color-mix(in_srgb,var(--text)_22%,transparent)]" />
+                    ))}
+                  </span>
+                ) : (
+                  <span className="absolute inset-x-0 bottom-0 h-5 bg-[color-mix(in_srgb,var(--text)_14%,transparent)]" />
+                )}
+                {pet && (
+                  <span className={`absolute ${dock ? "bottom-[22px] left-[14%]" : "bottom-2 left-[58%]"}`}>
+                    <CloudyPet pose={STILL} size={dock ? 38 : 46} portrait kind={settings["pet.main"]} classic={settings["pet.classic"]} />
+                  </span>
+                )}
+              </span>
+              <span className="mt-3 flex items-center justify-between gap-2">
+                <span className="text-[0.95rem] font-extrabold">{DESKTOP_LABEL[m].title}</span>
+                {on && (
+                  <span className="btn-accent grid h-5 w-5 shrink-0 place-items-center rounded-full" aria-hidden>
+                    <Check size={12} strokeWidth={3} />
+                  </span>
+                )}
+              </span>
+              <span className="mt-0.5 text-[0.78rem] leading-snug text-muted">{DESKTOP_LABEL[m].body}</span>
+            </button>
+          );
+        })}
+      </div>
+      {value === "all" && (
+        <p role="note" className="flex gap-2 rounded-[14px] bg-accent-soft px-3.5 py-2.5 text-[0.8rem] leading-snug">
+          <TriangleAlert size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden />
+          <span>
+            The dock hides the Windows taskbar while Cloudy runs. Press <kbd className="rounded bg-surface px-1 font-bold">Ctrl+Alt+Shift+R</kbd> any time to bring the taskbar back. Quitting Cloudy restores it too.
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ theme
+
+const HUE_LABEL: Record<HomeTheme, { title: string; body: string; swatch: string }> = {
+  sakura: { title: "Sakura Glass", body: "Soft petal pink, warm and cosy.", swatch: "linear-gradient(135deg,#ffd0df,#c63d6c)" },
+  azure: { title: "Azure Glass", body: "Deep azure with a cyan glow, crisp and calm.", swatch: "linear-gradient(135deg,#9ae6ff,#1f56d6)" },
+};
+
+/** Sakura or Azure, each as a tiny live preview of Home. */
+export function HueChooser() {
+  const [settings, set] = useSettings();
+  return (
+    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-3">
+      {(["sakura", "azure"] as const).map((h) => {
+        const on = settings["home.theme"] === h;
+        return (
+          <button
+            key={h}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => set("home.theme", h)}
+            className={`glass-card glass-card-hover flex flex-col p-3.5 text-left ${on ? "!border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : ""}`}
+          >
+            <span className="relative block h-[120px] overflow-hidden rounded-[14px] p-2.5" style={{ background: HUE_LABEL[h].swatch }} aria-hidden>
+              <span className="flex h-full gap-2">
+                <span className="w-1/4 rounded-[9px] bg-white/55 ring-1 ring-white/70" />
+                <span className="flex flex-1 flex-col gap-2 rounded-[9px] bg-white/45 p-2 ring-1 ring-white/70">
+                  <span className="h-2.5 w-2/3 rounded-full bg-white/80" />
+                  <span className="flex-1 rounded-[7px] bg-white/55" />
+                </span>
+              </span>
+            </span>
+            <span className="mt-3 flex items-center justify-between gap-2">
+              <span className="text-[0.95rem] font-extrabold">{HUE_LABEL[h].title}</span>
+              {on && (
+                <span className="btn-accent grid h-5 w-5 place-items-center rounded-full" aria-hidden>
+                  <Check size={12} strokeWidth={3} />
+                </span>
+              )}
+            </span>
+            <span className="mt-0.5 text-[0.78rem] leading-snug text-muted">{HUE_LABEL[h].body}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- user kind
+
+const KIND_LABEL = {
+  dev: { title: "Developer", body: "I work with AI coding agents like Claude, Codex or Gemini. Show me what they're doing.", icon: Code2 },
+  everyday: { title: "Everyday", body: "Focus, music, healthy breaks and a little desk buddy. No coding tools.", icon: Coffee },
+} as const;
+
+export function KindChooser() {
+  const [settings, set] = useSettings();
+  return (
+    <div role="radiogroup" aria-label="How you'll use Cloudy" className="grid grid-cols-2 gap-3">
+      {(["dev", "everyday"] as const).map((k) => {
+        const on = settings["user.kind"] === k;
+        const Icon = KIND_LABEL[k].icon;
+        return (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => set("user.kind", k)}
+            className={`glass-card glass-card-hover flex flex-col gap-3 p-5 text-left ${on ? "!border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : ""}`}
+          >
+            <span className="flex items-center justify-between">
+              <span className="grid h-12 w-12 place-items-center rounded-[15px] bg-accent-soft text-accent" aria-hidden>
+                <Icon size={22} />
+              </span>
+              {on && (
+                <span className="btn-accent grid h-6 w-6 place-items-center rounded-full" aria-hidden>
+                  <Check size={13} strokeWidth={3} />
+                </span>
+              )}
+            </span>
+            <span className="text-[1.08rem] font-extrabold">{KIND_LABEL[k].title}</span>
+            <span className="text-[0.84rem] leading-snug text-muted">{KIND_LABEL[k].body}</span>
           </button>
         );
       })}

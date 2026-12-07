@@ -20,6 +20,23 @@ use model::{focus_for, Agent, Effort, Envelope, PetFocus, Session, SessionStore}
 use transcripts::{Tailer, UsageLimits};
 
 pub const SNAPSHOT_EVENT: &str = "agent://snapshot";
+/// Event name `hooks_test` sends through the real hook helper.
+pub const PING_EVENT: &str = "CloudyPing";
+
+/// Per agent: (last real event, last test ping), in ms.
+static SIGNALS: Mutex<Option<HashMap<Agent, (i64, i64)>>> = Mutex::new(None);
+
+pub fn note_signal(agent: &str, ping: bool) {
+    let Some(a) = Agent::parse(agent) else { return };
+    if let Ok(mut m) = SIGNALS.lock() {
+        let e = m.get_or_insert_with(HashMap::new).entry(a).or_default();
+        if ping { e.1 = now_ms() } else { e.0 = now_ms() }
+    }
+}
+
+pub fn signal(agent: Agent) -> (i64, i64) {
+    SIGNALS.lock().ok().and_then(|m| m.as_ref().and_then(|m| m.get(&agent).copied())).unwrap_or_default()
+}
 const ALL_AGENTS: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Antigravity];
 
 #[derive(Default)]

@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Minus, Monitor, Moon, Square, Sun, X, Sparkles, Coins } from "lucide-react";
+import { Copy, Minus, Monitor, Moon, Square, Sun, X, Sparkles, Coins, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { CloudyPet, PetEngine } from "@cloudy/pet-rig";
 import { isTauri } from "../lib/agents";
 import { useSettings, type HomeLook } from "../lib/settings";
@@ -55,11 +55,15 @@ export function HomeWindow() {
   const stage =
     preview?.get("stage") ?? (!loaded ? "loading" : settings.onboarded === "1" ? "app" : settings["onboarding.step"] === "signin" ? "signin" : "setup");
   const look = useResolvedLook((preview?.get("look") as HomeLook | null) ?? settings["home.look"]);
+  const hue = preview?.get("hue") ?? settings["home.theme"];
+  const acrylic = useAcrylic(look === "dark");
 
   return (
     <div
       className="home-root relative flex h-full w-full flex-col overflow-hidden font-ui"
       data-look={look}
+      data-hue={hue}
+      data-acrylic={acrylic ? "on" : "off"}
     >
       <Backdrop />
       {!maximized && <ResizeEdges />}
@@ -67,7 +71,7 @@ export function HomeWindow() {
 
       <div className="relative z-[1] min-h-0 flex-1 px-3 pb-3">
         {stage === "loading" && <LoadingShell />}
-        {stage === "signin" && <SignIn onDone={() => set("onboarding.step", "pet")} />}
+        {stage === "signin" && <SignIn onDone={() => set("onboarding.step", "kind")} />}
         {stage === "setup" && <Setup />}
         {stage === "app" && <Dashboard section={section} go={setSection} />}
       </div>
@@ -76,6 +80,31 @@ export function HomeWindow() {
 }
 
 // ------------------------------------------------------------------ chrome
+
+/** Ask the core for real Acrylic behind Home; falls back to painted glass. */
+function useAcrylic(dark: boolean) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let alive = true;
+    const ask = () =>
+      void invoke<boolean>("home_set_glass", { dark })
+        .then((ok) => alive && setOn(ok))
+        .catch(() => alive && setOn(false));
+    ask();
+    // Battery saver / Windows transparency can change while Home is open.
+    const w = getCurrentWindow();
+    const un = w.onFocusChanged(({ payload }) => payload && ask());
+    return () => {
+      alive = false;
+      void un.then((f) => f());
+    };
+  }, [dark]);
+  useEffect(() => {
+    document.documentElement.dataset.acrylic = on ? "on" : "off";
+  }, [on]);
+  return on;
+}
 
 function useMaximized() {
   const [max, setMax] = useState(false);
@@ -174,7 +203,7 @@ function TitleBar({ stage, look, setLook, maximized }: { stage: string; look: Ho
             Close Home
           </button>
         ) : (
-          <button type="button" onClick={() => launch(false)} className="btn-accent flex h-9 items-center gap-1.5 rounded-[12px] px-4 text-[0.84rem] font-extrabold">
+          <button type="button" onClick={() => launch(true)} className="btn-accent flex h-9 items-center gap-1.5 rounded-[12px] px-4 text-[0.84rem] font-extrabold">
             <Sparkles size={15} aria-hidden /> Launch {settings["pet.name"] || "Cloudy"}
           </button>
         )
@@ -235,9 +264,23 @@ function LoadingShell() {
 
 function Dashboard({ section, go }: { section: Section; go: (s: Section) => void }) {
   const full = FULL_BLEED.includes(section);
+  const [settings, set] = useSettings();
+  const narrow = useNarrow(1100);
+  const rail = settings["home.sidebar"] === "rail" || narrow;
+  const toggle = () => set("home.sidebar", settings["home.sidebar"] === "rail" ? "open" : "rail");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   return (
     <div className="flex h-full gap-3">
-      <Sidebar section={section} go={go} />
+      <Sidebar section={section} go={go} rail={rail} toggle={toggle} lockedRail={narrow} />
       <main className="glass relative min-w-0 flex-1 overflow-hidden rounded-[22px]">
         {/* Swap pages instantly with a short fade in: no exit wait, nothing to lag. */}
         <motion.div
@@ -279,22 +322,51 @@ function Page({ section, go }: { section: Section; go: (s: Section) => void }) {
     case "account":
       return <AccountPage />;
     case "data":
-      return <DataPage />;
+      return <DataPage go={go} />;
     case "help":
       return <HelpPage go={go} />;
   }
 }
 
-function Sidebar({ section, go }: { section: Section; go: (s: Section) => void }) {
+function useNarrow(px: number) {
+  const [narrow, setNarrow] = useState(() => window.innerWidth < px);
+  useEffect(() => {
+    const on = () => setNarrow(window.innerWidth < px);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, [px]);
+  return narrow;
+}
+
+function Sidebar({ section, go, rail, toggle, lockedRail }: { section: Section; go: (s: Section) => void; rail: boolean; toggle: () => void; lockedRail: boolean }) {
   const game = useGame();
   const account = useAccount();
   const [settings] = useSettings();
   return (
-    <nav aria-label="Cloudy Home" className="glass flex w-[248px] shrink-0 flex-col rounded-[22px] p-3">
-      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+    <nav
+      aria-label="Cloudy Home"
+      className={`glass flex shrink-0 flex-col rounded-[22px] p-3 transition-[width] duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${rail ? "w-[72px]" : "w-[248px]"}`}
+    >
+      <div className={`mb-1 flex ${rail ? "justify-center" : "justify-end"}`}>
+        <button
+          type="button"
+          onClick={toggle}
+          disabled={lockedRail}
+          aria-label={rail ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+          title={lockedRail ? "Widen the window to expand" : rail ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+          className="grid h-9 w-9 place-items-center rounded-[11px] text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink active:scale-95 disabled:opacity-40"
+        >
+          {rail ? <PanelLeftOpen size={18} aria-hidden /> : <PanelLeftClose size={18} aria-hidden />}
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-0.5">
         {NAV.map((g) => (
           <div key={g.group} className="mb-3">
-            <p className="mb-1 px-3 pt-1 text-[0.7rem] font-extrabold uppercase tracking-[0.16em] text-muted">{g.group}</p>
+            {rail ? (
+              <div className="mx-auto mb-1.5 mt-1 h-px w-6 bg-[var(--glass-border)]" aria-hidden />
+            ) : (
+              <p className="mb-1 px-3 pt-1 text-[0.7rem] font-extrabold uppercase tracking-[0.16em] text-muted">{g.group}</p>
+            )}
             <ul className="flex flex-col gap-0.5">
               {g.items.map((item) => {
                 const on = item.id === section;
@@ -304,13 +376,15 @@ function Sidebar({ section, go }: { section: Section; go: (s: Section) => void }
                     <button
                       type="button"
                       aria-current={on ? "page" : undefined}
+                      aria-label={rail ? item.label : undefined}
+                      title={rail ? item.label : undefined}
                       onClick={() => go(item.id)}
-                      className={`group flex h-10 w-full items-center gap-3 rounded-[12px] px-3 text-[0.9rem] font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.98] ${
-                        on ? "nav-active text-ink" : "text-muted hover:bg-surface-2 hover:text-ink"
-                      }`}
+                      className={`group flex h-10 w-full items-center gap-3 whitespace-nowrap rounded-[12px] text-[0.9rem] font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.98] ${
+                        rail ? "justify-center px-0" : "px-3"
+                      } ${on ? "nav-active text-ink" : "text-muted hover:bg-surface-2 hover:text-ink"}`}
                     >
-                      <Icon size={18} aria-hidden className={on ? "text-accent" : ""} />
-                      {item.label}
+                      <Icon size={18} aria-hidden className={`shrink-0 ${on ? "text-accent" : ""}`} />
+                      {!rail && item.label}
                     </button>
                   </li>
                 );
@@ -322,19 +396,25 @@ function Sidebar({ section, go }: { section: Section; go: (s: Section) => void }
       <button
         type="button"
         onClick={() => go("account")}
-        className="glass-card glass-card-hover mt-2 flex items-center gap-3 !rounded-[16px] p-2.5 text-left"
+        aria-label={rail ? "Account" : undefined}
+        title={rail ? ((account?.signedIn && account.name) || "Local profile") : undefined}
+        className={`glass-card glass-card-hover mt-2 flex items-center gap-3 !rounded-[16px] text-left ${rail ? "justify-center p-1.5" : "p-2.5"}`}
       >
         <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-accent-soft">
           <CloudyPet pose={STILL} size={34} portrait kind={settings["pet.main"]} classic={settings["pet.classic"]} />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[0.86rem] font-extrabold">{account?.signedIn ? account.name : "Local profile"}</span>
-          <span className="block text-[0.74rem] text-muted">{game ? `Level ${game.level}` : "Loading…"}</span>
-        </span>
-        <span className="flex items-center gap-1 text-[0.78rem] font-bold tabular-nums">
-          <Coins size={14} className="text-[#d99a00]" aria-hidden />
-          {game?.coins.toLocaleString() ?? "—"}
-        </span>
+        {!rail && (
+          <>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[0.86rem] font-extrabold">{account?.signedIn ? account.name : "Local profile"}</span>
+              <span className="block text-[0.74rem] text-muted">{game ? `Level ${game.level}` : "Loading…"}</span>
+            </span>
+            <span className="flex items-center gap-1 text-[0.78rem] font-bold tabular-nums">
+              <Coins size={14} className="text-[#d99a00]" aria-hidden />
+              {game?.coins.toLocaleString() ?? "—"}
+            </span>
+          </>
+        )}
       </button>
     </nav>
   );

@@ -1,12 +1,14 @@
-import { Check, Home as HomeIcon, Monitor, Moon, Power, Sun, Volume2, LogOut } from "lucide-react";
+import { Check, Code2, Home as HomeIcon, Monitor, Moon, Power, Sun, Volume2, LogOut } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { useTheme } from "../../lib/theme";
 import { AutoPairPicker, ThemeGrid } from "../../components/ThemePicker";
 import { LANGS, useT } from "../../lib/i18n";
 import { useSettings, type HomeLook } from "../../lib/settings";
-import { ModePicker } from "../pickers";
-import { Card, CardTitle, PageHeader, ToggleRow } from "../ui";
+import { DesktopPicker, HueChooser, useDesktopSetup } from "../pickers";
+import { Card, CardTitle, PageHeader, Segmented, ToggleRow } from "../ui";
+import { DOCK_THEMES } from "../../dock/themes";
+import { DockPreview } from "../../windows/MenuWindow";
 
 const LOOKS: { id: HomeLook; label: string; icon: typeof Sun }[] = [
   { id: "light", label: "Light", icon: Sun },
@@ -21,10 +23,14 @@ export function AppearancePage() {
   const lang = settings.lang || "auto";
   return (
     <div className="mx-auto max-w-[1080px]">
-      <PageHeader eyebrow="Appearance" title="Make Cloudy yours" body="Home's sakura glass comes in light and dark. The pet menu has its own themes." />
+      <PageHeader eyebrow="Appearance" title="Make Cloudy yours" body="Cloudy Home is real frosted glass over your desktop, in Sakura or Azure, light or dark. The pet menu has its own themes." />
       <div className="flex flex-col gap-4">
+        <Card labelledBy="hue-h">
+          <CardTitle id="hue-h">Theme</CardTitle>
+          <HueChooser />
+        </Card>
         <Card labelledBy="look-h">
-          <CardTitle id="look-h">Cloudy Home</CardTitle>
+          <CardTitle id="look-h">Light or dark</CardTitle>
           <div role="radiogroup" aria-label="Cloudy Home appearance" className="grid grid-cols-3 gap-3">
             {LOOKS.map((l) => {
               const on = settings["home.look"] === l.id;
@@ -88,6 +94,72 @@ export function AppearancePage() {
   );
 }
 
+/** Dock settings, mirrored from the pet menu (same keys, live in both). */
+function DockCard() {
+  const [settings, set] = useSettings();
+  const [desktop, choose] = useDesktopSetup();
+  const t = useT();
+  const on = desktop === "all";
+  const flip = (k: "dock.autohide" | "dock.winkey" | "dock.genie" | "dock.bulge") => (v: boolean) => set(k, v ? "1" : "0");
+  return (
+    <Card labelledBy="dock-h">
+      <CardTitle id="dock-h">Dock</CardTitle>
+      <ToggleRow
+        title={t("dock.use")}
+        body={t("dock.useNote", { keys: "Ctrl + Alt + Shift + R" })}
+        on={on}
+        onChange={(v) => choose(v ? "all" : settings["app.mode"] === "island" ? "island" : "both")}
+      />
+      {on && (
+        <div className="mt-2 border-t border-[var(--border)] pt-4">
+          <p className="mb-2 text-[0.8rem] font-bold text-muted">{t("dock.themeCount", { n: DOCK_THEMES.length - 1 })}</p>
+          <div role="radiogroup" aria-label="Dock theme" className="grid grid-cols-2 gap-2 @2xl:grid-cols-5">
+            {DOCK_THEMES.map((d) => {
+              const active = (settings["dock.theme"] || "oat") === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => set("dock.theme", d.id)}
+                  className={`glass-card glass-card-hover flex flex-col gap-1.5 !rounded-[14px] p-2 text-start ${active ? "!border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : ""}`}
+                >
+                  <DockPreview fill={d.fill} well={d.well} text={d.text} glass={d.id === "glass"} />
+                  <span className="flex items-center gap-1 text-[0.78rem] font-semibold">
+                    {d.label}
+                    {active && <Check size={13} className="ms-auto text-accent" aria-hidden />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 divide-y divide-[var(--border)]">
+            <ToggleRow title={t("dock.autohide")} body={t("dock.autohideNote")} on={settings["dock.autohide"] === "1"} onChange={flip("dock.autohide")} />
+            <ToggleRow title={t("dock.winkey")} body={t("dock.winkeyNote")} on={settings["dock.winkey"] !== "0"} onChange={flip("dock.winkey")} />
+            <ToggleRow title={t("dock.genie")} body={t("dock.genieNote")} on={settings["dock.genie"] !== "0"} onChange={flip("dock.genie")} />
+            <ToggleRow title={t("dock.bulge")} body={t("dock.bulgeNote")} on={settings["dock.bulge"] !== "0"} onChange={flip("dock.bulge")} />
+            <div className="flex items-center gap-3 py-3">
+              <p className="min-w-0 flex-1 text-[0.93rem] font-bold">{t("dock.showOn")}</p>
+              <Segmented
+                size="sm"
+                label={t("dock.showOn")}
+                value={settings["dock.monitors"] === "primary" ? "primary" : "all"}
+                onChange={(m) => set("dock.monitors", m)}
+                options={[
+                  { id: "all", label: t("dock.allScreens") },
+                  { id: "primary", label: t("dock.mainScreen") },
+                ]}
+              />
+            </div>
+          </div>
+          <p className="mt-1 text-[0.78rem] text-muted">{t("dock.tip")}</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function LookSwatch({ look }: { look: HomeLook }) {
   const light = "linear-gradient(135deg,#fff4f7,#fbd9e6)";
   const dark = "linear-gradient(135deg,#2a1020,#1a0a15)";
@@ -114,7 +186,28 @@ export function SettingsPage() {
       <div className="flex flex-col gap-4">
         <Card labelledBy="mode-h">
           <CardTitle id="mode-h">On your desktop</CardTitle>
-          <ModePicker value={settings["app.mode"]} onChange={(m) => set("app.mode", m)} />
+          <DesktopPicker withIsland />
+        </Card>
+
+        <DockCard />
+
+        <Card labelledBy="kind-h">
+          <CardTitle id="kind-h">How you use Cloudy</CardTitle>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-[13px] bg-accent-soft text-accent" aria-hidden>
+              <Code2 size={18} />
+            </span>
+            <p className="min-w-0 flex-1 text-[0.84rem] text-muted">Developers see agent status on the island and in the menu. Everyday keeps the focus on music, clock and breaks.</p>
+            <Segmented
+              label="How you use Cloudy"
+              value={settings["user.kind"] || "dev"}
+              onChange={(k) => set("user.kind", k)}
+              options={[
+                { id: "dev", label: "Developer" },
+                { id: "everyday", label: "Everyday" },
+              ]}
+            />
+          </div>
         </Card>
 
         <Card labelledBy="start-h">
@@ -123,7 +216,7 @@ export function SettingsPage() {
             <ToggleRow
               icon={<HomeIcon size={18} />}
               title="Open Cloudy Home on launch"
-              body="Off: your pet appears right away. Reopen Home from the tray icon or the pet menu."
+              body="Off (recommended): your pet, island and dock appear right away. Reopen Home from the tray icon or the pet menu."
               on={settings["home.onLaunch"] === "1"}
               onChange={(on) => set("home.onLaunch", on ? "1" : "0")}
             />

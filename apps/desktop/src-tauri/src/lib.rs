@@ -58,6 +58,8 @@ pub fn run() {
             agents::installer::hooks_status,
             agents::installer::hooks_install,
             agents::installer::hooks_uninstall,
+            agents::installer::hooks_test,
+            windows::home_set_glass,
             focus::focus_state,
             focus::focus_command,
             island::island_set_mode,
@@ -172,6 +174,7 @@ pub fn run() {
             let conn = store::open(&data_dir.join("cloudy.db"))
                 .map_err(|e| Box::<dyn std::error::Error>::from(format!("database: {e}")))?;
             app.manage(store::Store(std::sync::Mutex::new(conn)));
+            settings::migrate(app.handle());
             if let Some(pet) = app.get_webview_window(PET_LABEL) {
                 // Shown later, once Cloudy Home is closed or skipped.
                 pet_window::place_on_taskbar(&pet)?;
@@ -180,6 +183,10 @@ pub fn run() {
             let counters = activity::start(app.handle().clone());
             app.manage(counters);
             agents::start(app.handle());
+            {
+                let h = app.handle().clone();
+                std::thread::spawn(move || agents::installer::repair(&h));
+            }
             focus::start(app.handle());
             media::start(app.handle());
             clipboard::start(app.handle());

@@ -10,6 +10,7 @@ import { formatClock, PHASE_LABEL, useFocus, useRemaining } from "../../lib/focu
 import { useAccount } from "../../components/AccountSection";
 import { UpdateBanner } from "../../components/UpdateBanner";
 import { useCompanions } from "../companions";
+import { DESKTOP_LABEL, useDesktopSetup, type DesktopSetup } from "../pickers";
 import type { Section } from "../nav";
 import { Bar, Card, CardTitle, Segmented, Skeleton } from "../ui";
 
@@ -23,10 +24,11 @@ function greeting(h = new Date().getHours()) {
 const AGENTS: AgentId[] = ["claude", "codex", "gemini", "antigravity"];
 
 export function Overview({ go }: { go: (s: Section) => void }) {
-  const [settings, set] = useSettings();
+  const [settings] = useSettings();
   const game = useGame();
   const account = useAccount();
   const [companions, launch] = useCompanions();
+  const [desktop, setDesktop] = useDesktopSetup();
   const engine = usePetController({ agentStatus: "idle", effort: "medium" });
   const firstName = account?.signedIn && account.name ? account.name.split(/\s+/)[0] : null;
   const pct = game && game.xpForLevel > 0 ? (game.xpIntoLevel / game.xpForLevel) * 100 : 100;
@@ -91,31 +93,26 @@ export function Overview({ go }: { go: (s: Section) => void }) {
             <>
               <p className="flex items-center gap-2 text-[0.88rem] font-semibold">
                 <span className={`h-2.5 w-2.5 rounded-full ${companions.launched ? "bg-[#2e9d5b]" : "bg-[var(--text-muted)]"}`} aria-hidden />
-                {companions.launched ? "Out and about" : "Waiting in Home"}
+                {companions.launched ? "Out on your desktop" : "Resting"}
               </p>
               <div className="mt-3">
-                <Segmented
+                <Segmented<DesktopSetup>
                   size="sm"
-                  label="Companions"
-                  value={settings["app.mode"]}
-                  onChange={(m) => set("app.mode", m)}
+                  label="On your desktop"
+                  value={desktop}
+                  onChange={setDesktop}
                   options={[
-                    { id: "both", label: "Both" },
-                    { id: "pet", label: "Pet" },
-                    { id: "island", label: "Island" },
+                    { id: "pet", label: "Pet", hint: DESKTOP_LABEL.pet.body },
+                    { id: "both", label: "+ Island", hint: DESKTOP_LABEL.both.body },
+                    { id: "all", label: "+ Dock", hint: DESKTOP_LABEL.all.body },
                   ]}
                 />
               </div>
+              <p className="mt-2 text-[0.78rem] leading-snug text-muted">{DESKTOP_LABEL[desktop].body}</p>
               <div className="flex-1" />
-              {!companions.launched ? (
-                <button type="button" onClick={() => launch(false)} className="btn-accent mt-4 flex h-11 items-center justify-center gap-2 rounded-[14px] text-[0.9rem] font-extrabold">
-                  <Sparkles size={16} aria-hidden /> Launch {settings["pet.name"] || "Cloudy"}
-                </button>
-              ) : (
-                <button type="button" onClick={() => launch(true)} className="btn-ghost mt-4 h-11 rounded-[14px] text-[0.88rem] font-bold">
-                  Close Home, keep {settings["pet.name"] || "Cloudy"} out
-                </button>
-              )}
+              <button type="button" onClick={() => launch(true)} className="btn-accent mt-4 flex h-11 items-center justify-center gap-2 rounded-[14px] text-[0.9rem] font-extrabold">
+                <Sparkles size={16} aria-hidden /> {companions.launched ? "Back to the desktop" : `Launch ${settings["pet.name"] || "Cloudy"}`}
+              </button>
             </>
           ) : (
             <Skeleton className="h-28" />

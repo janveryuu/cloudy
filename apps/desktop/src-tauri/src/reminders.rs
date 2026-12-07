@@ -247,6 +247,26 @@ pub fn reminder_preview<R: Runtime>(app: AppHandle<R>, kind: Kind) {
     play_cutin(&app, cut_for(kind));
 }
 
+/// Whether hour `h` falls in the quiet window [from, to), wrapping midnight.
+pub fn in_quiet(h: u32, from: u32, to: u32) -> bool {
+    if from == to {
+        false
+    } else if from < to {
+        h >= from && h < to
+    } else {
+        h >= from || h < to
+    }
+}
+
+fn quiet_hours_now<R: Runtime>(app: &AppHandle<R>) -> bool {
+    use chrono::Timelike;
+    if crate::settings::get(app, "quiet.enabled") != "1" {
+        return false;
+    }
+    let p = |k| crate::settings::get(app, k).parse::<u32>().unwrap_or(0);
+    in_quiet(chrono::Local::now().hour(), p("quiet.from"), p("quiet.to"))
+}
+
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
     let rules = app
         .state::<Store>()
@@ -271,7 +291,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             thread::sleep(Duration::from_millis(TICK_MS));
             let idle = platform::idle_ms();
             // Full-screen apps, or "Do not disturb" in the Cloudy menu.
-            let quiet = platform::quiet() || crate::settings::get(&app, "dock.dnd") == "1";
+            let quiet = platform::quiet() || crate::settings::get(&app, "dock.dnd") == "1" || quiet_hours_now(&app);
             let outcome = app
                 .state::<Reminders>()
                 .0
@@ -352,6 +372,15 @@ mod tests {
         s.respond(Kind::Water, "done", 62 * 60_000);
         assert!(s.pending.is_none());
         assert_eq!(s.next_at[&Kind::Water], 122 * 60_000);
+    }
+
+    #[test]
+    fn quiet_window_wraps_midnight() {
+        assert!(super::in_quiet(23, 22, 7));
+        assert!(super::in_quiet(3, 22, 7));
+        assert!(!super::in_quiet(12, 22, 7));
+        assert!(super::in_quiet(13, 12, 14));
+        assert!(!super::in_quiet(5, 5, 5));
     }
 
     #[test]

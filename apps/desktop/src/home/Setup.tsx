@@ -1,32 +1,37 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Bell, Bot, Check, Keyboard, LayoutGrid, PanelTop, PawPrint, Power, Rocket, ShieldCheck, Volume2, Home as HomeIcon } from "lucide-react";
+import { Bell, Bot, Check, Keyboard, LayoutGrid, Monitor, Moon, Palette, PanelTop, PawPrint, Power, Rocket, ShieldCheck, Sun, UserRound, Volume2 } from "lucide-react";
 import { LivePet, usePetController } from "@cloudy/pet-rig";
 import { AgentsView } from "../components/AgentsView";
 import { ClassicPicker } from "../components/ClassicPicker";
 import { RemindersView } from "../components/RemindersView";
-import { PET_LABEL, useSettings, type AppMode } from "../lib/settings";
+import { PET_LABEL, useSettings, type HomeLook } from "../lib/settings";
 import { useCompanions } from "./companions";
-import { ModePicker, PetChooser, PetNameField } from "./pickers";
-import { ToggleRow } from "./ui";
+import { DesktopPicker, HueChooser, KindChooser, PetChooser, PetNameField } from "./pickers";
+import { Segmented, ToggleRow } from "./ui";
 
-const STEPS = [
+const ALL_STEPS = [
+  { id: "kind", label: "About you", icon: UserRound },
+  { id: "look", label: "Pick a look", icon: Palette },
   { id: "pet", label: "Choose your pet", icon: PawPrint },
-  { id: "companions", label: "Pet, island or both", icon: LayoutGrid },
+  { id: "companions", label: "Your desktop", icon: LayoutGrid },
   { id: "typing", label: "Typing reactions", icon: Keyboard },
   { id: "nudges", label: "Healthy reminders", icon: Bell },
   { id: "agents", label: "Connect agents", icon: Bot },
   { id: "launch", label: "Launch", icon: Rocket },
 ] as const;
-type Step = (typeof STEPS)[number]["id"];
+type Step = (typeof ALL_STEPS)[number]["id"];
 
-const isStep = (s: string): s is Step => STEPS.some((x) => x.id === s);
+const isStep = (s: string): s is Step => ALL_STEPS.some((x) => x.id === s);
 
 /** First-run setup inside Cloudy Home. Every step saves as you go, so quitting midway resumes here. */
 export function Setup() {
   const [settings, set] = useSettings();
   const [, launch] = useCompanions();
-  const step: Step = isStep(settings["onboarding.step"]) ? settings["onboarding.step"] : "pet";
+  // Everyday users skip the agent step.
+  const STEPS = ALL_STEPS.filter((s) => s.id !== "agents" || settings["user.kind"] !== "everyday");
+  const raw = settings["onboarding.step"];
+  const step: Step = isStep(raw) && STEPS.some((s) => s.id === raw) ? raw : "kind";
   const index = STEPS.findIndex((s) => s.id === step);
   const engine = usePetController({ agentStatus: "idle", effort: "medium" });
   const [finishing, setFinishing] = useState(false);
@@ -36,6 +41,7 @@ export function Setup() {
   }, [step, engine]);
 
   const go = (s: Step) => set("onboarding.step", s);
+  const canNext = step !== "kind" || settings["user.kind"] !== "";
   const next = () => go(STEPS[Math.min(STEPS.length - 1, index + 1)]!.id);
   const back = () => go(STEPS[Math.max(0, index - 1)]!.id);
 
@@ -45,7 +51,7 @@ export function Setup() {
     if (!settings["pet.name"].trim()) set("pet.name", PET_LABEL[settings["pet.main"]].name);
     set("onboarded", "1");
     set("onboarding.step", "signin");
-    launch(false);
+    launch(true);
   };
 
   return (
@@ -107,6 +113,35 @@ export function Setup() {
                 transition={{ type: "spring", stiffness: 420, damping: 38 }}
                 className="pb-6"
               >
+                {step === "kind" && (
+                  <>
+                    <StepTitle title="How will you use Cloudy?" body="We'll set things up to match. You can change this later in Settings." />
+                    <div className="max-w-[640px]">
+                      <KindChooser />
+                    </div>
+                  </>
+                )}
+                {step === "look" && (
+                  <>
+                    <StepTitle title="Pick your look" body="Real frosted glass over your wallpaper. Choose a colour and light or dark." />
+                    <div className="max-w-[640px]">
+                      <HueChooser />
+                      <div className="mt-5 flex items-center gap-3">
+                        <span className="text-[0.84rem] font-bold text-muted">Brightness</span>
+                        <Segmented<HomeLook>
+                          label="Brightness"
+                          value={settings["home.look"]}
+                          onChange={(l) => set("home.look", l)}
+                          options={[
+                            { id: "light", label: "Light", icon: <Sun size={15} aria-hidden /> },
+                            { id: "dark", label: "Dark", icon: <Moon size={15} aria-hidden /> },
+                            { id: "system", label: "Auto", icon: <Monitor size={15} aria-hidden /> },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
                 {step === "pet" && (
                   <>
                     <StepTitle title="Who's keeping you company?" body="Each agent has its own pet. Classic works with or without agents and has five looks." />
@@ -120,8 +155,8 @@ export function Setup() {
                 )}
                 {step === "companions" && (
                   <>
-                    <StepTitle title="Pet, island, or both?" body="Pick what shows on your desktop. Switch any time in Settings." />
-                    <ModePicker value={settings["app.mode"]} onChange={(m: AppMode) => set("app.mode", m)} />
+                    <StepTitle title="What's on your desktop?" body="Pick how much of Cloudy lives on your screen. Switch any time in Settings." />
+                    <DesktopPicker />
                   </>
                 )}
                 {step === "typing" && (
@@ -155,15 +190,8 @@ export function Setup() {
                 )}
                 {step === "launch" && (
                   <>
-                    <StepTitle title={`${settings["pet.name"] || "Cloudy"} is ready!`} body="Last few choices about how Cloudy starts." />
+                    <StepTitle title={`${settings["pet.name"] || "Cloudy"} is ready!`} body="Last few choices. After this, Cloudy runs on your desktop and starts with Windows; Home stays in the tray." />
                     <div className="glass-card max-w-[600px] divide-y divide-[var(--border)] px-5 py-1">
-                      <ToggleRow
-                        icon={<HomeIcon size={18} />}
-                        title="Open Cloudy Home on launch"
-                        body="Off: your pet appears right away and Home stays in the tray."
-                        on={settings["home.onLaunch"] === "1"}
-                        onChange={(on) => set("home.onLaunch", on ? "1" : "0")}
-                      />
                       <ToggleRow icon={<Power size={18} />} title="Start with Windows" on={settings.autostart === "1"} onChange={(on) => set("autostart", on ? "1" : "0")} />
                       <ToggleRow icon={<Volume2 size={18} />} title="Sounds" body="Cheers, coins and reminder chimes." on={settings["sounds.enabled"] === "1"} onChange={(on) => set("sounds.enabled", on ? "1" : "0")} />
                     </div>
@@ -194,7 +222,7 @@ export function Setup() {
                   <Rocket size={17} aria-hidden /> Launch {settings["pet.name"] || "Cloudy"}
                 </button>
               ) : (
-                <button type="button" onClick={next} className="btn-accent h-11 rounded-[14px] px-7 text-[0.92rem] font-extrabold">
+                <button type="button" onClick={next} disabled={!canNext} title={canNext ? undefined : "Pick one to continue"} className="btn-accent h-11 rounded-[14px] px-7 text-[0.92rem] font-extrabold">
                   {step === "agents" ? "Continue" : "Next"}
                 </button>
               )}

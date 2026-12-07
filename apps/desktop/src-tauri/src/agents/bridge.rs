@@ -99,7 +99,12 @@ pub fn start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
                 let hub = app.state::<Hub>();
                 let changed = match url.as_str() {
                     "/event" => match serde_json::from_str::<Envelope>(&body) {
+                        Ok(env) if env.event == super::PING_EVENT => {
+                            super::note_signal(&env.agent, true);
+                            false
+                        }
                         Ok(env) => {
+                            super::note_signal(&env.agent, false);
                             let (changed, finished) = hub.apply(&env);
                             if let Some(reference) = finished {
                                 crate::game::record(&app, "agent_done", Some(&reference));

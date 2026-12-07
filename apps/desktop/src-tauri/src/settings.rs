@@ -21,8 +21,14 @@ pub const KEYS: &[(&str, &str)] = &[
     ("lang", "auto"),
     ("perf.mode", "auto"),
     ("app.mode", "both"),
-    ("home.onLaunch", "1"),
+    ("home.onLaunch", "0"),
     ("home.look", "light"),
+    ("home.theme", "sakura"),
+    ("home.sidebar", "open"),
+    ("user.kind", ""),
+    ("quiet.enabled", "0"),
+    ("quiet.from", "22"),
+    ("quiet.to", "7"),
     // Pet menu theme. Empty = not chosen yet (the UI migrates its old local copy).
     ("menu.theme", ""),
     ("menu.theme.light", ""),
@@ -47,12 +53,22 @@ pub const KEYS: &[(&str, &str)] = &[
 ];
 
 /// Keys the core writes but the UI may only read.
-const INTERNAL: &[&str] = &["dock.taskbarHidden", "dock.taskbarState", "dock.seeded"];
+const INTERNAL: &[&str] = &["dock.taskbarHidden", "dock.taskbarState", "dock.seeded", "migrated.homeOnLaunch"];
 
-/// UI languages (`LANG_IDS` in src/lib/i18n.ts) plus "auto".
-const LANG_IDS: &[&str] = &["auto", "en", "fil", "es", "fr", "de", "pt", "it", "tr", "ru", "ja", "ko", "zh", "ar", "he"];
+const HOURS: &[&str] = &["0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23"];
+
+/// One-time migrations run at startup.
+pub fn migrate<R: Runtime>(app: &AppHandle<R>) {
+    // v2: companions start on boot; Home no longer opens every launch.
+    if get(app, "migrated.homeOnLaunch") != "1" {
+        let _ = set_value(app, "home.onLaunch", "0");
+        let _ = set_value(app, "migrated.homeOnLaunch", "1");
+    }
+}
 
 /// Dock theme ids; must match DOCK_THEMES in src/dock/themes.ts.
+/// UI languages (`LANG_IDS` in src/lib/i18n.ts) plus "auto".
+const LANG_IDS: &[&str] = &["auto", "en", "fil", "es", "fr", "de", "pt", "it", "tr", "ru", "ja", "ko", "zh", "ar", "he"];
 const DOCK_THEME_IDS: &[&str] = &["oat", "obsidian", "porcelain", "cobalt", "amethyst", "teal", "lagoon", "rose", "tangerine", "glass"];
 
 /// Menu theme ids; must match THEMES in src/lib/theme.ts.
@@ -85,8 +101,12 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
             "auto", "cream", "dark", "glass", "glassdark", "night", "matcha", "sakura", "ocean", "sunset", "mono", "contrast",
         ]),
         "menu.theme.light" | "menu.theme.dark" => Some(THEME_IDS),
-        "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" => Some(&["0", "1"]),
-        "onboarding.step" => Some(&["signin", "pet", "companions", "typing", "nudges", "agents", "launch"]),
+        "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" | "quiet.enabled" => Some(&["0", "1"]),
+        "home.theme" => Some(&["sakura", "azure"]),
+        "home.sidebar" => Some(&["open", "rail"]),
+        "user.kind" => Some(&["", "dev", "everyday"]),
+        "quiet.from" | "quiet.to" => Some(HOURS),
+        "onboarding.step" => Some(&["signin", "kind", "look", "pet", "companions", "typing", "nudges", "agents", "launch"]),
         "dock.enabled" | "dock.bulge" | "dock.playerDetached" | "dock.autohide" | "dock.winkey" | "dock.capture"
         | "dock.clear" | "dock.ambience" | "dock.dnd" | "dock.genie" => Some(&["0", "1"]),
         "dock.theme" => Some(DOCK_THEME_IDS),

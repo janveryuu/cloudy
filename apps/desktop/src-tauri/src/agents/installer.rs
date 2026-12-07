@@ -303,11 +303,13 @@ pub struct HookStatus {
     pub available: bool,
     pub installed: bool,
     pub error: Option<String>,
+    /// Last real hook event this run (ms since epoch, 0 = none yet).
+    pub last_signal: i64,
 }
 
 pub fn status(agent: Agent) -> HookStatus {
     let Some(path) = config_path(agent) else {
-        return HookStatus { agent, available: false, installed: false, error: None };
+        return HookStatus { agent, available: false, installed: false, error: None, last_signal: 0 };
     };
     let available = agent_present(agent, &path);
     let (installed, error) = match std::fs::read_to_string(&path) {
@@ -317,7 +319,7 @@ pub fn status(agent: Agent) -> HookStatus {
         },
         Err(_) => (false, None),
     };
-    HookStatus { agent, available, installed, error }
+    HookStatus { agent, available, installed, error, last_signal: super::signal(agent).0 }
 }
 
 pub fn install(agent: Agent, hook_exe: &Path) -> Result<HookStatus, String> {
@@ -578,6 +580,65 @@ pub fn hooks_status() -> Vec<HookStatus> {
 pub fn hooks_install(app: tauri::AppHandle, agent: Agent) -> Result<HookStatus, String> {
     let exe = provision_hook_exe(&app)?;
     install(agent, &exe)
+}
+
+/// Send a test event through the real hook helper and wait for the core to
+/// receive it. Proves the whole path: helper exe, bridge file, token, port.
+#[tauri::command(async)]
+pub fn hooks_test(app: tauri::AppHandle, agent: Agent) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let st = status(agent);
+    if !st.installed {
+        return Err(format!("{} isn't connected yet. Turn it on first.", agent_name_label(agent)));
+    }
+    let exe = provision_hook_exe(&app)?;
+    let before = super::signal(agent).1;
+    let mut cmd = Command::new(&exe);
+    cmd.arg(agent_name(agent)).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|_| "Cloudy couldn't start its hook helper. Try reinstalling Cloudy.".to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(format!("{{\"hook_event_name\":\"{}\"}}", super::PING_EVENT).as_bytes());
+    }
+    let _ = child.wait();
+    for _ in 0..20 {
+        if super::signal(agent).1 > before {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("The test signal didn't arrive. Restart Cloudy, then try again.".into())
+}
+
+fn agent_name_label(agent: Agent) -> &'static str {
+    match agent {
+        Agent::Claude => "Claude",
+        Agent::Codex => "Codex",
+        Agent::Gemini => "Gemini",
+        Agent::Antigravity => "Antigravity",
+    }
+}
+
+/// On startup: re-point any connected agent whose entry no longer names the
+/// current hook helper (for example after the install folder moved).
+pub fn repair<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Ok(exe) = provision_hook_exe(app) else { return };
+    let want = exe.to_string_lossy().replace('\\', "/");
+    for agent in [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Antigravity] {
+        let Some(path) = config_path(agent) else { continue };
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        if status(agent).installed && !text.contains(&want) {
+            match install(agent, &exe) {
+                Ok(_) => log::info!("repaired {} hook", agent_name(agent)),
+                Err(e) => log::warn!("hook repair failed for {}: {e}", agent_name(agent)),
+            }
+        }
+    }
 }
 
 #[tauri::command(async)]

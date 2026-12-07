@@ -411,7 +411,7 @@ function DockSwitch({ label, note, on, onChange }: { label: string; note: string
 }
 
 /** Tiny dock for the theme picker. */
-function DockPreview({ fill, well, text, glass }: { fill: string; well: string; text: string; glass: boolean }) {
+export function DockPreview({ fill, well, text, glass }: { fill: string; well: string; text: string; glass: boolean }) {
   return (
     <span
       aria-hidden

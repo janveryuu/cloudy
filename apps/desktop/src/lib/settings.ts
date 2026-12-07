@@ -22,6 +22,16 @@ export interface Settings {
   /** "1": open Cloudy Home every launch; "0": go straight to the companions. */
   "home.onLaunch": string;
   "home.look": HomeLook;
+  /** Signature glass theme for Cloudy Home. */
+  "home.theme": HomeTheme;
+  /** Sidebar expanded, or collapsed to an icon rail. */
+  "home.sidebar": "open" | "rail";
+  /** Chosen in onboarding: developers get the agent features up front. */
+  "user.kind": "" | "dev" | "everyday";
+  /** Reminders hold during quiet hours [from, to) (local hours, 0-23). */
+  "quiet.enabled": string;
+  "quiet.from": string;
+  "quiet.to": string;
   "dock.enabled": string;
   "dock.theme": string;
   "dock.bulge": string;
@@ -42,6 +52,7 @@ export interface Settings {
 
 export type AppMode = "both" | "pet" | "island";
 export type HomeLook = "system" | "light" | "dark";
+export type HomeTheme = "sakura" | "azure";
 
 const DEFAULTS: Settings = {
   onboarded: "0",
@@ -56,8 +67,14 @@ const DEFAULTS: Settings = {
   lang: "auto",
   "perf.mode": "auto",
   "app.mode": "both",
-  "home.onLaunch": "1",
+  "home.onLaunch": "0",
   "home.look": "light",
+  "home.theme": "sakura",
+  "home.sidebar": "open",
+  "user.kind": "",
+  "quiet.enabled": "0",
+  "quiet.from": "22",
+  "quiet.to": "7",
   "dock.enabled": "0",
   "dock.theme": "oat",
   "dock.bulge": "1",

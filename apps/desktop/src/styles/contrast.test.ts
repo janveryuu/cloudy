@@ -137,3 +137,64 @@ describe("Cloudy Home glass contrast (WCAG AA)", () => {
     });
   }
 });
+
+// Azure Glass overrides the sakura look tokens it changes.
+const hues = [...homeCss.matchAll(/\.home-root\[data-look="(\w+)"\]\[data-hue="azure"\]\s*\{([^}]*)\}/g)].map(([, name = "", body = ""]) => {
+  const vars: Record<string, string> = {};
+  for (const [, k, v] of body.matchAll(/--([\w-]+):\s*([^;]+);/g)) if (k && v) vars[k] = v;
+  return { name, vars };
+});
+
+const pairChecks = (get: (k: string) => string, backdrop: RGBA) => {
+  const surface = over(parse(get("surface")), backdrop);
+  const surface2 = over(parse(get("surface-2")), surface);
+  const accentSoft = over(parse(get("accent-soft")), surface);
+  const text = parse(get("text"));
+  const muted = parse(get("text-muted"));
+  const accent = parse(get("accent"));
+  const onAccent = parse(get("on-accent"));
+  const checks: [string, number, number][] = [
+    ["text on backdrop", ratio(text, backdrop), 4.5],
+    ["muted on backdrop", ratio(muted, backdrop), 4.5],
+    ["text on surface", ratio(text, surface), 4.5],
+    ["muted on surface", ratio(muted, surface), 4.5],
+    ["muted on surface-2", ratio(muted, surface2), 4.5],
+    ["text on accent-soft", ratio(text, accentSoft), 4.5],
+    ["on-accent on accent", ratio(onAccent, accent), 4.5],
+    ["accent text on surface", ratio(accent, surface), 4.5],
+    ...[...get("accent-grad").matchAll(/#[0-9a-f]{6}/gi)].map(
+      ([stop]): [string, number, number] => [`on-accent on gradient ${stop}`, ratio(onAccent, parse(stop)), 4.5],
+    ),
+  ];
+  return checks.filter(([, r, min]) => r < min).map(([what, r, min]) => `${what}: ${r.toFixed(2)} < ${min}`);
+};
+
+describe("Azure Glass contrast (WCAG AA)", () => {
+  it("found light and dark", () => expect(hues.map((l) => l.name)).toEqual(["light", "dark"]));
+  for (const { name, vars } of hues) {
+    it(name, () => {
+      const base = looks.find((l) => l.name === name)?.vars ?? {};
+      const get = (k: string) => vars[k] ?? base[k] ?? "#000000";
+      expect(pairChecks(get, parse(get("bg-solid")))).toEqual([]);
+    });
+  }
+});
+
+// Home over real Acrylic: the acrylic tint's weaker stop over a harsh
+// mid-tone stand-in for whatever desktop shows through.
+const HOME_ACRYLIC_WORST: Record<string, string> = { light: "#c8c8c8", dark: "#4a4a4a" };
+describe("Cloudy Home over Windows Acrylic (WCAG AA)", () => {
+  for (const hue of ["sakura", "azure"]) {
+    for (const { name, vars } of looks) {
+      it(`${hue} ${name}`, () => {
+        const over2 = hue === "azure" ? (hues.find((h) => h.name === name)?.vars ?? {}) : {};
+        const get = (k: string) => over2[k] ?? vars[k] ?? "#000000";
+        const stops = [...get("acrylic").matchAll(/rgb\([^)]*\)/g)].map((m) => parse(m[0]));
+        expect(stops.length).toBeGreaterThan(0);
+        const weakest = stops.reduce((a, b) => (b[3] < a[3] ? b : a));
+        const backdrop = over(weakest, parse(HOME_ACRYLIC_WORST[name] ?? "#808080"));
+        expect(pairChecks(get, backdrop)).toEqual([]);
+      });
+    }
+  }
+});

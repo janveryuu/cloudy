@@ -54,6 +54,8 @@ export interface HookStatus {
   available: boolean;
   installed: boolean;
   error: string | null;
+  /** Last real hook event this run, ms since epoch (0 = none yet). */
+  lastSignal: number;
 }
 
 const EMPTY: AgentSnapshot = { sessions: [], focus: [], usage: [] };

@@ -37,12 +37,21 @@ pub fn ensure<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<WebviewWind
     }
     let spec = SPECS.iter().find(|s| s.label == label).ok_or("unknown window")?;
     let url = WebviewUrl::App(format!("index.html?window={label}").into());
+    let home = spec.label == crate::companions::HOME_LABEL;
+    // Cloudy Home draws real glass, so it shares the dock's GPU-on profile
+    // (every webview in one profile must use identical flags).
+    let args = if home { crate::dock::dock_browser_args() } else { BROWSER_ARGS.to_owned() };
     let mut b = WebviewWindowBuilder::new(app, spec.label, url)
         .title(spec.title)
         .inner_size(spec.size.0, spec.size.1)
         .visible(false)
-        .additional_browser_args(BROWSER_ARGS)
+        .additional_browser_args(&args)
         .focused(spec.focus);
+    if home {
+        if let Ok(dir) = app.path().app_local_data_dir() {
+            b = b.data_directory(dir.join("EBWebView-dock"));
+        }
+    }
     if let Some((w, h)) = spec.min {
         b = b.min_inner_size(w, h);
     }
@@ -52,14 +61,11 @@ pub fn ensure<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<WebviewWind
     if spec.overlay {
         b = b.transparent(true).decorations(false).shadow(false).resizable(false);
     }
-    // Cloudy Home paints its own title bar. It is opaque on purpose: a
-    // transparent window costs a full-window alpha blend on every frame in
-    // software rendering. Windows 11 draws the rounded corners and shadow.
-    let home = spec.label == crate::companions::HOME_LABEL;
+    // Cloudy Home paints its own title bar over real Windows Acrylic (see
+    // `home_set_glass`). Transparent so the blur shows through; Windows 11
+    // draws the rounded corners and shadow.
     if home {
-        let dark = crate::settings::get(app, "home.look") == "dark";
-        let bg = if dark { tauri::window::Color(0x22, 0x10, 0x1b, 0xff) } else { tauri::window::Color(0xfd, 0xe6, 0xee, 0xff) };
-        b = b.decorations(false).shadow(true).resizable(true).background_color(bg);
+        b = b.decorations(false).shadow(true).resizable(true).transparent(true);
     }
     if spec.overlay {
         b = b.always_on_top(true).skip_taskbar(true);
@@ -111,6 +117,32 @@ pub async fn menu_set_glass<R: Runtime>(window: WebviewWindow<R>, on: bool, dark
     rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false)
 }
 
+/// Real Acrylic behind Cloudy Home. Returns false (and the page falls back to
+/// its painted glass) when Windows transparency effects are off, on Battery
+/// saver, or on Windows versions without Acrylic.
+#[tauri::command]
+pub async fn home_set_glass<R: Runtime>(window: WebviewWindow<R>, dark: bool) -> bool {
+    if window.label() != crate::companions::HOME_LABEL {
+        return false;
+    }
+    let on = glass::transparency_allowed();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w = window.clone();
+    if window
+        .run_on_main_thread(move || {
+            let _ = tx.send(glass::apply(&w, on, dark));
+        })
+        .is_err()
+    {
+        return false;
+    }
+    let ok = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false);
+    // apply(off) drops the shadow; Home always keeps its frame.
+    let _ = window.set_shadow(true);
+    glass::round_corners(&window);
+    ok
+}
+
 #[cfg(windows)]
 mod glass {
     use tauri::{Runtime, WebviewWindow};
@@ -153,6 +185,32 @@ mod glass {
         true
     }
 
+    /// Windows "Transparency effects" on and not on Battery saver.
+    pub fn transparency_allowed() -> bool {
+        use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+        use windows::core::w;
+        use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+        let mut v: u32 = 1;
+        let mut len = size_of::<u32>() as u32;
+        // SAFETY: out-pointer/size describe a u32; missing value leaves v = 1.
+        let _ = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+                w!("EnableTransparency"),
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&mut v as *mut u32).cast()),
+                Some(&mut len),
+            )
+        };
+        let enabled = v != 0;
+        let mut ps = SYSTEM_POWER_STATUS::default();
+        // SAFETY: plain out-struct.
+        let saver = unsafe { GetSystemPowerStatus(&mut ps) }.is_ok() && ps.SystemStatusFlag == 1;
+        enabled && !saver
+    }
+
     /// Native rounded corners for an undecorated window (Windows 11; no-op on 10).
     pub fn round_corners<R: Runtime>(w: &WebviewWindow<R>) {
         if let Some(h) = hwnd(w) {
@@ -180,6 +238,10 @@ mod glass {
     }
 
     pub fn round_corners<R: tauri::Runtime>(_: &tauri::WebviewWindow<R>) {}
+
+    pub fn transparency_allowed() -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
