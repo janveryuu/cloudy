@@ -10,6 +10,8 @@ const WORKING: ReadonlySet<AgentStatus> = new Set([
   "searching",
   "running",
   "writing",
+  "delegating",
+  "compacting",
 ]);
 
 export function isWorking(status: AgentStatus): boolean {
@@ -53,7 +55,8 @@ export function chooseExpression(
     case "sleep":
       return "sleepy";
     case "type":
-      return input.typingRate > 6 ? "joy" : "happy";
+      // Fast typing reads as concentration, easy typing as content.
+      return input.typingRate > 6 ? "focused" : "happy";
     case "agent-work":
       if (input.effort === "max") return "fierce";
       if (input.effort === "high" || input.effort === "xhigh") return "focused";

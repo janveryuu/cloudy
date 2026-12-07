@@ -94,7 +94,7 @@ export interface LookRig {
   motion(m: Motion): Record<string, Xf>;
 }
 
-const { sin, cos, abs, max, min, PI } = Math;
+const { sin, cos, abs, min, PI } = Math;
 const tap = (v: number | undefined, k: number) => -(v ?? 0) * k;
 /** Two quick bounces, then a rest. */
 const doubleBounce = (at: number) => (at % 1.2 < 0.7 ? -abs(sin(at * 9)) : 0);
@@ -295,11 +295,6 @@ export const RIGS: Record<PetLook, LookRig> = {
       let ml = 0;
       let mr = 0;
       if (m.drag) root.r = sin(m.t * 7) * 3 * m.amp; // soft wobble on top of the tilt
-      if (m.typing) {
-        // Slow mitten pats.
-        ml = -max(0, sin(m.t * 4.5)) * 5;
-        mr = -max(0, sin(m.t * 4.5 + PI)) * 5;
-      }
       if (m.play) {
         root.r = sin(m.at * 10) * 5 * m.amp;
         root.sy = 1.04;
@@ -316,8 +311,8 @@ export const RIGS: Record<PetLook, LookRig> = {
         root.sy = 1 + sin(m.t * 1.1) * 0.025 * m.amp;
       }
       x.root = root;
-      x.mittenL = { y: ml + tap(m.arms[0], m.typing ? 0 : 5) };
-      x.mittenR = { y: mr + tap(m.arms[1], m.typing ? 0 : 5) };
+      x.mittenL = { y: ml + tap(m.arms[0], 5) };
+      x.mittenR = { y: mr + tap(m.arms[1], 5) };
       x.fold = { r: sin(m.t * 1.5) * 2 * m.amp };
       x.footL = { y: tap(m.legs[0], 3) };
       x.footR = { y: tap(m.legs[1], 3) };
@@ -350,8 +345,9 @@ export const RIGS: Record<PetLook, LookRig> = {
         fr = sin(m.t * 12 + PI) * 22 * m.amp;
       }
       if (m.typing) {
-        fl = -max(m.arms[0] ?? 0, m.arms[1] ?? 0) * 28; // one taps, the other braces
-        fr = 6;
+        // Each flipper taps its own keys.
+        fl = -(m.arms[0] ?? 0) * 26;
+        fr = (m.arms[1] ?? 0) * 26;
       }
       if (m.play) {
         const clap = abs(sin(m.at * 10)) * 26 * m.amp;
@@ -478,9 +474,9 @@ export const RIGS: Record<PetLook, LookRig> = {
         x.legB = { r: sin(m.t * 10 + 1) * 16 * m.amp };
       }
       if (m.typing) {
-        // Deliberate alternating taps.
-        x.legFL = { y: -max(0, sin(m.t * 5)) * 4 };
-        x.legFR = { y: -max(0, sin(m.t * 5 + PI)) * 4 };
+        // Front feet strike the keys, one per key.
+        x.legFL = { y: tap(m.arms[0], 4) };
+        x.legFR = { y: tap(m.arms[1], 4) };
       }
       if (m.play) head.y = -abs(sin(m.at * 6)) * 5 * m.amp; // peeks out with a bob
       if (m.bored) {
@@ -539,8 +535,8 @@ export const RIGS: Record<PetLook, LookRig> = {
         tail = -m.dv * 30 + sin(m.t * 9) * 5 * m.amp;
       }
       if (m.typing) {
-        x.footL = { y: tap(m.legs[0], 4) };
-        x.footR = { y: tap(m.legs[1], 4) };
+        x.armL = { y: tap(m.arms[0], 5) };
+        x.armR = { y: tap(m.arms[1], 5) };
         if (m.burst) {
           el += sin(m.t * 30) * 7 * m.amp;
           er += sin(m.t * 30 + 1.5) * 7 * m.amp;

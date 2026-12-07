@@ -40,7 +40,7 @@ describe("effort profiles", () => {
     for (let i = 1; i < p.length; i++) {
       expect(p[i]!.intensity).toBeGreaterThan(p[i - 1]!.intensity);
       expect(p[i]!.tempo).toBeGreaterThan(p[i - 1]!.tempo);
-      expect(p[i]!.orbs).toBeGreaterThanOrEqual(p[i - 1]!.orbs);
+      expect(p[i]!.keysPerSecond).toBeGreaterThan(p[i - 1]!.keysPerSecond);
     }
   });
 });

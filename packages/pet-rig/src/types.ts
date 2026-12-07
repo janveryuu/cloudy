@@ -13,6 +13,8 @@ export type AgentStatus =
   | "searching"
   | "running"
   | "writing"
+  | "delegating"
+  | "compacting"
   | "needs-you"
   | "done"
   | "error";

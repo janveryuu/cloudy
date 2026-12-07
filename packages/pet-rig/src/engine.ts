@@ -58,8 +58,6 @@ export interface Pose {
   blush: number;
   auraColor: string;
   auraStrength: number;
-  orbs: number;
-  orbPhase: number;
   speedLines: "none" | "up" | "down" | "side";
   sweat: boolean;
   /** Bell swing angle when the agent needs you. */
@@ -77,7 +75,29 @@ export interface Pose {
   bored: number;
   /** Softer motion requested. */
   reducedMotion: boolean;
+  /** Paws are on the keyboard (you typing, or the agent writing). */
+  typing: boolean;
+  /** How far each paw is pressed into a key, 0..1 (left, right). */
+  press: [number, number];
+  /** Glow of each keyboard key, 0..1: KEY_SLOTS letter keys, then the space bar. */
+  keys: number[];
+  /** Key strikes so far; props use it to grow lines of code as the pet types. */
+  strikes: number;
+  /** Seconds the agent has been in its current status. */
+  statusTime: number;
 }
+
+/** Letter keys on the pet's keyboard (left paw takes the first half). */
+export const KEY_SLOTS = 10;
+
+/** Where the magnifying glass sits while searching, relative to its rest spot. */
+export function glassOffset(statusTime: number): { x: number; y: number } {
+  return { x: Math.sin(statusTime * 1.25) * 3, y: Math.sin(statusTime * 2.1) * 1.5 };
+}
+
+/** Seconds per line of reading, and per page. */
+export const READ_LINE_SECONDS = 1.5;
+export const READ_PAGE_SECONDS = 6;
 
 /** Actions Pet Lab can hold on, to check each pet's motion. */
 export type LabAction = "drag" | "type" | "play" | "bored" | "sleep";
@@ -105,6 +125,18 @@ export class PetEngine {
   private legs: Spring[] = [0, 1, 2, 3].map(() => createSpring(0, SPRINGS.boing));
   private arms: Spring[] = [0, 1].map(() => createSpring(0, SPRINGS.body));
   private bell = createSpring(0, SPRINGS.boing);
+  private gazeX = createSpring(0, SPRINGS.snappy);
+  private gazeY = createSpring(0, SPRINGS.snappy);
+
+  // Typing: which paw strikes next, how pressed each paw is, which keys glow.
+  private nextPaw = 0;
+  private lastPaw = 1;
+  private press: [number, number] = [0, 0];
+  private keyGlow: number[] = new Array(KEY_SLOTS + 1).fill(0);
+  private strikes = 0;
+  private nextAgentKey = 0;
+  private agentRun = 0;
+  private urgent = false;
 
   private nextBlinkAt = 2.5;
   private blinkUntil = 0;
@@ -126,7 +158,6 @@ export class PetEngine {
   private effort: Effort = "medium";
   private lookX = 0;
   private lookY = 0;
-  private orbPhase = 0;
   private particles: Particle[] = [];
   private lastSparkleKey = 0;
   private lastZzz = 0;
@@ -165,17 +196,42 @@ export class PetEngine {
     this.effort = effort;
   }
 
+  /** You pressed a key somewhere on the system. */
   key(): void {
     this.touch();
     this.keyTimes.push(this.time);
     this.keyCount += 1;
-    const leg = this.keyCount % 2 === 0 ? [0, 2] : [1, 3];
-    for (const i of leg) kick(this.legs[i]!, 9);
-    kick(this.squash, 1.4);
+    this.strike(0.9);
     if (this.time - this.lastSparkleKey > 0.35 && this.keyCount % 3 === 0) {
       this.lastSparkleKey = this.time;
       this.spawn("sparkle", rand(-9, 9), rand(-10, -4), 0.7);
     }
+  }
+
+  /**
+   * True once after anything that must show on the very next frame (a key
+   * strike). The render loop checks it to skip its frame budget.
+   */
+  takeUrgent(): boolean {
+    const u = this.urgent;
+    this.urgent = false;
+    return u;
+  }
+
+  /** One paw hits one key. Paws alternate like real two-handed typing. */
+  private strike(force: number): void {
+    const paw = this.nextPaw;
+    this.nextPaw = 1 - paw;
+    this.lastPaw = paw;
+    this.press[paw] = 1;
+    // Each paw owns its half of the keyboard; now and then a thumb hits space.
+    const half = KEY_SLOTS / 2;
+    const slot = Math.random() < 0.14 ? KEY_SLOTS : paw * half + Math.floor(Math.random() * half);
+    this.keyGlow[slot] = 1;
+    this.strikes += 1;
+    this.urgent = true;
+    kick(this.squash, 0.7 * force);
+    kick(this.tilt, (paw === 0 ? -6 : 6) * force);
   }
 
   scroll(deltaY: number): void {
@@ -291,6 +347,12 @@ export class PetEngine {
     this.keyTimes = this.keyTimes.filter((k) => t - k < 1.5);
     const typingRate = this.keyTimes.length / 1.5;
     this.scrollVelocity *= Math.exp(-dt * 6);
+    // A struck key springs back within ~0.1 s; its glow fades a bit slower.
+    const pressDecay = Math.exp(-dt / 0.06);
+    this.press[0] *= pressDecay;
+    this.press[1] *= pressDecay;
+    const glowDecay = Math.exp(-dt / 0.14);
+    for (let i = 0; i < this.keyGlow.length; i++) this.keyGlow[i]! *= glowDecay;
     this.patLevel = Math.max(0, this.patLevel - PAT_DECAY_PER_SECOND * dt);
 
     // "done" fades back to idle on its own.
@@ -318,6 +380,12 @@ export class PetEngine {
       this.actionSince = t;
     }
     const idleSeconds = t - this.lastActivity;
+    const statusTime = t - this.statusSince;
+    const working = action === "agent-work";
+    // Running a command: type it for a moment, then watch the output.
+    const agentTyping = working && (status === "writing" || (status === "running" && statusTime < 1.1));
+    const typing = action === "type" || agentTyping;
+    if (agentTyping) this.agentKeys(t, profile.keysPerSecond);
     const bored = action === "idle" ? clamp((idleSeconds - BORED_AFTER_SECONDS) / 2, 0, 1) : 0;
     const dizzy = t < this.dizzyUntil && this.lab !== "drag";
     const dragSpeed = Math.hypot(this.dragVX, this.dragVY);
@@ -360,14 +428,39 @@ export class PetEngine {
         tiltTarget = Math.sin(t * 3) * 4 * amp;
         break;
       case "type":
-        bobTarget = Math.sin(t * 14 * tempo) * 0.5 * amp;
+        // Settled in, leaning toward the keys; each strike adds its own bounce.
+        bobTarget = 0.35 + Math.sin(t * 2.4) * 0.15 * amp;
         break;
       case "scroll":
         bobTarget = clamp(this.scrollVelocity * 0.004, -3, 3) * amp;
         break;
       case "agent-work":
-        bobTarget = Math.sin(t * 3.2 * tempo) * (0.6 + profile.intensity) * amp;
-        tiltTarget = Math.sin(t * 1.7 * tempo) * 2 * profile.intensity * amp;
+        switch (status) {
+          case "thinking":
+            // Slow ponder: head tilts side to side, breathing deepens.
+            bobTarget = Math.sin(t * 1.3 * tempo) * 0.5 * amp;
+            tiltTarget = (Math.sin(t * 0.8) * 4 + 2) * amp;
+            break;
+          case "reading":
+            // Leans into the book, nods a little at each new line.
+            bobTarget = 0.4 + Math.max(0, Math.sin((statusTime / READ_LINE_SECONDS) * Math.PI * 2)) * 0.25 * amp;
+            tiltTarget = -1.5 * amp;
+            break;
+          case "searching":
+            bobTarget = Math.sin(t * 2.2 * tempo) * 0.4 * amp;
+            tiltTarget = glassOffset(statusTime).x * 0.9 * amp;
+            break;
+          case "compacting":
+            squashTarget = (0.05 + Math.sin(t * 4 * tempo) * 0.04) * amp;
+            break;
+          case "delegating":
+            bobTarget = Math.sin(t * 2.6 * tempo) * 0.6 * amp;
+            tiltTarget = 2.5 * amp;
+            break;
+          default:
+            // Writing and running: steady at the keys, livelier with effort.
+            bobTarget = 0.3 + Math.sin(t * 2.2 * tempo) * (0.2 + profile.intensity * 0.3) * amp;
+        }
         break;
       case "needs-you": {
         const hop = Math.abs(Math.sin(t * 5));
@@ -405,13 +498,11 @@ export class PetEngine {
     this.tilt.target = tiltTarget;
     this.squash.target = squashTarget;
 
-    // Legs: typing kicks them (via key()); agent work makes them tap on tempo.
+    // Legs: a foot taps while a command runs; feet stay planted otherwise.
+    const waitingOnCommand = working && status === "running" && !agentTyping;
     this.legs.forEach((leg, i) => {
       let target = 0;
-      if (action === "agent-work" && this.effort !== "low") {
-        const phase = t * 7 * tempo + (i % 2) * Math.PI;
-        target = Math.max(0, Math.sin(phase)) * 0.6 * profile.intensity;
-      }
+      if (waitingOnCommand && i === this.legs.length - 1) target = Math.max(0, Math.sin(t * 6 * tempo)) * 0.5 * amp;
       if (action === "drag") target = 0.5 + Math.sin(t * (10 + Math.min(dragSpeed, 1500) / 150) + i * 1.3) * 0.35 * amp;
       leg.target = target;
     });
@@ -423,11 +514,22 @@ export class PetEngine {
       else if (action === "stretch") target = 1.1;
       else if (action === "drink") target = i === 1 ? 0.9 : 0.2;
       else if (action === "needs-you") target = 0.9;
-      else if (action === "agent-work" || action === "type")
-        target = Math.max(0, Math.sin(t * 9 * tempo + i * Math.PI)) * 0.7;
+      else if (typing) {
+        // Paws hover over the keys and drop the instant a key is struck. Set
+        // directly (not sprung) so the strike shows on the very next frame.
+        const hover = 0.42 * (rm ? 0.6 : 1);
+        target = hover * (1 - this.press[i]!) - 0.2 * this.press[i]!;
+        arm.value = target;
+        arm.velocity = 0;
+      } else if (working) target = holdFor(status, i, t, statusTime);
       else if (action === "drag") target = 0.75 + Math.sin(t * 7 + i * Math.PI) * 0.15 * amp;
       arm.target = target;
     });
+
+    // Where the eyes look: at the keys, the screen, the book, or your cursor.
+    const gaze = this.gazeFor(action, status, typing, agentTyping, statusTime, t, profile.glance);
+    this.gazeX.target = gaze.x;
+    this.gazeY.target = gaze.y;
 
     // Blink.
     if (t > this.nextBlinkAt) {
@@ -440,7 +542,6 @@ export class PetEngine {
     const auraFor =
       action === "agent-work" || action === "type" ? profile.auraStrength : 0;
     this.aura.target = auraFor;
-    this.orbPhase += dt * (0.8 + profile.intensity * 2.2) * (rm ? 0.3 : 1);
 
     // Sweat on max effort.
     if (action === "agent-work" && profile.sweat && t - this.lastSweat > 1.4) {
@@ -451,6 +552,8 @@ export class PetEngine {
     for (const s of [this.bob, this.squash, this.tilt, this.eye, this.blush, this.aura, this.bell, ...this.legs, ...this.arms]) {
       stepSpring(s, dt);
     }
+    stepSpring(this.gazeX, dt);
+    stepSpring(this.gazeY, dt);
 
     this.particles = this.particles.filter((p) => t - p.born < p.life);
 
@@ -476,13 +579,11 @@ export class PetEngine {
       legs: this.legs.map((l) => clamp(l.value, -0.2, 1.2)) as Pose["legs"],
       arms: this.arms.map((a) => clamp(a.value, -0.2, 1.2)) as Pose["arms"],
       eyeOpen: clamp(this.eye.value, 0, 1),
-      lookX: this.lookX,
-      lookY: this.lookY,
+      lookX: clamp(this.gazeX.value, -1, 1),
+      lookY: clamp(this.gazeY.value, -1, 1),
       blush: this.blush.value,
       auraColor: profile.auraColor,
       auraStrength: Math.max(0, this.aura.value),
-      orbs: action === "agent-work" ? profile.orbs : 0,
-      orbPhase: this.orbPhase,
       speedLines,
       sweat: action === "agent-work" && profile.sweat,
       bell: this.bell.value,
@@ -494,7 +595,73 @@ export class PetEngine {
       typingRate,
       bored,
       reducedMotion: rm,
+      typing,
+      press: [this.press[0], this.press[1]],
+      keys: this.keyGlow.slice(),
+      strikes: this.strikes,
+      statusTime,
     };
+  }
+
+  /**
+   * The agent types like a person: a steady beat at the effort's pace with a
+   * little jitter, a short gap between words and a longer one between lines.
+   */
+  private agentKeys(t: number, perSecond: number): void {
+    if (t < this.nextAgentKey) return;
+    if (this.nextAgentKey === 0 || t - this.nextAgentKey > 1) this.nextAgentKey = t; // resync after a break
+    this.strike(0.5);
+    this.agentRun += 1;
+    let gap = (1 / perSecond) * rand(0.7, 1.3);
+    if (this.agentRun % 32 === 0) gap += rand(0.35, 0.6); // end of a line
+    else if (this.agentRun % 6 === 0) gap += rand(0.08, 0.16); // end of a word
+    this.nextAgentKey += gap;
+  }
+
+  private gazeFor(
+    action: PetAction,
+    status: AgentStatus,
+    typing: boolean,
+    agentTyping: boolean,
+    statusTime: number,
+    t: number,
+    glance: number,
+  ): { x: number; y: number } {
+    const atKeys = { x: (this.lastPaw === 0 ? -1 : 1) * 0.3, y: 0.75 };
+    const atScreen = { x: 0.75, y: -0.8 };
+    if (action === "type") return atKeys;
+    if (action !== "agent-work") return { x: this.lookX, y: this.lookY };
+    switch (status) {
+      case "writing": {
+        // Mostly on the keys; glances up at the screen now and then.
+        const period = 1 / glance;
+        return statusTime % period > period - 0.55 ? atScreen : atKeys;
+      }
+      case "running":
+        return agentTyping ? atKeys : atScreen;
+      case "thinking": {
+        // Up and to one side, drifting across every few seconds.
+        const side = Math.sin(t * 0.55) > 0 ? 0.55 : -0.35;
+        return { x: side, y: -0.9 };
+      }
+      case "reading": {
+        // Left to right along a line, a quick sweep back, one line lower.
+        const p = (statusTime % READ_LINE_SECONDS) / READ_LINE_SECONDS;
+        const along = p < 0.85 ? p / 0.85 : 1 - (p - 0.85) / 0.15;
+        const line = Math.floor(statusTime / READ_LINE_SECONDS) % 4;
+        return { x: -0.65 + along * 1.3, y: 0.45 + line * 0.1 };
+      }
+      case "searching": {
+        const g = glassOffset(statusTime);
+        return { x: 0.45 + g.x / 6, y: -0.15 + g.y / 4 };
+      }
+      case "delegating":
+        return { x: 0.8, y: -0.45 };
+      case "compacting":
+        return { x: 0.6, y: -0.6 };
+      default:
+        return typing ? atKeys : { x: this.lookX, y: this.lookY };
+    }
   }
 
   // --------------------------------------------------------------- helpers
@@ -527,6 +694,30 @@ export class PetEngine {
     const p: Particle = { id: ++particleSeq, kind, x, y, life, born: this.time };
     if (hue !== undefined) p.hue = hue;
     this.particles.push(p);
+  }
+}
+
+/** Paw lift while the agent works without typing (holding a book, a glass...). */
+function holdFor(status: AgentStatus, paw: number, t: number, statusTime: number): number {
+  switch (status) {
+    case "thinking":
+      // Right paw up at the chin; the left rests.
+      return paw === 1 ? 0.62 + Math.sin(t * 1.6) * 0.04 : 0.05;
+    case "reading": {
+      // Both paws hold the book; the right one lifts to turn each page.
+      const turn = (statusTime % READ_PAGE_SECONDS) / READ_PAGE_SECONDS;
+      const flip = turn > 0.88 ? Math.sin(((turn - 0.88) / 0.12) * Math.PI) * 0.35 : 0;
+      return 0.36 + (paw === 1 ? flip : 0);
+    }
+    case "searching":
+      return paw === 1 ? 0.58 : 0.08;
+    case "delegating":
+      // Sends a paper plane off every couple of seconds.
+      return paw === 1 ? 0.25 + Math.max(0, Math.sin(statusTime * 3)) * 0.45 : 0.08;
+    case "compacting":
+      return 0.45 + Math.sin(t * 4) * 0.2;
+    default:
+      return 0.1;
   }
 }
 

@@ -14,6 +14,8 @@ import {
   Search,
   SquareTerminal,
   Vibrate,
+  Send,
+  Layers,
 } from "lucide-react";
 import {
   CloudyPet,
@@ -44,6 +46,8 @@ const STATUSES: { id: AgentStatus; label: string; icon: typeof Brain }[] = [
   { id: "searching", label: "Searching", icon: Search },
   { id: "running", label: "Running a command", icon: SquareTerminal },
   { id: "writing", label: "Writing code", icon: PenLine },
+  { id: "delegating", label: "Working with a helper", icon: Send },
+  { id: "compacting", label: "Tidying its memory", icon: Layers },
   { id: "needs-you", label: "Needs you", icon: BellRing },
   { id: "done", label: "Done", icon: PartyPopper },
   { id: "error", label: "Error", icon: CircleAlert },

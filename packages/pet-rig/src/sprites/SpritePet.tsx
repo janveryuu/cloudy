@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import type { Pose } from "../engine";
 import type { Expression } from "../types";
 import { SPRITES } from "./data";
@@ -48,7 +48,7 @@ function center(s: SpriteSheet, part: string): [number, number] {
 }
 
 export function motionOf(pose: Pose): Motion {
-  const typing = pose.action === "type" || (pose.action === "agent-work" && pose.agentStatus === "writing");
+  const typing = pose.typing;
   return {
     t: pose.time,
     at: pose.actionTime,
@@ -122,7 +122,8 @@ export function SpritePet({ look, pose, hide = [], headLayer, faceLayer }: Sprit
   );
 }
 
-function PartImage({ s, name }: { s: SpriteSheet; name: string }) {
+/** Sprite images never change between frames, so React can skip them. */
+const PartImage = memo(function PartImage({ s, name }: { s: SpriteSheet; name: string }) {
   const p = s.parts[name]!;
   return (
     <image
@@ -132,10 +133,12 @@ function PartImage({ s, name }: { s: SpriteSheet; name: string }) {
       width={p.w * s.u}
       height={p.h * s.u}
       preserveAspectRatio="none"
-      style={{ imageRendering: "pixelated" }}
+      style={PIXELATED}
     />
   );
-}
+});
+
+const PIXELATED = { imageRendering: "pixelated" } as const;
 
 function pivot(rig: LookRig, name: string, s: SpriteSheet): [number, number] {
   const p = rig.pivots[name];

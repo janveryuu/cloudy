@@ -38,6 +38,8 @@ const STATUS_META: Record<AgentStatus, { label: string; color: string }> = {
   searching: { label: "Searching", color: "#0f8f8a" },
   running: { label: "Running", color: "#c27a00" },
   writing: { label: "Writing code", color: "#d9622b" },
+  delegating: { label: "Working with a helper", color: "#5b6bd6" },
+  compacting: { label: "Tidying its memory", color: "#7a7f99" },
   "needs-you": { label: "Needs you", color: "#e0334d" },
   done: { label: "Done", color: "#2e9d5b" },
   error: { label: "Error", color: "#e0334d" },
