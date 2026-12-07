@@ -41,7 +41,7 @@ html[data-window="genie"] body {
 /* CSS fallback when WebGL2 isn't available. */
 .dock-bar[data-fallback="true"] {
   background: var(--d-fill);
-  box-shadow: inset 0 1px 0 var(--d-hl), 0 6px 18px -8px rgb(0 0 0 / 0.35);
+  box-shadow: inset 0 1px 0 var(--d-hl), 0 1px 3px rgb(0 0 0 / 0.2);
 }
 
 .dock-bar {

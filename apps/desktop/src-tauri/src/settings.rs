@@ -56,6 +56,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("dock.ambience", "1"),
     ("dock.dnd", "0"),
     ("dock.genie", "1"),
+    ("dock.maxApps", "0"),
 ];
 
 /// Keys the core writes but the UI may only read.
@@ -166,6 +167,7 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         | "dock.clear" | "dock.ambience" | "dock.dnd" | "dock.genie" => Some(&["0", "1"]),
         "dock.theme" => Some(DOCK_THEME_IDS),
         "dock.monitors" => Some(&["all", "primary"]),
+        "dock.maxApps" => Some(&["0", "4", "6", "8", "10", "12", "16"]),
         "dock.startFit" => Some(&["fill", "whole"]),
         _ => None,
     }

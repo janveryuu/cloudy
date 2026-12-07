@@ -5,6 +5,7 @@
 //! the UI animates inside it, so nothing flickers.
 
 pub mod appbar;
+pub mod backdrop;
 pub mod apps;
 pub mod genie;
 pub mod launcher;

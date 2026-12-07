@@ -43,9 +43,16 @@ fn validate(path: &std::path::Path) -> Result<&'static str, String> {
 /// Open the picker; on success store the image and return its file name.
 #[tauri::command]
 pub async fn dock_pick_start_image(app: AppHandle, window: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-    let picked = tauri::async_runtime::spawn_blocking(move || platform::pick(owner)).await.map_err(|e| e.to_string())?;
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose a Start button image or GIF")
+        .add_filter("Images and GIFs", &["png", "jpg", "jpeg", "gif", "webp"])
+        .blocking_pick_file();
     let Some(src) = picked else { return Ok(None) };
+    let src = src.into_path().map_err(|_| "That file can't be opened.")?;
     let kind = validate(&src)?;
     let dir = folder(&app)?;
     let name = format!("start-{}.{kind}", crate::agents::now_ms());
@@ -72,45 +79,4 @@ pub fn dock_start_image(app: AppHandle) -> Result<Response, String> {
     }
     let bytes = std::fs::read(folder(&app)?.join(name)).map_err(|_| "The start image is missing.")?;
     Ok(Response::new(bytes))
-}
-
-#[cfg(windows)]
-mod platform {
-    use std::path::PathBuf;
-    use windows::core::{w, HSTRING};
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
-    };
-    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
-
-    pub fn pick(owner: isize) -> Option<PathBuf> {
-        // SAFETY: standard IFileOpenDialog usage on an STA thread.
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-            let filters = [
-                COMDLG_FILTERSPEC { pszName: w!("Images and GIFs"), pszSpec: w!("*.png;*.jpg;*.jpeg;*.gif;*.webp") },
-            ];
-            let _ = dlg.SetFileTypes(&filters);
-            let _ = dlg.SetTitle(&HSTRING::from("Choose a Start button image or GIF"));
-            let opts = dlg.GetOptions().ok()?;
-            let _ = dlg.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM);
-            let parent = (owner != 0).then_some(HWND(owner as *mut _));
-            dlg.Show(parent).ok()?;
-            let item = dlg.GetResult().ok()?;
-            let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-            let s = p.to_string().ok();
-            CoTaskMemFree(Some(p.0 as _));
-            s.map(PathBuf::from)
-        }
-    }
-}
-
-#[cfg(not(windows))]
-mod platform {
-    pub fn pick(_: isize) -> Option<std::path::PathBuf> {
-        None
-    }
 }
