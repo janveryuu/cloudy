@@ -9,6 +9,8 @@ import { DesktopPicker, HueChooser, useDesktopSetup } from "../pickers";
 import { Card, CardTitle, PageHeader, Segmented, ToggleRow } from "../ui";
 import { DOCK_THEMES } from "../../dock/themes";
 import { DockPreview } from "../../windows/MenuWindow";
+import { ISLAND_MATERIALS, ISLAND_SKINS, resolveSkin, skinVars } from "../../island/skins";
+import type { IslandColor } from "../../lib/settings";
 
 const LOOKS: { id: HomeLook; label: string; icon: typeof Sun }[] = [
   { id: "light", label: "Light", icon: Sun },
@@ -68,6 +70,8 @@ export function AppearancePage() {
           )}
         </Card>
 
+        <IslandCard />
+
         <Card labelledBy="lang-h">
           <CardTitle id="lang-h">{t("lang.label")}</CardTitle>
           <div role="radiogroup" aria-label={t("lang.label")} className="flex flex-wrap gap-2">
@@ -91,6 +95,56 @@ export function AppearancePage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+/** Island colour and material, previewed live. */
+function IslandCard() {
+  const [settings, set] = useSettings();
+  const material = settings["island.material"];
+  const colors: { id: IslandColor; label: string }[] = [{ id: "auto", label: "Auto" }, ...ISLAND_SKINS.map((s) => ({ id: s.id, label: s.label }))];
+  const dark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return (
+    <Card labelledBy="island-h">
+      <CardTitle id="island-h">Island</CardTitle>
+      <p className="-mt-1 mb-3 text-[0.8rem] text-muted">The notch at the top of your screen. Glass lets your desktop tint through.</p>
+      <Segmented
+        label="Island material"
+        value={material}
+        onChange={(m) => set("island.material", m)}
+        options={ISLAND_MATERIALS.map((m) => ({ id: m.id, label: m.label }))}
+      />
+      <div role="radiogroup" aria-label="Island colour" className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-7">
+        {colors.map((c) => {
+          const on = settings["island.color"] === c.id;
+          const skin = resolveSkin(c.id, dark);
+          return (
+            <button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => set("island.color", c.id)}
+              className={`glass-card glass-card-hover flex flex-col gap-2 !rounded-[14px] p-2 text-start ${on ? "!border-[var(--accent)] ring-2 ring-[var(--accent-soft)]" : ""}`}
+            >
+              <span aria-hidden className="grid h-14 place-items-start justify-center overflow-hidden rounded-[10px] bg-[linear-gradient(135deg,#7aa7ff,#c7a2ff_55%,#ffc7a8)]">
+                <span
+                  className="mt-0 flex h-5 w-[84px] items-center gap-1.5 rounded-b-[10px] px-2 shadow-[inset_0_0_0_1px_var(--island-ring)]"
+                  style={{ ...skinVars(skin, material), background: "var(--island-sheen), var(--island)" }}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: skin.accent }} />
+                  <span className="h-1 flex-1 rounded-full opacity-70" style={{ background: skin.text }} />
+                </span>
+              </span>
+              <span className="flex items-center gap-1 text-[0.78rem] font-semibold">
+                {c.label}
+                {on && <Check size={13} className="ms-auto text-accent" aria-hidden />}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 

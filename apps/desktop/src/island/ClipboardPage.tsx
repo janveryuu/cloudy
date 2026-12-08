@@ -63,14 +63,14 @@ export function ClipboardPage() {
   return (
     <div className="flex h-full flex-col gap-2.5">
       <div className="flex items-center gap-1.5">
-        <label className="flex h-8 flex-1 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[0.82rem]">
+        <label className="flex h-8 flex-1 items-center gap-2 rounded-[10px] bg-fg/10 px-3 text-[0.82rem]">
           <Search size={14} className="text-[var(--island-muted)]" aria-hidden />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search"
             aria-label="Search clipboard history"
-            className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-[var(--island-muted)]"
+            className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-[var(--island-muted)]"
           />
         </label>
         <Btn
@@ -87,7 +87,7 @@ export function ClipboardPage() {
               setConfirmClear(false);
               void invoke("clipboard_clear");
             }}
-            className="h-7 rounded-full bg-[#ff4d5e] px-3 text-[0.72rem] font-bold text-white"
+            className="h-7 rounded-full bg-[#ff4d5e] px-3 text-[0.72rem] font-bold text-fg"
           >
             Clear all?
           </button>
@@ -104,7 +104,7 @@ export function ClipboardPage() {
       {clips === null ? (
         <div className="flex gap-2">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-[84px] w-[128px] animate-pulse rounded-[12px] bg-white/[0.07]" />
+            <div key={i} className="h-[84px] w-[128px] animate-pulse rounded-[12px] bg-fg/[0.07]" />
           ))}
         </div>
       ) : clips.length === 0 ? (
@@ -116,7 +116,7 @@ export function ClipboardPage() {
           {clips.map((c) => (
             <div
               key={c.id}
-              className="group relative flex w-[132px] shrink-0 flex-col overflow-hidden rounded-[12px] bg-white/[0.07] text-left transition-colors hover:bg-white/[0.11]"
+              className="group relative flex w-[132px] shrink-0 flex-col overflow-hidden rounded-[12px] bg-fg/[0.07] text-left transition-colors hover:bg-fg/[0.11]"
             >
               <button
                 type="button"
@@ -127,7 +127,7 @@ export function ClipboardPage() {
                 {c.kind === "image" && c.thumb ? (
                   <img src={c.thumb} alt="" className="h-[52px] w-full rounded-[8px] object-cover" draggable={false} />
                 ) : (
-                  <p className="line-clamp-3 break-words text-[0.74rem] leading-snug text-white">{c.text}</p>
+                  <p className="line-clamp-3 break-words text-[0.74rem] leading-snug text-fg">{c.text}</p>
                 )}
                 <span className="mt-auto flex items-center gap-1 pt-1 text-[0.64rem] text-[var(--island-muted)]">
                   {c.kind === "link" ? <Link2 size={11} aria-hidden /> : c.kind === "text" ? <Type size={11} aria-hidden /> : null}
@@ -136,15 +136,15 @@ export function ClipboardPage() {
               </button>
               <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                 <MiniBtn label={c.pinned ? "Unpin" : "Pin"} onClick={() => void invoke("clipboard_pin", { id: c.id, pinned: !c.pinned })}>
-                  <Pin size={10} className={c.pinned ? "fill-white" : ""} aria-hidden />
+                  <Pin size={10} className={c.pinned ? "fill-fg" : ""} aria-hidden />
                 </MiniBtn>
                 <MiniBtn label="Remove" onClick={() => void invoke("clipboard_delete", { id: c.id })}>
                   <X size={10} aria-hidden />
                 </MiniBtn>
               </div>
-              {c.pinned && <Pin size={10} className="absolute right-2 top-2 fill-white group-hover:hidden" aria-label="Pinned" />}
+              {c.pinned && <Pin size={10} className="absolute right-2 top-2 fill-fg group-hover:hidden" aria-label="Pinned" />}
               {copied === c.id && (
-                <div className="absolute inset-0 grid place-items-center bg-black/70 text-[0.76rem] font-bold" role="status">
+                <div className="absolute inset-0 grid place-items-center bg-black/70 text-[0.76rem] font-bold text-white" role="status">
                   <span className="flex items-center gap-1">
                     <Check size={14} strokeWidth={3} aria-hidden /> Copied
                   </span>
@@ -165,7 +165,7 @@ function Btn({ children, label, onClick, active }: { children: ReactNode; label:
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`grid h-8 w-8 place-items-center rounded-full transition-[background-color,transform] hover:bg-white/10 active:scale-90 ${active ? "text-[#ffb35c]" : "text-white"}`}
+      className={`grid h-8 w-8 place-items-center rounded-full transition-[background-color,transform] hover:bg-fg/10 active:scale-90 ${active ? "text-[#ffb35c]" : "text-fg"}`}
     >
       {children}
     </button>

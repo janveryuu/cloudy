@@ -28,12 +28,12 @@ export function ClockPage({ onSettings }: { onSettings: () => void }) {
               key={z}
               type="button"
               onClick={() => setSelected(i)}
-              className={`flex items-center justify-between gap-2 rounded-[8px] px-2 py-1 text-left text-[0.8rem] transition-colors duration-150 hover:bg-white/10 ${
+              className={`flex items-center justify-between gap-2 rounded-[8px] px-2 py-1 text-left text-[0.8rem] transition-colors duration-150 hover:bg-fg/10 ${
                 active ? "font-bold text-[var(--island-text)]" : "text-[var(--island-muted)]"
               }`}
             >
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${active ? "bg-white" : "bg-transparent"}`} aria-hidden />
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${active ? "bg-fg" : "bg-transparent"}`} aria-hidden />
                 <span className="truncate">{cityName(z)}</span>
               </span>
               {!active && <span className="tabular-nums">{clockParts(z, now).hm}</span>}
@@ -44,7 +44,7 @@ export function ClockPage({ onSettings }: { onSettings: () => void }) {
           type="button"
           onClick={onSettings}
           aria-label="Clock settings"
-          className="mt-1 grid h-7 w-7 place-items-center self-center rounded-full text-[var(--island-muted)] transition-colors hover:bg-white/10 hover:text-white"
+          className="mt-1 grid h-7 w-7 place-items-center self-center rounded-full text-[var(--island-muted)] transition-colors hover:bg-fg/10 hover:text-fg"
         >
           <Settings2 size={15} aria-hidden />
         </button>

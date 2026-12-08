@@ -87,32 +87,32 @@ export function NotesPage() {
   return (
     <div className="flex h-full flex-col gap-2.5">
       <div className="flex items-center gap-2">
-        <label className="flex h-8 flex-1 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[0.82rem]">
+        <label className="flex h-8 flex-1 items-center gap-2 rounded-[10px] bg-fg/10 px-3 text-[0.82rem]">
           <Search size={14} className="text-[var(--island-muted)]" aria-hidden />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search"
             aria-label="Search notes"
-            className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-[var(--island-muted)]"
+            className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-[var(--island-muted)]"
           />
         </label>
         <button
           type="button"
           aria-label="New note"
           onClick={() => setDraft({ id: null, title: "", body: "", checklist: [{ text: "", done: false }], pinned: false, mode: "list" })}
-          className="grid h-8 w-8 place-items-center rounded-full text-white transition-[background-color,transform] hover:bg-white/10 active:scale-90"
+          className="grid h-8 w-8 place-items-center rounded-full text-fg transition-[background-color,transform] hover:bg-fg/10 active:scale-90"
         >
           <Plus size={18} aria-hidden />
         </button>
       </div>
 
       {undoId !== null && (
-        <div role="status" className="flex items-center justify-between rounded-[10px] bg-white/10 px-3 py-1.5 text-[0.78rem]">
+        <div role="status" className="flex items-center justify-between rounded-[10px] bg-fg/10 px-3 py-1.5 text-[0.78rem]">
           Note deleted
           <button
             type="button"
-            className="font-bold text-white underline-offset-2 hover:underline"
+            className="font-bold text-fg underline-offset-2 hover:underline"
             onClick={() => {
               void invoke("notes_delete", { id: undoId, undo: true });
               setUndoId(null);
@@ -126,7 +126,7 @@ export function NotesPage() {
       {notes === null ? (
         <div className="flex gap-2">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-[86px] w-[128px] animate-pulse rounded-[12px] bg-white/[0.07]" />
+            <div key={i} className="h-[86px] w-[128px] animate-pulse rounded-[12px] bg-fg/[0.07]" />
           ))}
         </div>
       ) : notes.length === 0 ? (
@@ -141,7 +141,7 @@ export function NotesPage() {
             return (
               <article
                 key={n.id}
-                className="flex w-[132px] shrink-0 cursor-pointer flex-col rounded-[12px] bg-white/[0.07] p-2.5 transition-colors hover:bg-white/[0.11]"
+                className="flex w-[132px] shrink-0 cursor-pointer flex-col rounded-[12px] bg-fg/[0.07] p-2.5 transition-colors hover:bg-fg/[0.11]"
                 onClick={() =>
                   setDraft({
                     id: n.id,
@@ -155,7 +155,7 @@ export function NotesPage() {
               >
                 <header className="flex items-start gap-1">
                   <h4 className="min-w-0 flex-1 truncate text-[0.8rem] font-bold">{n.title || "Untitled"}</h4>
-                  {n.pinned && <Pin size={11} className="mt-0.5 shrink-0 fill-white" aria-label="Pinned" />}
+                  {n.pinned && <Pin size={11} className="mt-0.5 shrink-0 fill-fg" aria-label="Pinned" />}
                 </header>
                 <div className="mt-1 min-h-0 flex-1 overflow-hidden text-[0.72rem] leading-snug text-[var(--island-muted)]">
                   {total > 0 ? (
@@ -172,7 +172,7 @@ export function NotesPage() {
                           }}
                           className="flex w-full items-center gap-1.5 text-left"
                         >
-                          <span className={`grid h-3 w-3 shrink-0 place-items-center rounded-[3px] border ${c.done ? "border-white bg-white text-black" : "border-white/40"}`}>
+                          <span className={`grid h-3 w-3 shrink-0 place-items-center rounded-[3px] border ${c.done ? "border-fg bg-fg text-[var(--island-solid)]" : "border-fg/40"}`}>
                             {c.done && <Check size={9} strokeWidth={4} aria-hidden />}
                           </span>
                           <span className={`truncate ${c.done ? "line-through opacity-60" : ""}`}>{c.text}</span>
@@ -184,8 +184,8 @@ export function NotesPage() {
                 </div>
                 <footer className="mt-1.5 flex items-center gap-1.5 text-[0.64rem] text-[var(--island-muted)]">
                   {total > 0 && (
-                    <span className="h-1 w-8 overflow-hidden rounded-full bg-white/15">
-                      <span className="block h-full bg-white" style={{ width: `${(done / total) * 100}%` }} />
+                    <span className="h-1 w-8 overflow-hidden rounded-full bg-fg/15">
+                      <span className="block h-full bg-fg" style={{ width: `${(done / total) * 100}%` }} />
                     </span>
                   )}
                   {ago(n.updatedAt)}
@@ -271,7 +271,7 @@ function Editor({ initial, onClose, onDeleted }: { initial: Draft; onClose: () =
           placeholder="Title"
           aria-label="Note title"
           maxLength={120}
-          className="min-w-0 flex-1 bg-transparent text-[0.95rem] font-bold text-white outline-none placeholder:text-white/35"
+          className="min-w-0 flex-1 bg-transparent text-[0.95rem] font-bold text-fg outline-none placeholder:text-fg/35"
         />
         <span className="text-[0.66rem] text-[var(--island-muted)]" aria-live="polite">
           {saved ? "Saved" : "Saving…"}
@@ -280,7 +280,7 @@ function Editor({ initial, onClose, onDeleted }: { initial: Draft; onClose: () =
           {d.mode === "list" ? <Type size={15} aria-hidden /> : <ListChecks size={15} aria-hidden />}
         </IconBtn>
         <IconBtn label={d.pinned ? "Unpin" : "Pin"} onClick={() => update({ pinned: !d.pinned })}>
-          <Pin size={15} className={d.pinned ? "fill-white" : ""} aria-hidden />
+          <Pin size={15} className={d.pinned ? "fill-fg" : ""} aria-hidden />
         </IconBtn>
         {noteId !== null && (
           <IconBtn
@@ -302,7 +302,7 @@ function Editor({ initial, onClose, onDeleted }: { initial: Draft; onClose: () =
             onChange={(e) => update({ body: e.target.value })}
             placeholder="Write something"
             aria-label="Note text"
-            className="h-full min-h-[70px] w-full resize-none bg-transparent text-[0.82rem] leading-relaxed text-white outline-none placeholder:text-white/35"
+            className="h-full min-h-[70px] w-full resize-none bg-transparent text-[0.82rem] leading-relaxed text-fg outline-none placeholder:text-fg/35"
           />
         ) : (
           <ul className="flex flex-col gap-1">
@@ -312,7 +312,7 @@ function Editor({ initial, onClose, onDeleted }: { initial: Draft; onClose: () =
                   type="button"
                   aria-label={c.done ? "Mark not done" : "Mark done"}
                   onClick={() => update({ checklist: d.checklist.map((x, j) => (j === i ? { ...x, done: !x.done } : x)) })}
-                  className={`grid h-4 w-4 shrink-0 place-items-center rounded-[4px] border transition-colors ${c.done ? "border-white bg-white text-black" : "border-white/40 hover:border-white"}`}
+                  className={`grid h-4 w-4 shrink-0 place-items-center rounded-[4px] border transition-colors ${c.done ? "border-fg bg-fg text-[var(--island-solid)]" : "border-fg/40 hover:border-fg"}`}
                 >
                   {c.done && <Check size={11} strokeWidth={4} aria-hidden />}
                 </button>
@@ -325,7 +325,7 @@ function Editor({ initial, onClose, onDeleted }: { initial: Draft; onClose: () =
                   onKeyDown={onItemKey(i)}
                   placeholder="List item"
                   aria-label={`Item ${i + 1}`}
-                  className={`min-w-0 flex-1 bg-transparent text-[0.82rem] outline-none placeholder:text-white/30 ${c.done ? "text-white/50 line-through" : "text-white"}`}
+                  className={`min-w-0 flex-1 bg-transparent text-[0.82rem] outline-none placeholder:text-fg/30 ${c.done ? "text-fg/50 line-through" : "text-fg"}`}
                 />
               </li>
             ))}
@@ -343,7 +343,7 @@ function IconBtn({ children, label, onClick }: { children: ReactNode; label: str
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-white transition-[background-color,transform] hover:bg-white/10 active:scale-90"
+      className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-fg transition-[background-color,transform] hover:bg-fg/10 active:scale-90"
     >
       {children}
     </button>

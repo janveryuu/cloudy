@@ -55,6 +55,188 @@ pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Resul
     Ok(resolved)
 }
 
+/// Pull the notch down past this (CSS px) and it breaks free.
+const BREAK_PULL: f64 = 64.0;
+/// Floating island's shape top inside its window (matches FLOAT_TOP in the UI).
+const FLOAT_TOP: f64 = 10.0;
+/// Gap kept between the island and the screen edges.
+const EDGE_MARGIN: f64 = 12.0;
+/// How far past an edge the island gives before it stops (rubber band).
+const EDGE_GIVE: f64 = 22.0;
+/// Home zone: drag the pill this close to the top centre and it docks.
+const HOME_Y: f64 = 40.0;
+const HOME_X: f64 = 150.0;
+
+/// Rubber band: follows 1:1 at first, then resists, never passing `limit`.
+fn rubber(x: f64, limit: f64) -> f64 {
+    if x < 0.0 {
+        return -rubber(-x, limit);
+    }
+    limit * (1.0 - (-x / limit).exp())
+}
+
+/// Clamp into [lo, hi], letting a small rubber-band overshoot through.
+fn soft_clamp(v: f64, lo: f64, hi: f64, give: f64) -> f64 {
+    let hi = hi.max(lo);
+    if v < lo {
+        lo - rubber(lo - v, give)
+    } else if v > hi {
+        hi + rubber(v - hi, give)
+    } else {
+        v
+    }
+}
+
+/// The part of the window (CSS px) that must stay on screen: the island
+/// at its largest, so it always opens fully visible wherever it floats.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Reach {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Clone, Serialize, PartialEq)]
+struct DragEvent {
+    /// Downward pull while still docked (CSS px, rubber-banded).
+    stretch: f64,
+    /// Sideways lean while still docked (CSS px).
+    lean: f64,
+    floating: bool,
+    /// Over the home zone: the island previews itself as the notch.
+    home: bool,
+}
+
+/// x, y, width, height in physical px.
+type Rect = (i32, i32, i32, i32);
+
+/// The monitor under a point: (monitor rect, work area, scale).
+fn screen_at<R: Runtime>(w: &WebviewWindow<R>, x: f64, y: f64) -> Option<(Rect, Rect, f64)> {
+    let m = w.monitor_from_point(x, y).ok().flatten().or_else(|| monitor_of(w).ok().flatten())?;
+    let wa = m.work_area();
+    Some((
+        (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32),
+        (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32),
+        m.scale_factor(),
+    ))
+}
+
+/// Drive a drag from the core until the mouse button is released: the notch
+/// stretches and breaks free, the floating island stays on screen with a
+/// rubber-band edge, and the top centre pulls it home. Returns the new mode.
+#[tauri::command(async)]
+pub fn island_drag(window: WebviewWindow, mode: IslandMode, reach: Reach) -> Result<IslandMode, String> {
+    use crate::pet_window::{button_held, cursor_position, move_window};
+    use tauri::{Emitter, EventTarget};
+    let app = tauri::Manager::app_handle(&window).clone();
+    let start = cursor_position(&app).ok_or("no cursor")?;
+    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    let win_w = window.outer_size().map_err(|e| e.to_string())?.width as f64;
+    let (mut mon, mut wa, mut scale) = screen_at(&window, start.0, start.1).ok_or("no monitor")?;
+    let mut floating = mode == IslandMode::Floating;
+    // Cursor offset inside the window; the shape sits FLOAT_TOP lower once floating.
+    let mut grab = (start.0 - pos.x as f64, start.1 - pos.y as f64 + if floating { 0.0 } else { FLOAT_TOP * scale });
+    let mut last: Option<DragEvent> = None;
+    let mut at = (pos.x as f64, pos.y as f64);
+    let mut home = false;
+    let emit = |ev: DragEvent, last: &mut Option<DragEvent>| {
+        if last.as_ref() != Some(&ev) {
+            let _ = app.emit_to(EventTarget::webview_window(ISLAND_LABEL), "island://drag", ev.clone());
+            *last = Some(ev);
+        }
+    };
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(8));
+        // Check after the sleep so a release never moves the island to a stale spot.
+        if !button_held() {
+            break;
+        }
+        let Some(c) = cursor_position(&app) else { continue };
+        if !floating {
+            let pull = (c.1 - start.1) / scale;
+            if pull < BREAK_PULL {
+                let stretch = rubber(pull.max(0.0), 46.0);
+                let lean = rubber((c.0 - start.0) / scale, 14.0);
+                emit(DragEvent { stretch, lean, floating: false, home: false }, &mut last);
+                continue;
+            }
+            floating = true;
+            grab.0 = grab.0.clamp(reach.x * scale, (reach.x + reach.width) * scale);
+        }
+        // Follow the monitor under the cursor (only ask when it leaves this one).
+        let (mx, my, mw, mh) = mon;
+        if (c.0 as i32) < mx || (c.0 as i32) >= mx + mw || (c.1 as i32) < my || (c.1 as i32) >= my + mh {
+            if let Some(s) = screen_at(&window, c.0, c.1) {
+                (mon, wa, scale) = s;
+            }
+        }
+        let (mx, my, mw, _) = mon;
+        let (ax, ay, aw, ah) = wa;
+        let (tx, ty) = (c.0 - grab.0, c.1 - grab.1);
+        let m = EDGE_MARGIN * scale;
+        let give = EDGE_GIVE * scale;
+        let x = soft_clamp(tx, ax as f64 + m - reach.x * scale, (ax + aw) as f64 - m - (reach.x + reach.width) * scale, give);
+        let y = soft_clamp(
+            ty,
+            my as f64 + 6.0 * scale - FLOAT_TOP * scale,
+            (ay + ah) as f64 - m - (reach.y + reach.height) * scale,
+            give,
+        );
+        let pill_top = (y - my as f64) / scale + FLOAT_TOP;
+        let centre = (x + win_w / 2.0 - (mx as f64 + mw as f64 / 2.0)) / scale;
+        home = pill_top < HOME_Y && centre.abs() < HOME_X;
+        at = if home { (mx as f64 + (mw as f64 - win_w) / 2.0, my as f64) } else { (x, y) };
+        move_window(&window, at.0.round() as i32, at.1.round() as i32);
+        emit(DragEvent { stretch: 0.0, lean: 0.0, floating: !home, home }, &mut last);
+    }
+    if !floating {
+        emit(DragEvent { stretch: 0.0, lean: 0.0, floating: false, home: false }, &mut last);
+        return Ok(IslandMode::Notch);
+    }
+    if home {
+        place_notch(&window).map_err(|e| e.to_string())?;
+        return Ok(IslandMode::Notch);
+    }
+    // Settle any rubber-band overshoot back inside the edges.
+    let (ax, ay, aw, ah) = wa;
+    let m = EDGE_MARGIN * scale;
+    let (my, sh) = (mon.1 as f64, scale);
+    let x = at.0.clamp(ax as f64 + m - reach.x * sh, ((ax + aw) as f64 - m - (reach.x + reach.width) * sh).max(ax as f64 + m - reach.x * sh));
+    let lo_y = my + 6.0 * sh - FLOAT_TOP * sh;
+    let y = at.1.clamp(lo_y, ((ay + ah) as f64 - m - (reach.y + reach.height) * sh).max(lo_y));
+    for i in 1..=10 {
+        let t = 1.0 - (1.0 - i as f64 / 10.0).powi(3);
+        move_window(&window, (at.0 + (x - at.0) * t).round() as i32, (at.1 + (y - at.1) * t).round() as i32);
+        std::thread::sleep(std::time::Duration::from_millis(12));
+    }
+    Ok(IslandMode::Floating)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rubber_band_follows_then_resists() {
+        assert_eq!(rubber(0.0, 20.0), 0.0);
+        assert!((rubber(1.0, 20.0) - 1.0).abs() < 0.05);
+        assert!(rubber(1000.0, 20.0) <= 20.0 && rubber(30.0, 20.0) < 20.0);
+        assert_eq!(rubber(-5.0, 20.0), -rubber(5.0, 20.0));
+    }
+
+    #[test]
+    fn soft_clamp_gives_a_little_past_edges() {
+        assert_eq!(soft_clamp(50.0, 0.0, 100.0, 10.0), 50.0);
+        let past = soft_clamp(500.0, 0.0, 100.0, 10.0);
+        assert!(past > 100.0 && past <= 110.0);
+        let before = soft_clamp(-500.0, 0.0, 100.0, 10.0);
+        assert!(before < 0.0 && before >= -10.0);
+        // Screen smaller than the island: pin to the low edge.
+        assert_eq!(soft_clamp(5.0, 10.0, 0.0, 4.0), 10.0 - rubber(5.0, 4.0));
+    }
+}
+
 /// Show and focus another Cloudy window (store, farm, lab), building it if needed.
 #[tauri::command]
 pub async fn open_window(app: tauri::AppHandle, label: String) -> Result<(), String> {

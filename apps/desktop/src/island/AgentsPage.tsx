@@ -50,8 +50,8 @@ export function AgentsPage({ snapshot }: { snapshot: AgentSnapshot }) {
                   </span>
                   <span className="tabular-nums text-[var(--island-muted)]">{left}%</span>
                 </div>
-                <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${left}%` }} />
+                <div className="mt-1 h-1 overflow-hidden rounded-full bg-fg/10">
+                  <div className="h-full rounded-full bg-fg transition-[width] duration-500" style={{ width: `${left}%` }} />
                 </div>
                 {reset && <p className="mt-0.5 text-[0.66rem] text-[var(--island-muted)]">resets {reset}</p>}
               </div>

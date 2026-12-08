@@ -366,7 +366,7 @@ fn pet_on_monitor(pos: (i32, i32), size: (i32, i32), m: &tauri::Monitor) -> bool
 }
 
 #[cfg(windows)]
-fn button_held() -> bool {
+pub(crate) fn button_held() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
     // SAFETY: plain state queries with no pointers.
@@ -377,7 +377,7 @@ fn button_held() -> bool {
 }
 
 #[cfg(not(windows))]
-fn button_held() -> bool {
+pub(crate) fn button_held() -> bool {
     false
 }
 
@@ -396,7 +396,7 @@ fn mouse_down() -> bool {
 
 /// Move without activating or resizing; async so the drag thread never blocks on the UI thread.
 #[cfg(windows)]
-fn move_window<R: Runtime>(window: &WebviewWindow<R>, x: i32, y: i32) {
+pub(crate) fn move_window<R: Runtime>(window: &WebviewWindow<R>, x: i32, y: i32) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
@@ -421,13 +421,13 @@ fn move_window<R: Runtime>(window: &WebviewWindow<R>, x: i32, y: i32) {
 }
 
 #[cfg(not(windows))]
-fn move_window<R: Runtime>(window: &WebviewWindow<R>, x: i32, y: i32) {
+pub(crate) fn move_window<R: Runtime>(window: &WebviewWindow<R>, x: i32, y: i32) {
     let _ = window.set_position(PhysicalPosition::new(x, y));
 }
 
 /// Physical cursor position in screen coordinates.
 #[cfg(windows)]
-fn cursor_position<R: Runtime>(_app: &AppHandle<R>) -> Option<(f64, f64)> {
+pub(crate) fn cursor_position<R: Runtime>(_app: &AppHandle<R>) -> Option<(f64, f64)> {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let mut p = POINT::default();
@@ -437,7 +437,7 @@ fn cursor_position<R: Runtime>(_app: &AppHandle<R>) -> Option<(f64, f64)> {
 }
 
 #[cfg(not(windows))]
-fn cursor_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
+pub(crate) fn cursor_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
     app.cursor_position().ok().map(|p| (p.x, p.y))
 }
 

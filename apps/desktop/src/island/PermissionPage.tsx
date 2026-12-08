@@ -62,8 +62,8 @@ export function PermissionPage({ request, queued }: { request: PermissionView; q
           {left}s
         </span>
       </div>
-      <div className="rounded-[10px] bg-white/[0.08] px-3 py-2">
-        <p className="line-clamp-2 break-all font-mono text-[0.78rem] leading-snug text-white">
+      <div className="rounded-[10px] bg-fg/[0.08] px-3 py-2">
+        <p className="line-clamp-2 break-all font-mono text-[0.78rem] leading-snug text-fg">
           {request.preview ?? "No details provided."}
         </p>
         {request.project && <p className="mt-0.5 text-[0.68rem] text-[var(--island-muted)]">in {request.project}</p>}
@@ -73,7 +73,7 @@ export function PermissionPage({ request, queued }: { request: PermissionView; q
           type="button"
           onClick={() => decide("ask")}
           disabled={sent !== null}
-          className="mr-auto flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[0.78rem] text-[var(--island-muted)] transition-colors hover:bg-white/10 hover:text-white disabled:opacity-40"
+          className="mr-auto flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[0.78rem] text-[var(--island-muted)] transition-colors hover:bg-fg/10 hover:text-fg disabled:opacity-40"
         >
           <SquareTerminal size={14} aria-hidden /> Answer in terminal
         </button>
@@ -81,7 +81,7 @@ export function PermissionPage({ request, queued }: { request: PermissionView; q
           type="button"
           onClick={() => decide("deny")}
           disabled={sent !== null}
-          className="flex h-9 items-center gap-1.5 rounded-full border border-white/25 px-4 text-[0.84rem] font-bold text-white transition-[background-color,transform] hover:bg-white/10 active:scale-95 disabled:opacity-40"
+          className="flex h-9 items-center gap-1.5 rounded-full border border-fg/25 px-4 text-[0.84rem] font-bold text-fg transition-[background-color,transform] hover:bg-fg/10 active:scale-95 disabled:opacity-40"
         >
           <X size={15} strokeWidth={3} aria-hidden /> Deny
         </button>
@@ -89,7 +89,7 @@ export function PermissionPage({ request, queued }: { request: PermissionView; q
           type="button"
           onClick={() => decide("allow")}
           disabled={sent !== null}
-          className="flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-[0.84rem] font-bold text-black transition-transform active:scale-95 disabled:opacity-60"
+          className="flex h-9 items-center gap-1.5 rounded-full bg-fg px-4 text-[0.84rem] font-bold text-[var(--island-solid)] transition-transform active:scale-95 disabled:opacity-60"
         >
           <Check size={15} strokeWidth={3} aria-hidden /> {sent === "allow" ? "Allowed" : "Allow once"}
         </button>
