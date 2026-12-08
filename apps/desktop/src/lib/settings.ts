@@ -57,6 +57,7 @@ export interface Settings {
   "dock.ambience": string;
   "dock.dnd": string;
   "dock.genie": string;
+  "dock.maxApps": string;
 }
 
 export type AppMode = "both" | "pet" | "island";
@@ -108,6 +109,7 @@ const DEFAULTS: Settings = {
   "dock.ambience": "1",
   "dock.dnd": "0",
   "dock.genie": "1",
+  "dock.maxApps": "0",
 };
 
 /** User settings from the core, live across windows. */

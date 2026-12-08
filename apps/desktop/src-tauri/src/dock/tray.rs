@@ -283,7 +283,7 @@ mod platform {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawIconEx, EnumWindows, FindWindowExW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawIconEx, EnumWindows, FindWindowExW,
         FindWindowW, GetClassNameW, GetIconInfo, GetMessageW, GetWindowRect, GetWindowThreadProcessId, InSendMessage, IsWindow, KillTimer,
         PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SendMessageTimeoutW, SetTimer, SetWindowPos, TranslateMessage,
         DI_MASK, DI_NORMAL, HICON, HWND_TOPMOST, ICONINFO, MSG, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, WM_COMMAND, WM_COPYDATA, WM_DESTROY,
@@ -550,7 +550,7 @@ mod platform {
                 return true;
             }
             // Let the app bring its window or menu to the front.
-            let _ = AllowSetForegroundWindow(pid_of(owner));
+            crate::dock::apps::grant_foreground(pid_of(owner));
             for m in super::click_messages(kind, e.version) {
                 let (wp, lp) = super::callback_params(e.version, e.uid, *m, anchor);
                 let _ = PostMessageW(Some(owner), e.callback, WPARAM(wp), LPARAM(lp));

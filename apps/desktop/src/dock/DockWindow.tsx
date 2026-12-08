@@ -3,7 +3,7 @@ import { AnimatePresence, motion, Reorder } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Check, ImagePlus, LogOut, Maximize2, Minimize2, PawPrint, Pin, PinOff, Plus, Power, RotateCcw, Sparkles, X } from "lucide-react";
+import { AppWindow, Check, ImagePlus, LogOut, Maximize2, Minimize2, PawPrint, Pin, PinOff, Plus, Power, RotateCcw, Sparkles, X } from "lucide-react";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
 import { useT, type StringKey } from "../lib/i18n";
@@ -53,7 +53,7 @@ function withAmbience(t: DockTheme, art: [number, number, number] | null): DockT
   return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
 }
 
-type MenuSpec = { kind: "app"; app: DockApp; x: number } | { kind: "start"; x: number } | { kind: "bar"; x: number } | { kind: "tray"; x: number };
+type MenuSpec = { kind: "app"; app: DockApp; x: number } | { kind: "start"; x: number } | { kind: "bar"; x: number } | { kind: "tray"; x: number } | { kind: "more"; x: number };
 
 /** Tray popover: icons per row and cell size (CSS px). */
 const TRAY_COLS = 5;
@@ -284,6 +284,8 @@ export function DockWindow() {
   );
 
   // ------------------------------------------------------------- wallpaper (glass)
+  /** True while the live backdrop owns the glass texture. */
+  const liveRef = useRef(false);
   const loadWallpaper = useCallback(async () => {
     if (!isTauri()) return;
     try {
@@ -306,6 +308,10 @@ export function DockWindow() {
         bitmap = bmp;
       }
       const mapping = wallMapping({ position: info.position, monitor: info.monitor, image: natural, windowOrigin: [origin.x, origin.y], dpr, bg: hexToRgb(info.color) });
+      if (liveRef.current) {
+        bitmap?.close();
+        return;
+      }
       setWallLuma(bitmap ? stripLuma(bitmap, mapping, engine.shape) : luma(hexToRgb(info.color)));
       engine.setWallpaper(bitmap, mapping);
     } catch {
@@ -324,6 +330,45 @@ export function DockWindow() {
       void unMoved.then((f) => f());
     };
   }, [loadWallpaper]);
+
+  // ------------------------------------------------------------- live backdrop (glass)
+  // Real refraction of whatever is behind the dock (live wallpapers too).
+  const glassOn = base.id === "glass";
+  useEffect(() => {
+    if (!isTauri() || !glassOn || hidden) return;
+    let alive = true;
+    let timer = 0;
+    let n = 0;
+    liveRef.current = true;
+    const tick = async () => {
+      const t0 = performance.now();
+      try {
+        const buf = await invoke<ArrayBuffer>("dock_backdrop");
+        if (!alive) return;
+        const v = new DataView(buf);
+        const w = v.getUint32(0, true);
+        const h = v.getUint32(4, true);
+        const px = new Uint8Array(buf, 8);
+        engine.setBackdrop(px, w, h);
+        if (n++ % 15 === 0) setWallLuma(rowLuma(px, w, h, (engine.shape.y0 + engine.shape.y1) / 2 / Math.max(1, window.innerHeight)));
+      } catch {
+        // Capture unavailable: fall back to the still wallpaper.
+        liveRef.current = false;
+        void loadWallpaper();
+        return;
+      }
+      // shortcut: fixed ~15 fps poll; upgrade to change-driven Windows.Graphics.Capture frames if GPU cost shows up.
+      if (alive) timer = window.setTimeout(() => void tick(), Math.max(0, 66 - (performance.now() - t0)));
+    };
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      liveRef.current = false;
+      void invoke("dock_backdrop_stop").catch(() => undefined);
+      void loadWallpaper();
+    };
+  }, [engine, glassOn, hidden, loadWallpaper]);
 
   // ------------------------------------------------------------- first paint → show
   useEffect(() => {
@@ -375,6 +420,12 @@ export function DockWindow() {
     setOrder(pinned.map((a) => a.id));
   }
   const byId = useMemo(() => new Map((apps ?? []).map((a) => [a.id, a])), [apps]);
+  // "Icons on the dock": pins first, then running apps; the rest go behind "+N".
+  const maxApps = Number(settings["dock.maxApps"]) || 0;
+  const pinCap = maxApps ? Math.min(order.length, maxApps) : order.length;
+  const shownOrder = order.slice(0, pinCap);
+  const runCap = maxApps ? Math.max(0, maxApps - pinCap) : running.length;
+  const overflow = [...order.slice(pinCap).map((id) => byId.get(id)), ...running.slice(runCap)].filter((a): a is DockApp => !!a);
 
   const activate = useCallback(
     (app: DockApp, r: DOMRect) => {
@@ -426,7 +477,8 @@ export function DockWindow() {
     [set, engine],
   );
 
-  const menuWidth = menu?.kind === "tray" ? Math.min(TRAY_COLS, Math.max(tray.length, 3)) * TRAY_CELL + 12 : MENU_W;
+  const gridCount = menu?.kind === "tray" ? tray.length : menu?.kind === "more" ? overflow.length : 0;
+  const menuWidth = menu?.kind === "tray" || menu?.kind === "more" ? Math.min(TRAY_COLS, Math.max(gridCount, 3)) * TRAY_CELL + 12 : MENU_W;
   const vars = themeVars(theme) as CSSProperties;
   const colorfulStats = theme.id === "oat" || theme.id === "porcelain" || theme.id === "obsidian" || theme.id === "glass";
 
@@ -471,12 +523,12 @@ export function DockWindow() {
           <Reorder.Group
             as="div"
             axis="x"
-            values={order}
-            onReorder={setOrder}
+            values={shownOrder}
+            onReorder={(v: string[]) => setOrder((o) => [...v, ...o.slice(v.length)])}
             className="flex items-center"
           >
             <AnimatePresence initial={false}>
-              {order.map((id) => {
+              {shownOrder.map((id) => {
                 const app = byId.get(id);
                 if (!app) return null;
                 return (
@@ -510,7 +562,7 @@ export function DockWindow() {
 
           <div className="flex items-center">
             <AnimatePresence initial={false}>
-              {running.map((app) => (
+              {running.slice(0, runCap).map((app) => (
                 <motion.div
                   key={app.id}
                   className="flex w-[40px] shrink-0 justify-center overflow-visible"
@@ -524,6 +576,23 @@ export function DockWindow() {
               ))}
             </AnimatePresence>
           </div>
+
+          {overflow.length > 0 && (
+            <button
+              type="button"
+              className="dock-item dock-num w-[40px] shrink-0 text-[12.5px] font-semibold"
+              aria-label={t("bar.more", { n: overflow.length })}
+              aria-expanded={menu?.kind === "more"}
+              title={t("bar.more", { n: overflow.length })}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const x = r.left + r.width / 2;
+                setMenu((m) => (m?.kind === "more" ? null : { kind: "more", x }));
+              }}
+            >
+              +{overflow.length}
+            </button>
+          )}
 
           <span className="dock-divider" aria-hidden />
 
@@ -621,8 +690,28 @@ export function DockWindow() {
           >
             {menu.kind === "app" && <AppMenu t={t} app={byId.get(menu.app.id) ?? menu.app} close={closeMenu} />}
             {menu.kind === "start" && <StartMenu t={t} settings={settings} set={set} close={closeMenu} />}
-            {menu.kind === "bar" && <BarMenu t={t} theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} close={closeMenu} />}
+            {menu.kind === "bar" && (
+              <BarMenu t={t} theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} maxApps={maxApps} onAddApps={openLauncher} close={closeMenu} />
+            )}
             {menu.kind === "tray" && <TrayMenu t={t} items={tray} close={closeMenu} />}
+            {menu.kind === "more" && (
+              <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(TRAY_COLS, Math.max(overflow.length, 3))}, ${TRAY_CELL}px)` }}>
+                {overflow.map((app) => (
+                  <div key={app.id} className="flex justify-center" style={{ width: TRAY_CELL }}>
+                    <AppIcon
+                      app={app}
+                      reducedMotion={reducedMotion}
+                      onActivate={(a, r) => {
+                        activate(a, r);
+                        closeMenu();
+                      }}
+                      onContextMenu={openAppMenu}
+                      onHover={noHover}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -782,7 +871,26 @@ function StartMenu({ t, settings, set, close }: { t: T; settings: ReturnType<typ
   );
 }
 
-function BarMenu({ t, theme, set, bulge, close }: { t: T; theme: DockTheme; set: ReturnType<typeof useSettings>[1]; bulge: boolean; close: () => void }) {
+const MAX_APPS = ["0", "4", "6", "8", "10", "12", "16"] as const;
+const noHover = () => undefined;
+
+function BarMenu({
+  t,
+  theme,
+  set,
+  bulge,
+  maxApps,
+  onAddApps,
+  close,
+}: {
+  t: T;
+  theme: DockTheme;
+  set: ReturnType<typeof useSettings>[1];
+  bulge: boolean;
+  maxApps: number;
+  onAddApps: () => void;
+  close: () => void;
+}) {
   return (
     <>
       <p className="px-2.5 pb-1.5 pt-1.5 text-[11px] font-semibold" style={{ opacity: 0.6 }}>
@@ -809,6 +917,32 @@ function BarMenu({ t, theme, set, bulge, close }: { t: T; theme: DockTheme; set:
         ))}
       </div>
       <MenuItem icon={<Sparkles size={14} />} label={t("dock.bulge")} checked={bulge} onClick={() => set("dock.bulge", bulge ? "0" : "1")} />
+      <MenuItem
+        icon={<AppWindow size={14} />}
+        label={t("bar.addApps")}
+        onClick={() => {
+          close();
+          onAddApps();
+        }}
+      />
+      <p className="px-2.5 pb-1.5 pt-1.5 text-[11px] font-semibold" style={{ opacity: 0.6 }}>
+        {t("bar.maxApps")}
+      </p>
+      <div className="flex gap-1 px-2 pb-1.5" role="radiogroup" aria-label={t("bar.maxApps")}>
+        {MAX_APPS.map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={String(maxApps) === v}
+            onClick={() => set("dock.maxApps", v)}
+            className="dock-num h-7 min-w-0 flex-1 rounded-[9px] text-[11.5px] font-semibold outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+            style={String(maxApps) === v ? { background: "var(--d-accent)", color: "var(--d-on-accent)" } : { background: "var(--d-well)" }}
+          >
+            {v === "0" ? t("bar.maxAll") : v}
+          </button>
+        ))}
+      </div>
       <Sep />
       <MenuItem
         icon={<Power size={14} />}
@@ -834,6 +968,14 @@ function BarMenu({ t, theme, set, bulge, close }: { t: T; theme: DockTheme; set:
 
 function luma([r, g, b]: [number, number, number]): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Average brightness of one row (at fraction `at` of the height) of an RGBA image. */
+function rowLuma(px: Uint8Array, w: number, h: number, at: number): number {
+  const row = Math.min(h - 1, Math.max(0, Math.round(at * (h - 1))));
+  let sum = 0;
+  for (let x = 0, i = row * w * 4; x < w; x++, i += 4) sum += luma([px[i]! / 255, px[i + 1]! / 255, px[i + 2]! / 255]);
+  return w > 0 ? sum / w : 0.4;
 }
 
 /** Average brightness of the wallpaper strip behind the bar (0..1). */

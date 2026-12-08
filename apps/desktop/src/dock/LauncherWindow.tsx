@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Bluetooth, Camera, Eraser, Lock, LogOut, Moon, Music2, Power, RotateCw, Search, Settings, Sparkles, Wifi } from "lucide-react";
+import { Bluetooth, Camera, Eraser, Lock, LogOut, Moon, Music2, Pin, PinOff, Power, RotateCw, Search, Settings, Sparkles, Wifi } from "lucide-react";
 import { CloudyPet, PetEngine } from "@cloudy/pet-rig";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
@@ -89,6 +89,28 @@ export function LauncherWindow() {
   }, [loadIndex]);
 
   const results = useMemo(() => (query.trim() && index ? rank(index, query, 8) : []), [index, query]);
+  // Which results are already on the dock (by launch target, or by name for taskbar-copied shortcuts).
+  const [pinnedKeys, setPinnedKeys] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke<string[]>("dock_pinned_targets").then((k) => setPinnedKeys(new Set(k))).catch(() => undefined);
+  }, [apps]);
+  const isPinned = (a: IndexedApp) => pinnedKeys.has(a.target) || pinnedKeys.has(a.name.toLowerCase());
+  const togglePin = (a: IndexedApp) => {
+    const on = !isPinned(a);
+    // Optimistic tick; the dock's app list event re-syncs it.
+    setPinnedKeys((k) => {
+      const n = new Set(k);
+      for (const key of [a.target, a.name.toLowerCase()]) {
+        if (on) n.add(key);
+        else n.delete(key);
+      }
+      return n;
+    });
+    void invoke("dock_pin_toggle", { target: a.target }).catch(() =>
+      invoke<string[]>("dock_pinned_targets").then((k) => setPinnedKeys(new Set(k))).catch(() => undefined),
+    );
+  };
   const pinned = useMemo(() => (apps ?? []).filter((a) => a.pinned).slice(0, 15), [apps]);
 
   const setRadio = (kind: "wifi" | "bluetooth", on: boolean) => {
@@ -187,7 +209,16 @@ export function LauncherWindow() {
                   </li>
                 )}
                 {results.map((r, i) => (
-                  <ResultRow key={r.target} app={r} selected={i === sel} onHover={() => setSel(i)} onOpen={() => launch(r.target)} />
+                  <ResultRow
+                    key={r.target}
+                    app={r}
+                    selected={i === sel}
+                    pinned={isPinned(r)}
+                    pinLabel={t(isPinned(r) ? "app.unpin" : "app.pin")}
+                    onHover={() => setSel(i)}
+                    onOpen={() => launch(r.target)}
+                    onPin={() => togglePin(r)}
+                  />
                 ))}
               </motion.ul>
             ) : (
@@ -329,10 +360,26 @@ export function LauncherWindow() {
   );
 }
 
-function ResultRow({ app, selected, onHover, onOpen }: { app: IndexedApp; selected: boolean; onHover: () => void; onOpen: () => void }) {
+function ResultRow({
+  app,
+  selected,
+  pinned,
+  pinLabel,
+  onHover,
+  onOpen,
+  onPin,
+}: {
+  app: IndexedApp;
+  selected: boolean;
+  pinned: boolean;
+  pinLabel: string;
+  onHover: () => void;
+  onOpen: () => void;
+  onPin: () => void;
+}) {
   const icon = useIcon(app.target);
   return (
-    <li role="option" aria-selected={selected}>
+    <li role="option" aria-selected={selected} className="relative">
       <button
         type="button"
         onMouseEnter={onHover}
@@ -341,7 +388,19 @@ function ResultRow({ app, selected, onHover, onOpen }: { app: IndexedApp; select
         style={{ background: selected ? "var(--d-hover)" : undefined }}
       >
         {icon ? <img src={icon} alt="" className="h-7 w-7" draggable={false} /> : <span className={icon === undefined ? "dock-skeleton h-7 w-7" : "h-7 w-7 rounded-[8px]"} style={icon === null ? { background: "var(--d-well)" } : undefined} />}
-        <span className="min-w-0 flex-1 truncate">{app.name}</span>
+        <span className="min-w-0 flex-1 truncate pe-9">{app.name}</span>
+      </button>
+      <button
+        type="button"
+        aria-label={`${pinLabel}: ${app.name}`}
+        aria-pressed={pinned}
+        title={pinLabel}
+        onMouseEnter={onHover}
+        onClick={onPin}
+        className="absolute end-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-[10px] outline-none transition-transform hover:bg-[var(--d-hover)] active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+        style={{ color: pinned ? "var(--d-accent)" : undefined, opacity: pinned || selected ? 1 : 0.55 }}
+      >
+        {pinned ? <PinOff size={15} /> : <Pin size={15} />}
       </button>
     </li>
   );
