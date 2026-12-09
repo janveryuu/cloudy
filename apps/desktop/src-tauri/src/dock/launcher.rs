@@ -11,8 +11,6 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, Wry};
 pub const LABEL: &str = "launcher";
 const W: f64 = 400.0;
 const H: f64 = 540.0;
-/// Bar top above the dock window's bottom edge (gap + bar), CSS px.
-const BAR_TOP: f64 = 56.0;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,15 +33,15 @@ fn set_open(app: &AppHandle<Wry>, on: bool) {
     let _ = app.emit("dock://launcher", on);
 }
 
-/// Each dock's Start-button left edge (CSS px from the dock window's left).
-static START_X: Mutex<std::collections::BTreeMap<String, f64>> = Mutex::new(std::collections::BTreeMap::new());
+/// Each dock's Start button: the bar's inner face at its leading edge (CSS px in the dock window).
+static START: Mutex<std::collections::BTreeMap<String, (f64, f64)>> = Mutex::new(std::collections::BTreeMap::new());
 
 /// The dock reports where its Start button sits, so the Win key opens the menu there.
 #[tauri::command]
-pub fn dock_start_anchor(window: tauri::WebviewWindow, x: f64) {
-    if super::is_dock_label(window.label()) && x.is_finite() {
-        if let Ok(mut m) = START_X.lock() {
-            m.insert(window.label().to_string(), x);
+pub fn dock_start_anchor(window: tauri::WebviewWindow, x: f64, y: f64) {
+    if super::is_dock_label(window.label()) && x.is_finite() && y.is_finite() {
+        if let Ok(mut m) = START.lock() {
+            m.insert(window.label().to_string(), (x, y));
         }
     }
 }
@@ -70,8 +68,9 @@ fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Open (or close) the launcher above a dock's Start button.
-pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor_x: f64) -> Result<bool, String> {
+/// Open (or close) the launcher beside a dock's Start button. `anchor` is a
+/// point in the dock window (CSS px); `None` uses the Start button (Win key).
+pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor: Option<(f64, f64)>) -> Result<bool, String> {
     let w = ensure_window(app)?;
     if w.is_visible().unwrap_or(false) {
         w.hide().map_err(|e| e.to_string())?;
@@ -85,31 +84,24 @@ pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor_
             let cursor = app.cursor_position().ok();
             app.webview_windows().into_iter().filter(|(l, _)| super::is_dock_label(l)).map(|(_, w)| w).find(|d| {
                 match (cursor, d.outer_position(), d.outer_size()) {
-                    (Some(c), Ok(p), Ok(s)) => c.x >= p.x as f64 && c.x < (p.x + s.width as i32) as f64,
+                    (Some(c), Ok(p), Ok(s)) => {
+                        c.x >= p.x as f64 && c.x < (p.x + s.width as i32) as f64 && c.y >= p.y as f64 && c.y < (p.y + s.height as i32) as f64
+                    }
                     _ => false,
                 }
             })
         }
     };
-    if let Some(d) = dock {
-        if let (Ok(p), Ok(s), Ok(scale), Ok(Some(mon))) = (d.outer_position(), d.outer_size(), d.scale_factor(), d.current_monitor()) {
-            let ww = (W * scale) as i32;
-            let wh = (H * scale) as i32;
-            let mut x = p.x + (anchor_x * scale) as i32;
-            if anchor_x <= 0.0 {
-                // Win key: open over that dock's Start button, like a click on it.
-                let start = START_X.lock().ok().and_then(|m| m.get(d.label()).copied());
-                x = match start {
-                    Some(sx) => p.x + (sx * scale) as i32,
-                    None => p.x + s.width as i32 / 2 - ww / 2,
-                };
-            }
-            let min_x = mon.position().x + (8.0 * scale) as i32;
-            let max_x = mon.position().x + mon.size().width as i32 - ww - (8.0 * scale) as i32;
-            x = x.clamp(min_x, max_x.max(min_x));
-            let y = p.y + s.height as i32 - ((BAR_TOP + 12.0) * scale) as i32 - wh;
-            let _ = w.set_position(PhysicalPosition::new(x, y));
-        }
+    let placed = dock.and_then(|d| {
+        let (p, scale) = (d.outer_position().ok()?, d.scale_factor().ok()?);
+        let (ax, ay) = anchor.or_else(|| START.lock().ok().and_then(|m| m.get(d.label()).copied()))?;
+        let pt = (p.x + (ax * scale) as i32, p.y + (ay * scale) as i32);
+        let (mon, scale) = super::popover::monitor_at(&d, pt)?;
+        let size = ((W * scale) as i32, (H * scale) as i32);
+        Some(super::popover::place_popup(super::edge(app), mon, pt, size, (12.0 * scale) as i32, (8.0 * scale) as i32, true))
+    });
+    if let Some((x, y)) = placed {
+        let _ = w.set_position(PhysicalPosition::new(x, y));
     } else if let Ok(Some(m)) = app.primary_monitor() {
         // No dock: open centred near the bottom of the main screen.
         let scale = m.scale_factor();
@@ -130,9 +122,10 @@ pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor_
 }
 
 #[tauri::command]
-pub async fn dock_toggle_launcher(app: AppHandle, window: tauri::WebviewWindow, anchor_x: f64) -> Result<bool, String> {
+pub async fn dock_toggle_launcher(app: AppHandle, window: tauri::WebviewWindow, x: Option<f64>, y: Option<f64>) -> Result<bool, String> {
     let dock = super::is_dock_label(window.label()).then_some(window);
-    toggle(&app, dock.as_ref(), anchor_x)
+    let anchor = x.zip(y).filter(|(x, y)| x.is_finite() && y.is_finite());
+    toggle(&app, dock.as_ref(), anchor)
 }
 
 #[tauri::command]

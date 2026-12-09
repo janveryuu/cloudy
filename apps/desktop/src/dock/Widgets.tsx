@@ -50,7 +50,7 @@ export function tintToBase(t: [number, number, number] | null): string {
 }
 
 /** Opens the tray popover. */
-export function TrayButton({ open, label, onOpen }: { open: boolean; label: string; onOpen: (x: number) => void }) {
+export function TrayButton({ open, label, onOpen }: { open: boolean; label: string; onOpen: (x: number, y: number) => void }) {
   return (
     <button
       type="button"
@@ -59,7 +59,7 @@ export function TrayButton({ open, label, onOpen }: { open: boolean; label: stri
       data-own-menu
       onClick={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
-        onOpen(r.left + r.width / 2);
+        onOpen(r.left + r.width / 2, r.top + r.height / 2);
       }}
       className="dock-item w-7 shrink-0"
     >

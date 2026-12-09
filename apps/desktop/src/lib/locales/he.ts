@@ -180,4 +180,9 @@ export const he: Record<StringKey, string> = {
   "add.added": "{name} נוסף ל-Dock.",
   "launcher.sound": "צליל",
   "launcher.mute": "השתק",
+  "launcher.brightness": "תצוגה",
+  "dock.position": "מיקום במסך",
+  "dock.posLeft": "שמאל",
+  "dock.posBottom": "למטה",
+  "dock.posRight": "ימין",
 };

@@ -180,4 +180,9 @@ export const ar: Record<StringKey, string> = {
   "add.added": "تمت إضافة {name} إلى الشريط.",
   "launcher.sound": "الصوت",
   "launcher.mute": "كتم",
+  "launcher.brightness": "الشاشة",
+  "dock.position": "الموضع على الشاشة",
+  "dock.posLeft": "اليسار",
+  "dock.posBottom": "الأسفل",
+  "dock.posRight": "اليمين",
 };

@@ -180,4 +180,9 @@ export const tr: Record<StringKey, string> = {
   "add.added": "{name} dock'a eklendi.",
   "launcher.sound": "Ses",
   "launcher.mute": "Sessize al",
+  "launcher.brightness": "Ekran",
+  "dock.position": "Ekrandaki konum",
+  "dock.posLeft": "Sol",
+  "dock.posBottom": "Alt",
+  "dock.posRight": "Sağ",
 };

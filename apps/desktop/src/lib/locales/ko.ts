@@ -180,4 +180,9 @@ export const ko: Record<StringKey, string> = {
   "add.added": "{name}을(를) Dock에 추가했습니다.",
   "launcher.sound": "사운드",
   "launcher.mute": "음소거",
+  "launcher.brightness": "디스플레이",
+  "dock.position": "화면상의 위치",
+  "dock.posLeft": "왼쪽",
+  "dock.posBottom": "아래",
+  "dock.posRight": "오른쪽",
 };

@@ -180,4 +180,9 @@ export const ru: Record<StringKey, string> = {
   "add.added": "{name} добавлено в док.",
   "launcher.sound": "Звук",
   "launcher.mute": "Выключить звук",
+  "launcher.brightness": "Экран",
+  "dock.position": "Положение на экране",
+  "dock.posLeft": "Слева",
+  "dock.posBottom": "Снизу",
+  "dock.posRight": "Справа",
 };

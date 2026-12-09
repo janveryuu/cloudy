@@ -77,6 +77,11 @@ html[data-window="genie"] body {
   box-shadow: 0 0 0 2px var(--d-accent);
 }
 
+/* Icons, the pet and pictures stay upright when the dock is on a side edge. */
+.dock-upright {
+  transform: var(--d-upright, none);
+}
+
 .dock-divider {
   width: 1px;
   height: 22px;

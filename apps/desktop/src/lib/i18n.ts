@@ -198,6 +198,11 @@ const en = {
   "add.added": "{name} added to the dock.",
   "launcher.sound": "Sound",
   "launcher.mute": "Mute",
+  "launcher.brightness": "Display",
+  "dock.position": "Position on screen",
+  "dock.posLeft": "Left",
+  "dock.posBottom": "Bottom",
+  "dock.posRight": "Right",
 };
 
 export type StringKey = keyof typeof en;

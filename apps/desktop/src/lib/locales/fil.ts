@@ -180,4 +180,9 @@ export const fil: Record<StringKey, string> = {
   "add.added": "Naidagdag ang {name} sa dock.",
   "launcher.sound": "Tunog",
   "launcher.mute": "I-mute",
+  "launcher.brightness": "Display",
+  "dock.position": "Posisyon sa screen",
+  "dock.posLeft": "Kaliwa",
+  "dock.posBottom": "Ibaba",
+  "dock.posRight": "Kanan",
 };

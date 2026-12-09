@@ -180,4 +180,9 @@ export const fr: Record<StringKey, string> = {
   "add.added": "{name} a été ajouté au dock.",
   "launcher.sound": "Son",
   "launcher.mute": "Couper le son",
+  "launcher.brightness": "Écran",
+  "dock.position": "Position à l'écran",
+  "dock.posLeft": "Gauche",
+  "dock.posBottom": "En bas",
+  "dock.posRight": "Droite",
 };

@@ -127,7 +127,7 @@ export function DockMenuWindow() {
       <div className="dock-sheet">
         <div ref={bodyRef} className="h-full overflow-y-auto overscroll-contain" style={{ maxHeight: maxH ?? undefined }}>
           <div key={openKey} className="p-[5px]" role="menu" aria-label={t("dock.label")}>
-            {kind === "bar" && <BarMenu t={t} theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} magnify={settings["dock.magnify"] !== "0"} maxApps={maxApps} openAdd={() => open && setOpen({ ...open, kind: "add" })} close={close} />}
+            {kind === "bar" && <BarMenu t={t} theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} magnify={settings["dock.magnify"] !== "0"} maxApps={maxApps} position={settings["dock.position"] || "bottom"} openAdd={() => open && setOpen({ ...open, kind: "add" })} close={close} />}
             {kind === "start" && <StartMenu t={t} settings={settings} set={set} close={close} />}
             {kind === "app" && app && <AppMenu t={t} app={app} close={close} />}
             {kind === "app" && !app && <p className="px-2 py-1.5 text-[12.5px]" style={{ opacity: 0.65 }}>{t("app.gone")}</p>}
@@ -323,6 +323,7 @@ function BarMenu({
   bulge,
   magnify,
   maxApps,
+  position,
   openAdd,
   close,
 }: {
@@ -332,6 +333,7 @@ function BarMenu({
   bulge: boolean;
   magnify: boolean;
   maxApps: number;
+  position: string;
   openAdd: () => void;
   close: () => void;
 }) {
@@ -362,6 +364,22 @@ function BarMenu({
       <MenuItem label={t("dock.magnify")} checked={magnify} onClick={() => set("dock.magnify", magnify ? "0" : "1")} />
       <MenuItem label={t("dock.bulge")} checked={bulge} onClick={() => set("dock.bulge", bulge ? "0" : "1")} />
       <MenuItem icon={<AppWindow size={13} />} label={t("bar.addApps")} onClick={openAdd} />
+      <Heading>{t("dock.position")}</Heading>
+      <div className="flex gap-1 px-2 pb-1.5" role="radiogroup" aria-label={t("dock.position")}>
+        {(["left", "bottom", "right"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={position === v}
+            onClick={() => set("dock.position", v)}
+            className="h-6 min-w-0 flex-1 rounded-[6px] text-[11.5px] font-semibold outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+            style={position === v ? { background: "var(--d-accent)", color: "var(--d-on-accent)" } : { background: "var(--d-well)" }}
+          >
+            {t(v === "left" ? "dock.posLeft" : v === "right" ? "dock.posRight" : "dock.posBottom")}
+          </button>
+        ))}
+      </div>
       <Heading>{t("bar.maxApps")}</Heading>
       <div className="flex gap-1 px-2 pb-1.5" role="radiogroup" aria-label={t("bar.maxApps")}>
         {MAX_APPS.map((v) => (
