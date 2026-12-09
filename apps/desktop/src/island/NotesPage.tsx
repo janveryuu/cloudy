@@ -295,7 +295,7 @@ function Editor({ initial, onClose, onDeleted }: { initial: Draft; onClose: () =
           </IconBtn>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1" onWheel={(e) => e.stopPropagation()}>
+      <div data-no-drag className="min-h-0 flex-1 overflow-y-auto pr-1" onWheel={(e) => e.stopPropagation()}>
         {d.mode === "text" ? (
           <textarea
             value={d.body}

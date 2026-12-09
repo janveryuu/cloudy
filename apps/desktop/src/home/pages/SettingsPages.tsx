@@ -9,7 +9,7 @@ import { DesktopPicker, HueChooser, useDesktopSetup } from "../pickers";
 import { Card, CardTitle, PageHeader, Segmented, ToggleRow } from "../ui";
 import { DOCK_THEMES } from "../../dock/themes";
 import { DockPreview } from "../../windows/MenuWindow";
-import { ISLAND_MATERIALS, ISLAND_SKINS, resolveSkin, skinVars } from "../../island/skins";
+import { ISLAND_MATERIALS, ISLAND_SKINS, resolveLook, skinVars } from "../../island/skins";
 import type { IslandColor } from "../../lib/settings";
 
 const LOOKS: { id: HomeLook; label: string; icon: typeof Sun }[] = [
@@ -102,22 +102,22 @@ export function AppearancePage() {
 function IslandCard() {
   const [settings, set] = useSettings();
   const material = settings["island.material"];
-  const colors: { id: IslandColor; label: string }[] = [{ id: "auto", label: "Auto" }, ...ISLAND_SKINS.map((s) => ({ id: s.id, label: s.label }))];
+  const colors: { id: IslandColor; label: string }[] = [{ id: "auto", label: "Auto" }, { id: "dock", label: "Match dock" }, ...ISLAND_SKINS.map((s) => ({ id: s.id, label: s.label }))];
   const dark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
   return (
     <Card labelledBy="island-h">
       <CardTitle id="island-h">Island</CardTitle>
-      <p className="-mt-1 mb-3 text-[0.8rem] text-muted">The notch at the top of your screen. Glass lets your desktop tint through.</p>
+      <p className="-mt-1 mb-3 text-[0.8rem] text-muted">The notch at the top of your screen. Glass shows your desktop live, frosted. Right-click the island to change its look there too.</p>
       <Segmented
         label="Island material"
         value={material}
         onChange={(m) => set("island.material", m)}
         options={ISLAND_MATERIALS.map((m) => ({ id: m.id, label: m.label }))}
       />
-      <div role="radiogroup" aria-label="Island colour" className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-7">
+      <div role="radiogroup" aria-label="Island colour" className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-8">
         {colors.map((c) => {
           const on = settings["island.color"] === c.id;
-          const skin = resolveSkin(c.id, dark);
+          const { skin, material: look } = resolveLook(c.id, material, dark, settings["dock.theme"]);
           return (
             <button
               key={c.id}
@@ -130,7 +130,7 @@ function IslandCard() {
               <span aria-hidden className="grid h-14 place-items-start justify-center overflow-hidden rounded-[10px] bg-[linear-gradient(135deg,#7aa7ff,#c7a2ff_55%,#ffc7a8)]">
                 <span
                   className="mt-0 flex h-5 w-[84px] items-center gap-1.5 rounded-b-[10px] px-2 shadow-[inset_0_0_0_1px_var(--island-ring)]"
-                  style={{ ...skinVars(skin, material), background: "var(--island-sheen), var(--island)" }}
+                  style={{ ...skinVars(skin, look), background: "var(--island-sheen), var(--island)", backdropFilter: look === "glass" ? "blur(6px)" : undefined }}
                 >
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: skin.accent }} />
                   <span className="h-1 flex-1 rounded-full opacity-70" style={{ background: skin.text }} />
