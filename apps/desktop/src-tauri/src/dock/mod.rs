@@ -5,6 +5,7 @@
 //! the UI animates inside it, so nothing flickers.
 
 pub mod appbar;
+pub mod popover;
 pub mod backdrop;
 pub mod apps;
 pub mod genie;
@@ -33,7 +34,7 @@ pub const INJECTED_TAG: usize = 0xC10_D0C;
 pub(crate) const RESERVE_CSS: f64 = 64.0;
 /// Full window height: bar, bump, tooltips and menus (CSS px). Everything
 /// outside the visible shapes is click-through.
-const WINDOW_CSS: f64 = 320.0;
+const WINDOW_CSS: f64 = 170.0;
 
 static APP: OnceLock<AppHandle<Wry>> = OnceLock::new();
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -348,6 +349,34 @@ pub fn on_fullscreen(hwnd: isize, entering: bool) {
             let _ = if entering { w.hide() } else { w.show() };
         }
     }
+    if entering {
+        watch_fullscreen(hwnd);
+    }
+}
+
+/// Windows doesn't always say when a full-screen app leaves (it closed,
+/// lost focus): bring the dock back as soon as nothing covers its monitor.
+fn watch_fullscreen(hwnd: isize) {
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        while enabled() && appbar::fullscreen_over(hwnd) {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+        WATCHING.store(false, Ordering::SeqCst);
+        if let Some(app) = app() {
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                for (label, w) in a.webview_windows() {
+                    if is_dock_label(&label) && w.hwnd().map(|h| h.0 as isize).ok() == Some(hwnd) && enabled() {
+                        let _ = w.show();
+                    }
+                }
+            });
+        }
+    });
 }
 
 // ---------------------------------------------------------------- commands
@@ -398,14 +427,18 @@ pub fn dock_open_notifications() {
     apps::open_notifications();
 }
 
-/// Change master volume from the dock (wheel) or toggle mute (click).
+/// Change master volume: step it (`delta`), set it (`set`, 0..1) or toggle mute.
 #[tauri::command]
-pub async fn dock_volume(app: AppHandle, delta: Option<f32>, toggle_mute: Option<bool>) -> Result<(), String> {
+pub async fn dock_volume(app: AppHandle, delta: Option<f32>, set: Option<f32>, toggle_mute: Option<bool>) -> Result<(), String> {
+    if set.is_some_and(|v| !v.is_finite()) || delta.is_some_and(|v| !v.is_finite()) {
+        return Err("Bad volume.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let (cur, muted) = crate::mixer::master().ok_or("No speakers or headphones found.")?;
         let change = crate::mixer::MixerChange::Master {
-            volume: delta.map(|d| (cur + d).clamp(0.0, 1.0)),
-            muted: toggle_mute.filter(|t| *t).map(|_| !muted),
+            volume: set.or(delta.map(|d| cur + d)).map(|v| v.clamp(0.0, 1.0)),
+            // Dragging the slider up from mute turns the sound back on, like macOS.
+            muted: toggle_mute.filter(|t| *t).map(|_| !muted).or(set.filter(|v| *v > 0.0 && muted).map(|_| false)),
         };
         crate::mixer::apply(change)?;
         stats::poke_volume(&app);

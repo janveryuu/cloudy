@@ -5,6 +5,7 @@ import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { AgentsPage } from "../island/AgentsPage";
 import { ClockPage } from "../island/ClockPage";
+import { CalendarPage } from "../island/CalendarPage";
 import { FocusPage } from "../island/FocusPage";
 import { MediaPage } from "../island/MediaPage";
 import { PermissionPage, usePermissions } from "../island/PermissionPage";
@@ -17,7 +18,7 @@ import { useFocus } from "../lib/focus";
 import { useMedia } from "../lib/media";
 import { useSettings } from "../lib/settings";
 import { resolveSkin, skinVars } from "../island/skins";
-import { Bot, Clipboard, Clock, Music, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
+import { Bot, CalendarDays, Clipboard, Clock, Music, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
 
 type Mode = "notch" | "floating";
 
@@ -30,7 +31,7 @@ const SIZE = {
 const OPEN_W = 460;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, mixer: 190, ask: 170 };
+const PAGE_H: Record<string, number> = { clock: 150, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, mixer: 190, ask: 170 };
 const MAX_OPEN_H = Math.max(...Object.values(PAGE_H)) + SHELF_H;
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
@@ -40,10 +41,10 @@ const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9
 /** Tight follow while the notch is being stretched by hand. */
 const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
 
-const PAGES = ["clock", "media", "focus", "agents", "notes", "clipboard", "mixer"] as const;
+const PAGES = ["clock", "calendar", "media", "focus", "agents", "notes", "clipboard", "mixer"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", mixer: "Volume mixer" };
-const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, mixer: SlidersHorizontal };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", mixer: "Volume mixer" };
+const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, mixer: SlidersHorizontal };
 
 interface DragPayload {
   stretch: number;
@@ -312,6 +313,7 @@ export function IslandWindow() {
                     ) : (
                       <>
                     {current === "clock" && <ClockPage onSettings={() => void invoke("open_window", { label: "lab" })} />}
+                    {current === "calendar" && <CalendarPage />}
                     {current === "media" && <MediaPage media={media} send={sendMedia} error={mediaError} />}
                     {current === "focus" && <FocusPage />}
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}

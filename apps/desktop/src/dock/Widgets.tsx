@@ -1,31 +1,6 @@
-import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { isRtl, useLang, useT } from "../lib/i18n";
-import { ChevronUp, Cpu, MemoryStick, Pause, Play, Search, SkipBack, SkipForward, Volume, Volume1, Volume2, VolumeX } from "lucide-react";
-import { useLivePosition, type MediaCommand, type MediaState } from "../lib/media";
-import type { DockStats } from "./useDock";
-import { useMinuteClock } from "./useDock";
+import { useEffect, useState } from "react";
+import { ChevronUp } from "lucide-react";
 
-// ------------------------------------------------------------------ search
-
-export const SearchField = memo(function SearchField({ onOpen, label }: { onOpen: () => void; label: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="dock-well flex h-9 w-[176px] shrink-0 items-center gap-2 px-3 text-start outline-none hover:brightness-[0.98] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-    >
-      <Search size={14} strokeWidth={2.2} aria-hidden style={{ color: "var(--d-muted)" }} />
-      <span className="text-[12.5px]" style={{ color: "var(--d-muted)" }}>
-        {label}
-      </span>
-    </button>
-  );
-});
-
-// ------------------------------------------------------------------- music
-
-/** Average colour of an image (for tinting the player from its cover art). */
 export function useArtTint(art: string | null): [number, number, number] | null {
   const [tint, setTint] = useState<[number, number, number] | null>(null);
   useEffect(() => {
@@ -74,159 +49,6 @@ export function tintToBase(t: [number, number, number] | null): string {
   return `rgb(${Math.round(r * k * 0.85)} ${Math.round(g * k * 0.85)} ${Math.round(b * k * 0.85)})`;
 }
 
-interface MusicPillProps {
-  media: MediaState;
-  send: (c: MediaCommand) => void;
-  /** Pointer pressed on the pill body (for drag-to-detach). */
-  onBodyPointerDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
-  width?: number;
-}
-
-export const MusicPill = memo(function MusicPill({ media, send, onBodyPointerDown, width = 236 }: MusicPillProps) {
-  const t = useT();
-  const lang = useLang();
-  const pos = useLivePosition(media);
-  const tint = useArtTint(media.artwork);
-  const base = tintToBase(tint);
-  const progress = media.durationMs > 0 ? Math.min(1, pos / media.durationMs) : 0;
-  const subtitle = media.artist || media.album || media.app;
-
-  return (
-    <div
-      className="relative flex h-9 shrink-0 items-center overflow-hidden rounded-[12px] text-white"
-      style={{ width, background: base, boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.14)" }}
-      onPointerDown={onBodyPointerDown}
-      data-own-menu
-    >
-      {media.artwork && (
-        <img
-          src={media.artwork}
-          alt=""
-          aria-hidden
-          draggable={false}
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-70"
-          style={{ filter: "blur(14px) saturate(1.3)", transform: "scale(1.5)" }}
-        />
-      )}
-      <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: `linear-gradient(${isRtl(lang) ? 270 : 90}deg, ${base} 0%, rgb(0 0 0 / 0.08) 70%, rgb(0 0 0 / 0.2) 100%)` }} />
-      {media.artwork && (
-        <img src={media.artwork} alt="" draggable={false} className="pointer-events-none relative ms-1.5 h-6 w-6 shrink-0 rounded-[6px] object-cover shadow-[0_1px_4px_rgb(0_0_0/0.35)]" />
-      )}
-      <div className="relative ms-2 min-w-0 flex-1">
-        <p className="truncate text-[12px] font-semibold leading-[15px]" title={media.title}>
-          {media.title || t("player.unknown")}
-        </p>
-        <p className="flex items-center gap-1.5 truncate text-[10.5px] leading-[13px] text-white/75">
-          <span className="truncate">{subtitle}</span>
-          {media.app && media.app !== subtitle && (
-            <span className="shrink-0 rounded-[4px] bg-white/18 px-1 text-[9px] font-bold uppercase tracking-wide text-white/90">{media.app}</span>
-          )}
-        </p>
-        <div aria-hidden className="absolute -bottom-[5px] left-0 right-1 h-[2px] overflow-hidden rounded-full bg-white/20">
-          <div className="h-full rounded-full bg-white/85" style={{ width: `${progress * 100}%`, transition: "width 500ms linear" }} />
-        </div>
-      </div>
-      <div className="relative me-1 flex shrink-0 items-center gap-0.5">
-        <IconButton label={t("player.previous")} onClick={() => send({ type: "previous" })}>
-          <SkipBack size={13} fill="currentColor" strokeWidth={0} aria-hidden />
-        </IconButton>
-        <button
-          type="button"
-          aria-label={media.playing ? t("player.pause") : t("player.play")}
-          onClick={() => send({ type: "toggle" })}
-          className="grid h-6 w-6 place-items-center rounded-full text-white outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_white]"
-          style={{ background: "#2f6bff", boxShadow: "0 2px 8px -2px rgb(47 107 255 / 0.7)" }}
-        >
-          {media.playing ? <Pause size={11} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={11} fill="currentColor" strokeWidth={0} className="translate-x-[1px]" aria-hidden />}
-        </button>
-        <IconButton label={t("player.next")} onClick={() => send({ type: "next" })}>
-          <SkipForward size={13} fill="currentColor" strokeWidth={0} aria-hidden />
-        </IconButton>
-      </div>
-    </div>
-  );
-});
-
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="grid h-6 w-6 place-items-center rounded-full text-white/90 outline-none transition-[transform,background-color] hover:bg-white/15 active:scale-90 focus-visible:shadow-[0_0_0_2px_white]"
-    >
-      {children}
-    </button>
-  );
-}
-
-// ------------------------------------------------------------------- stats
-
-export const StatPills = memo(function StatPills({ stats, colorful }: { stats: DockStats | null; colorful: boolean }) {
-  const t = useT();
-  const wheelAt = useRef(0);
-  const vol = stats?.volume ?? 0;
-  const VolIcon = stats?.muted ? VolumeX : vol === 0 ? Volume : vol < 34 ? Volume1 : Volume2;
-  return (
-    <div className="flex shrink-0 items-center gap-1">
-      <Stat label={t("stats.cpu")} loading={t("loading")} icon={<Cpu size={14} strokeWidth={2.1} />} color={colorful ? "#3b82f6" : undefined} value={stats ? `${stats.cpu}%` : null} />
-      <Stat label={t("stats.ram")} loading={t("loading")} icon={<MemoryStick size={14} strokeWidth={2.1} />} color={colorful ? "#22a861" : undefined} value={stats ? `${stats.ram}%` : null} />
-      <button
-        type="button"
-        aria-label={stats?.muted ? t("stats.unmute") : t("stats.volume", { n: vol })}
-        className="dock-well flex h-9 items-center gap-1.5 px-2.5 outline-none hover:brightness-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-        onClick={() => void invoke("dock_volume", { toggleMute: true }).catch(() => undefined)}
-        onWheel={(e) => {
-          const now = performance.now();
-          if (now - wheelAt.current < 40) return;
-          wheelAt.current = now;
-          void invoke("dock_volume", { delta: e.deltaY < 0 ? 0.02 : -0.02 }).catch(() => undefined);
-        }}
-      >
-        <VolIcon size={14} strokeWidth={2.1} aria-hidden style={{ color: "var(--d-muted)" }} />
-        <span className="dock-num inline-block min-w-[3ch] text-end text-[12px] font-semibold">{stats ? (stats.muted ? t("stats.off") : `${vol}%`) : "—"}</span>
-      </button>
-    </div>
-  );
-});
-
-function Stat({ label, loading, icon, color, value }: { label: string; loading: string; icon: React.ReactNode; color?: string; value: string | null }) {
-  return (
-    <div className="dock-well flex h-9 items-center gap-1.5 px-2.5" role="status" aria-label={`${label}: ${value ?? loading}`}>
-      <span aria-hidden style={{ color: color ?? "var(--d-muted)" }}>
-        {icon}
-      </span>
-      {value === null ? (
-        <span className="dock-skeleton inline-block h-3 w-[3ch]" />
-      ) : (
-        <span className="dock-num inline-block min-w-[3ch] text-end text-[12px] font-semibold">{value}</span>
-      )}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------- clock
-
-export const Clock = memo(function Clock({ onClick }: { onClick: () => void }) {
-  const t = useT();
-  const now = useMinuteClock();
-  const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const date = now.toLocaleDateString(undefined, { month: "numeric", day: "numeric", year: "numeric" });
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={t("clock.label", { time, date: now.toLocaleDateString(undefined, { dateStyle: "full" }) })}
-      className="dock-item flex w-[76px] shrink-0 flex-col items-center justify-center gap-0 leading-none"
-    >
-      <span className="dock-num text-[12px] font-semibold leading-[15px]">{time}</span>
-      <span className="dock-num text-[10.5px] leading-[13px]" style={{ color: "var(--d-muted)" }}>
-        {date}
-      </span>
-    </button>
-  );
-});
-
 /** Opens the tray popover. */
 export function TrayButton({ open, label, onOpen }: { open: boolean; label: string; onOpen: (x: number) => void }) {
   return (
@@ -242,14 +64,6 @@ export function TrayButton({ open, label, onOpen }: { open: boolean; label: stri
       className="dock-item w-7 shrink-0"
     >
       <ChevronUp size={15} strokeWidth={2.4} aria-hidden style={{ color: "var(--d-muted)", transform: open ? "rotate(180deg)" : "none", transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)" }} />
-    </button>
-  );
-}
-
-export function ShowDesktop({ label }: { label: string }) {
-  return (
-    <button type="button" aria-label={label} onClick={() => void invoke("dock_show_desktop")} className="group grid h-9 w-3 shrink-0 place-items-center rounded-[6px] outline-none">
-      <span className="block h-[18px] w-[3px] rounded-full transition-[height,background-color] group-hover:h-[24px]" style={{ background: "var(--d-divider)" }} />
     </button>
   );
 }

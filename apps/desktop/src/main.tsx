@@ -11,6 +11,7 @@ import { SplashWindow } from "./windows/SplashWindow";
 import { HomeWindow } from "./home/HomeWindow";
 import { DockWindow } from "./dock/DockWindow";
 import { LauncherWindow } from "./dock/LauncherWindow";
+import { DockMenuWindow } from "./dock/DockMenuWindow";
 import { MiniPlayerWindow } from "./dock/MiniPlayerWindow";
 import { GenieWindow } from "./dock/GenieWindow";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
@@ -46,6 +47,8 @@ function App() {
       return <DockWindow />;
     case "launcher":
       return <LauncherWindow />;
+    case "dockmenu":
+      return <DockMenuWindow />;
     case "miniplayer":
       return <MiniPlayerWindow />;
     case "genie":
