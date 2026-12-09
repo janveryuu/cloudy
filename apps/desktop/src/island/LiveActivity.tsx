@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { Timer } from "lucide-react";
+import { Cpu, MemoryStick, Timer } from "lucide-react";
+import { useSettings } from "../lib/settings";
+import { useDockStats, useMinuteClock } from "../dock/useDock";
 import { AgentMark } from "../components/AgentCards";
 import { AGENT_LABEL, type AgentSnapshot, type PetFocus } from "../lib/agents";
 import { formatClock, useRemaining, type FocusState } from "../lib/focus";
@@ -65,8 +67,40 @@ export function LiveActivity({ activity }: { activity: Activity }) {
         </Row>
       );
     default:
-      return null;
+      return <IdleRow />;
   }
+}
+
+/**
+ * Nothing live: the clock (and, with the Cloudy dock on, CPU and memory),
+ * which the macOS-style dock leaves to the island.
+ */
+function IdleRow() {
+  const [settings] = useSettings();
+  const stats = useDockStats();
+  const now = useMinuteClock();
+  const day = now.toLocaleDateString(undefined, { weekday: "short" });
+  const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const showStats = settings["dock.enabled"] === "1" && stats;
+  return (
+    <Row>
+      <span className="truncate tabular-nums">
+        <span className="text-[var(--island-muted)]">{day}</span> {time}
+      </span>
+      {showStats && (
+        <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums text-[var(--island-muted)]" aria-label={`CPU ${stats.cpu}%, memory ${stats.ram}%`}>
+          <span className="flex items-center gap-0.5">
+            <Cpu size={11} aria-hidden />
+            {stats.cpu}%
+          </span>
+          <span className="flex items-center gap-0.5">
+            <MemoryStick size={11} aria-hidden />
+            {stats.ram}%
+          </span>
+        </span>
+      )}
+    </Row>
+  );
 }
 
 function FocusRow({ state }: { state: FocusState }) {

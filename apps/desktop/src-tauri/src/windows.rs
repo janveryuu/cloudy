@@ -97,10 +97,11 @@ pub fn window_close_self(window: WebviewWindow) {
 
 /// Real Windows Acrylic behind the pet menu for the glass themes. Returns
 /// whether the effect is on, so the menu can fall back to its painted aurora
-/// on Windows versions without Acrylic. Only the menu window may ask.
+/// on Windows versions without Acrylic. Only the pet menu and the dock's
+/// menus may ask.
 #[tauri::command]
 pub async fn menu_set_glass<R: Runtime>(window: WebviewWindow<R>, on: bool, dark: bool) -> bool {
-    if window.label() != "menu" {
+    if !matches!(window.label(), "menu" | "launcher" | "dockmenu") {
         return false;
     }
     let (tx, rx) = std::sync::mpsc::channel();

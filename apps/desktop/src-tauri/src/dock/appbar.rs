@@ -109,6 +109,41 @@ mod platform {
         }
     }
 
+    /// Whether the foreground window is a real full-screen app on the monitor of dock `hwnd`.
+    pub fn fullscreen_over(hwnd: isize) -> bool {
+        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+        use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowThreadProcessId};
+        // SAFETY: read-only queries on live window handles.
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg.is_invalid() {
+                return false;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(fg, Some(&mut pid));
+            if pid == std::process::id() {
+                return false;
+            }
+            let mut buf = [0u16; 64];
+            let n = GetClassNameW(fg, &mut buf).max(0) as usize;
+            let class = String::from_utf16_lossy(&buf[..n]);
+            if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+                return false;
+            }
+            let mon = MonitorFromWindow(HWND(hwnd as *mut _), MONITOR_DEFAULTTONEAREST);
+            if MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != mon {
+                return false;
+            }
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let mut r = RECT::default();
+            if !GetMonitorInfoW(mon, &mut mi).as_bool() || GetWindowRect(fg, &mut r).is_err() {
+                return false;
+            }
+            let m = mi.rcMonitor;
+            r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+        }
+    }
+
     fn entry(hwnd: isize) -> Option<(Rect, i32)> {
         BARS.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&hwnd).copied()))
     }
@@ -161,11 +196,11 @@ mod platform {
                     }
                 }
                 ABN_FULLSCREENAPP => {
+                    // Windows also sends this for the desktop itself (Show desktop,
+                    // a click on the wallpaper) and some frameless maximised apps:
+                    // trust only a window that really covers our monitor.
                     let entering = lparam.0 != 0;
-                    // Only step aside on the monitor that actually went full screen.
-                    let ours = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-                    let theirs = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTONEAREST);
-                    if !entering || ours == theirs {
+                    if !entering || fullscreen_over(hwnd.0 as isize) {
                         crate::dock::on_fullscreen(hwnd.0 as isize, entering);
                     }
                 }
@@ -201,9 +236,12 @@ mod platform {
     pub fn release(_: isize) {}
     pub fn release_all() {}
     pub fn reassert_all() {}
+    pub fn fullscreen_over(_: isize) -> bool {
+        false
+    }
     pub fn subclass(_: isize) {}
     pub fn pin_to_bottom(_: isize) {}
     pub fn unsubclass(_: isize) {}
 }
 
-pub use platform::{pin_to_bottom, reassert_all, release, release_all, reserve, subclass, unsubclass};
+pub use platform::{fullscreen_over, pin_to_bottom, reassert_all, release, release_all, reserve, subclass, unsubclass};

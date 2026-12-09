@@ -3,14 +3,15 @@ import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Bluetooth, Camera, Eraser, Lock, LogOut, Moon, Music2, Pin, PinOff, Power, RotateCw, Search, Settings, Sparkles, Wifi } from "lucide-react";
+import { Bluetooth, Camera, Lock, LogOut, Moon, Music2, Pin, PinOff, Power, RotateCw, Search, Settings, Sparkles, Volume1, Volume2, VolumeX, Wifi } from "lucide-react";
 import { CloudyPet, PetEngine } from "@cloudy/pet-rig";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
 import { isTauri } from "../lib/agents";
 import { useT, type StringKey } from "../lib/i18n";
-import { dockTheme, glassVariant, themeVars } from "./themes";
-import { useDockApps, useIcon, type DockApp } from "./useDock";
+import { dockTheme, themeVars } from "./themes";
+import { glassMenuTheme, useAcrylic, useSystemDark } from "./glass";
+import { useDockApps, useDockStats, useIcon, type DockApp } from "./useDock";
 import { rank } from "./search";
 
 interface IndexedApp {
@@ -39,7 +40,11 @@ const CONFIRM: Partial<Record<PowerAction, StringKey>> = {
  */
 export function LauncherWindow() {
   const [settings, set] = useSettings();
-  const theme = glassVariant(dockTheme(settings["dock.theme"]), 0.7);
+  const dark = useSystemDark();
+  const base = dockTheme(settings["dock.theme"]);
+  const theme = glassMenuTheme(base, dark);
+  const acrylic = useAcrylic(base, dark);
+  const stats = useDockStats();
   const apps = useDockApps();
   const [index, setIndex] = useState<IndexedApp[] | null>(null);
   const [query, setQuery] = useState("");
@@ -161,11 +166,11 @@ export function LauncherWindow() {
   };
 
   return (
-    <div className="dock-root h-full w-full p-2" style={themeVars(theme) as CSSProperties} data-theme={theme.id}>
+    <div className={`dock-root h-full w-full ${acrylic ? "" : "p-2"}`} style={themeVars(theme) as CSSProperties} data-theme={theme.id} data-acrylic={acrylic}>
       <motion.div
         key={openKey}
-        className="dock-popover relative flex h-full flex-col overflow-hidden"
-        style={{ position: "relative", borderRadius: 22 }}
+        className={`${acrylic ? "dock-sheet" : "dock-popover"} relative flex h-full flex-col overflow-hidden`}
+        style={{ position: "relative", borderRadius: acrylic ? 0 : 18 }}
         initial={{ opacity: 0, y: 14, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 460, damping: 34 }}
@@ -250,6 +255,7 @@ export function LauncherWindow() {
                 <h2 className="px-1 pb-2 pt-4 text-[12px] font-semibold" style={{ opacity: 0.6 }}>
                   {t("launcher.quick")}
                 </h2>
+                <SoundSlider t={t} volume={stats?.volume ?? null} muted={!!stats?.muted} />
                 <div className="grid grid-cols-2 gap-1.5 pb-3">
                   <Toggle
                     label={t("quick.wifi")}
@@ -269,7 +275,6 @@ export function LauncherWindow() {
                     note={radios !== null && radios.bluetooth === null ? t("quick.unavailable") : undefined}
                     onChange={(on) => setRadio("bluetooth", on)}
                   />
-                  <Toggle label={t("quick.clear")} icon={<Eraser size={15} />} on={settings["dock.clear"] === "1"} onChange={(on) => set("dock.clear", on ? "1" : "0")} />
                   <Toggle label={t("quick.ambience")} icon={<Music2 size={15} />} on={settings["dock.ambience"] !== "0"} onChange={(on) => set("dock.ambience", on ? "1" : "0")} />
                   <Toggle label={t("quick.dnd")} icon={<Moon size={15} />} on={settings["dock.dnd"] === "1"} onChange={(on) => set("dock.dnd", on ? "1" : "0")} />
                   <Toggle label={t("quick.bulge")} icon={<Sparkles size={15} />} on={settings["dock.bulge"] !== "0"} onChange={(on) => set("dock.bulge", on ? "1" : "0")} />
@@ -320,7 +325,7 @@ export function LauncherWindow() {
               role="menu"
               aria-label={t("power.label")}
               className="absolute bottom-[60px] right-3 w-[208px] rounded-[14px] p-1.5"
-              style={{ background: "var(--d-popover)", boxShadow: "inset 0 1px 0 var(--d-hl), 0 14px 32px -12px rgb(0 0 0 / 0.45), 0 0 0 1px var(--d-divider)" }}
+              style={{ background: "var(--d-popover-solid, var(--d-popover))", boxShadow: "inset 0 1px 0 var(--d-hl), 0 14px 32px -12px rgb(0 0 0 / 0.45), 0 0 0 1px var(--d-divider)" }}
               initial={{ opacity: 0, y: 6, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, transition: { duration: 0.1 } }}
@@ -449,14 +454,17 @@ function Toggle({
       disabled={disabled || busy}
       title={note}
       onClick={() => onChange(!on)}
-      className="flex h-12 items-center gap-2.5 rounded-[14px] px-3 text-start text-[12.5px] font-semibold outline-none transition-[background-color,color,transform] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-      style={{
-        background: on ? "var(--d-accent)" : "var(--d-well)",
-        color: on ? "var(--d-on-accent)" : undefined,
-        opacity: disabled ? 0.45 : busy ? 0.75 : 1,
-      }}
+      className="flex h-12 items-center gap-2.5 rounded-[14px] px-2 text-start text-[12.5px] font-semibold outline-none transition-[background-color,color,transform] hover:bg-[var(--d-hover)] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+      style={{ background: "var(--d-well)", opacity: disabled ? 0.45 : busy ? 0.75 : 1 }}
     >
-      <span aria-hidden>{icon}</span>
+      {/* macOS Control Center: the round icon carries the on/off colour. */}
+      <span
+        aria-hidden
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-full transition-colors"
+        style={on ? { background: "var(--d-accent)", color: "var(--d-on-accent)" } : { background: "var(--d-hover)" }}
+      >
+        {icon}
+      </span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
     </button>
   );
@@ -467,11 +475,67 @@ function ActionTile({ label, icon, onClick }: { label: string; icon: React.React
     <button
       type="button"
       onClick={onClick}
-      className="flex h-12 items-center gap-2.5 rounded-[14px] px-3 text-start text-[12.5px] font-semibold outline-none transition-[background-color,transform] hover:bg-[var(--d-hover)] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+      className="flex h-12 items-center gap-2.5 rounded-[14px] px-2 text-start text-[12.5px] font-semibold outline-none transition-[background-color,transform] hover:bg-[var(--d-hover)] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
       style={{ background: "var(--d-well)" }}
     >
-      <span aria-hidden>{icon}</span>
+      <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full" style={{ background: "var(--d-hover)" }}>
+        {icon}
+      </span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
     </button>
+  );
+}
+
+/**
+ * Sound, like macOS Control Center: drag, click, wheel or arrow keys set the
+ * master volume 0–100; the speaker mutes. Follows changes made elsewhere.
+ */
+function SoundSlider({ t, volume, muted }: { t: (k: StringKey, v?: Record<string, string | number>) => string; volume: number | null; muted: boolean }) {
+  const [live, setLive] = useState<number | null>(null);
+  const sent = useRef(0);
+  const shown = live ?? volume ?? 0;
+  const set = (v: number, final: boolean) => {
+    const n = Math.round(Math.min(100, Math.max(0, v)));
+    setLive(final ? null : n);
+    const now = performance.now();
+    // Throttled while dragging; the last value always goes through.
+    if (!final && now - sent.current < 40) return;
+    sent.current = now;
+    void invoke("dock_volume", { set: n / 100 }).catch(() => undefined);
+  };
+  const Icon = muted || shown === 0 ? VolumeX : shown < 50 ? Volume1 : Volume2;
+  return (
+    <div className="mb-1.5 rounded-[14px] px-3 pb-3 pt-2.5" style={{ background: "var(--d-well)" }}>
+      <p className="pb-2 text-[12px] font-semibold">{t("launcher.sound")}</p>
+      <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          aria-label={muted ? t("stats.unmute") : t("launcher.mute")}
+          aria-pressed={muted}
+          onClick={() => void invoke("dock_volume", { toggleMute: true }).catch(() => undefined)}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-full outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+          style={{ background: "var(--d-hover)" }}
+        >
+          <Icon size={14} aria-hidden />
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={shown}
+          disabled={volume === null}
+          aria-label={t("launcher.sound")}
+          aria-valuetext={muted ? t("stats.off") : `${shown}%`}
+          onChange={(e) => set(Number(e.target.value), false)}
+          onPointerUp={(e) => set(Number((e.target as HTMLInputElement).value), true)}
+          onKeyUp={(e) => set(Number((e.target as HTMLInputElement).value), true)}
+          onWheel={(e) => set(shown + (e.deltaY < 0 ? 2 : -2), true)}
+          className="dock-slider min-w-0 flex-1"
+          style={{ ["--fill" as string]: `${muted ? 0 : shown}%` }}
+        />
+        <span className="dock-num w-9 shrink-0 text-end text-[12px] font-semibold">{volume === null ? "—" : muted ? t("stats.off") : `${shown}%`}</span>
+      </div>
+    </div>
   );
 }

@@ -35,6 +35,19 @@ fn set_open(app: &AppHandle<Wry>, on: bool) {
     let _ = app.emit("dock://launcher", on);
 }
 
+/// Each dock's Start-button left edge (CSS px from the dock window's left).
+static START_X: Mutex<std::collections::BTreeMap<String, f64>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// The dock reports where its Start button sits, so the Win key opens the menu there.
+#[tauri::command]
+pub fn dock_start_anchor(window: tauri::WebviewWindow, x: f64) {
+    if super::is_dock_label(window.label()) && x.is_finite() {
+        if let Ok(mut m) = START_X.lock() {
+            m.insert(window.label().to_string(), x);
+        }
+    }
+}
+
 static INDEX: Mutex<Option<(Instant, Vec<IndexedApp>)>> = Mutex::new(None);
 const INDEX_TTL: Duration = Duration::from_secs(90);
 
@@ -84,8 +97,12 @@ pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor_
             let wh = (H * scale) as i32;
             let mut x = p.x + (anchor_x * scale) as i32;
             if anchor_x <= 0.0 {
-                // Win key: centre over the dock's start edge area.
-                x = p.x + s.width as i32 / 2 - ww / 2;
+                // Win key: open over that dock's Start button, like a click on it.
+                let start = START_X.lock().ok().and_then(|m| m.get(d.label()).copied());
+                x = match start {
+                    Some(sx) => p.x + (sx * scale) as i32,
+                    None => p.x + s.width as i32 / 2 - ww / 2,
+                };
             }
             let min_x = mon.position().x + (8.0 * scale) as i32;
             let max_x = mon.position().x + mon.size().width as i32 - ww - (8.0 * scale) as i32;

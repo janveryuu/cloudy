@@ -185,6 +185,19 @@ const en = {
   "stats.volume": "Volume {n}%. Scroll to change, click to mute",
   "stats.off": "Off",
   "launcher.apps": "Apps",
+  "app.gone": "This app is no longer on the dock.",
+  "app.keep": "Keep in Dock",
+  "app.quit": "Quit",
+  "tray.empty": "No hidden icons right now.",
+  "dock.magnify": "Magnification",
+  "dock.magnifyNote": "Icons grow as your pointer passes over them",
+  "bar.settings": "Dock settings…",
+  "add.title": "Add to Dock",
+  "add.browse": "Browse…",
+  "add.search": "Search apps",
+  "add.added": "{name} added to the dock.",
+  "launcher.sound": "Sound",
+  "launcher.mute": "Mute",
 };
 
 export type StringKey = keyof typeof en;
