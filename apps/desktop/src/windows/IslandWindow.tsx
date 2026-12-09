@@ -11,6 +11,8 @@ import { PermissionPage, usePermissions } from "../island/PermissionPage";
 import { MixerPage } from "../island/MixerPage";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
+import { ShelfPage, useShelf } from "../island/ShelfPage";
+import { useIslandLive, type Privacy } from "../island/live";
 import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
@@ -18,7 +20,7 @@ import { useMedia } from "../lib/media";
 import { useSettings, type IslandColor } from "../lib/settings";
 import { ISLAND_MATERIALS, ISLAND_SKINS, resolveLook, skinVars } from "../island/skins";
 import { useLiveGlass } from "../island/useLiveGlass";
-import { Bot, Clipboard, Clock, Music, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
+import { Bot, Clipboard, Clock, Inbox, Music, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
 
 type Mode = "notch" | "floating";
 
@@ -31,7 +33,7 @@ const SIZE = {
 const OPEN_W = 460;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, mixer: 190, ask: 170 };
+const PAGE_H: Record<string, number> = { clock: 150, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, ask: 170 };
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
 const CLOSE_DELAY = 380;
@@ -41,10 +43,10 @@ const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9
 /** Tight follow while the notch is being stretched by hand. */
 const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
 
-const PAGES = ["clock", "media", "focus", "agents", "notes", "clipboard", "mixer"] as const;
+const PAGES = ["clock", "media", "focus", "agents", "notes", "clipboard", "shelf", "mixer"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", mixer: "Volume mixer" };
-const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, mixer: SlidersHorizontal };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer" };
+const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal };
 
 interface DragPayload {
   stretch: number;
@@ -82,8 +84,13 @@ export function IslandWindow() {
   const menuOpen = useRef(false);
   const wheelLock = useRef(0);
   const askingRef = useRef(false);
+  const hoverOpen = useRef<() => void>(() => undefined);
 
-  const activity = pickActivity(snapshot, focus, media);
+  const live = useIslandLive();
+  const shelf = useShelf();
+  const [dropping, setDropping] = useState(false);
+  const activity = pickActivity(snapshot, focus, media, live.flash);
+  const pet = settings["island.pet"] === "1" ? { kind: settings["pet.main"], classic: settings["pet.classic"] } : null;
   const glass = material === "glass";
   useLiveGlass(glass && !hidden, glassRef);
 
@@ -151,7 +158,7 @@ export function IslandWindow() {
       if (payload.inside) {
         window.clearTimeout(closeTimer);
         closeTimer = 0;
-        if (!openTimer) openTimer = window.setTimeout(() => setOpen(true), OPEN_DELAY);
+        if (!openTimer) openTimer = window.setTimeout(() => hoverOpen.current(), OPEN_DELAY);
       } else {
         window.clearTimeout(openTimer);
         openTimer = 0;
@@ -175,6 +182,38 @@ export function IslandWindow() {
       void un.then((f) => f());
     };
   }, [hidden, dragging]);
+
+  // Files dragged onto the island open the shelf; dropping keeps them there.
+  const addToShelf = shelf.add;
+  useEffect(() => {
+    const un = getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
+      if (payload.type === "enter") {
+        setDropping(true);
+        setHidden(false);
+        setOpen(true);
+        setPage(PAGES.indexOf("shelf"));
+      } else if (payload.type === "drop") {
+        setDropping(false);
+        addToShelf(payload.paths);
+      } else if (payload.type === "leave") {
+        setDropping(false);
+      }
+    });
+    return () => void un.then((f) => f());
+  }, [addToShelf]);
+
+  // Opening the island during a "downloaded" flash puts the file on the shelf, ready to drag.
+  const { flash, dismiss } = live;
+  useEffect(() => {
+    hoverOpen.current = () => {
+      if (flash?.kind === "download") {
+        addToShelf([flash.path]);
+        setPage(PAGES.indexOf("shelf"));
+        dismiss();
+      }
+      setOpen(true);
+    };
+  }, [flash, dismiss, addToShelf]);
 
   // Drag runs in the core until the button is released; it streams the
   // stretch, the break-free moment and the home preview back here.
@@ -366,6 +405,7 @@ export function IslandWindow() {
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}
                     {current === "notes" && <NotesPage />}
                     {current === "clipboard" && <ClipboardPage />}
+                    {current === "shelf" && <ShelfPage shelf={shelf} dropping={dropping} />}
                     {current === "mixer" && <MixerPage />}
                       </>
                     )}
@@ -408,12 +448,51 @@ export function IslandWindow() {
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
               transition={{ duration: 0.2, delay: 0.08 }}
             >
-              <LiveActivity activity={activity} />
+              <LiveActivity activity={activity} pet={pet} />
             </motion.div>
           )}
         </AnimatePresence>
       </motion.div>
+      {!hidden && live.privacy && (
+        <PrivacyDots
+          privacy={live.privacy}
+          left={(WINDOW_W + size.w) / 2 + (stretch ? pull.lean : 0) + 6}
+          top={(notch ? 0 : FLOAT_TOP) + Math.min(size.h, 34) / 2 - 3}
+        />
+      )}
     </div>
+  );
+}
+
+/** Orange = a microphone is on, green = a camera is on. Sits just outside the island's right edge. */
+function PrivacyDots({ privacy, left, top }: { privacy: Privacy; left: number; top: number }) {
+  const dots = [
+    ...(privacy.camera.length ? [{ id: "camera", color: "#30d158", who: privacy.camera, what: "camera" }] : []),
+    ...(privacy.mic.length ? [{ id: "mic", color: "#ff9f0a", who: privacy.mic, what: "microphone" }] : []),
+  ];
+  return (
+    <motion.div
+      className="pointer-events-none absolute flex gap-1"
+      initial={false}
+      animate={{ left, top }}
+      transition={SPRING}
+      role="status"
+      aria-label={dots.map((d) => `${d.who.join(", ")} using your ${d.what}`).join(". ") || undefined}
+    >
+      <AnimatePresence>
+        {dots.map((d) => (
+          <motion.span
+            key={d.id}
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ background: d.color, boxShadow: `0 0 6px ${d.color}` }}
+            initial={{ scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 500, damping: 24 }}
+          />
+        ))}
+      </AnimatePresence>
+    </motion.div>
   );
 }
 

@@ -6,6 +6,9 @@ mod farm;
 mod focus;
 mod game;
 mod island;
+mod island_hud;
+mod island_sense;
+mod shelf;
 mod media;
 mod mixer;
 mod clipboard;
@@ -65,6 +68,11 @@ pub fn run() {
             island::island_set_mode,
             island::island_drag,
             island::island_backdrop_stop,
+            island_sense::island_sense_now,
+            shelf::shelf_check,
+            shelf::shelf_open,
+            shelf::shelf_reveal,
+            shelf::shelf_drag_out,
             island::open_window,
             island::app_quit,
             island::menu_open,
@@ -205,6 +213,8 @@ pub fn run() {
             }
             build_tray(app)?;
             dock::setup(app.handle());
+            island_sense::start(app.handle().clone());
+            island_hud::start(app.handle().clone());
 
             // Start with Windows (release builds only, so dev builds never register).
             #[cfg(not(debug_assertions))]

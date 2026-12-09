@@ -144,9 +144,27 @@ function IslandCard() {
           );
         })}
       </div>
+      <div className="mt-4 flex flex-col gap-1">
+        {ISLAND_EXTRAS.map((x) => (
+          <ToggleRow key={x.key} title={x.title} body={x.body} on={settings[x.key] === "1"} onChange={(on) => set(x.key, on ? "1" : "0")} />
+        ))}
+      </div>
     </Card>
   );
 }
+
+const ISLAND_EXTRAS = [
+  { key: "island.pet", title: "Pet in the island", body: "Your pet peeks out of the island while your agents work." },
+  { key: "island.hud", title: "Volume and brightness", body: "Show them in the island instead of Windows' pop-up." },
+  { key: "island.privacy", title: "Mic and camera dots", body: "An orange dot for the microphone, green for the camera, and which app." },
+  { key: "island.power", title: "Charging", body: "A quick note when you plug in, unplug, or the battery is full." },
+  { key: "island.downloads", title: "Finished downloads", body: "Point at the island to grab the file and drag it anywhere." },
+  {
+    key: "island.notifications",
+    title: "Notifications",
+    body: "Show Windows notifications in the island. Cloudy reads them on this PC only and never sends them anywhere.",
+  },
+] as const;
 
 /** Dock settings, mirrored from the pet menu (same keys, live in both). */
 function DockCard() {

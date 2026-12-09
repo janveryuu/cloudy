@@ -25,6 +25,13 @@ pub const KEYS: &[(&str, &str)] = &[
     ("island.enabled", "1"),
     ("island.material", "satin"),
     ("island.color", "onyx"),
+    // Island extras. Notifications read Windows' own toast history, so they're opt-in.
+    ("island.pet", "1"),
+    ("island.hud", "1"),
+    ("island.privacy", "1"),
+    ("island.power", "1"),
+    ("island.downloads", "1"),
+    ("island.notifications", "0"),
     ("autostart", "1"),
     ("lang", "auto"),
     ("perf.mode", "auto"),
@@ -162,6 +169,7 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" | "quiet.enabled" => Some(&["0", "1"]),
         "home.theme" => Some(&["sakura", "azure"]),
         "island.material" => Some(&["matte", "satin", "glass"]),
+        "island.pet" | "island.hud" | "island.privacy" | "island.power" | "island.downloads" | "island.notifications" => Some(&["0", "1"]),
         "island.color" => Some(&[
             "auto", "dock", "onyx", "obsidian", "graphite", "porcelain", "oat", "midnight", "cobalt", "amethyst", "teal", "lagoon", "rose",
             "tangerine", "plum", "sage",

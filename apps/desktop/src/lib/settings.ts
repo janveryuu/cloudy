@@ -23,6 +23,13 @@ export interface Settings {
   /** Island finish: matte, satin sheen, or live frosted glass. */
   "island.material": IslandMaterial;
   "island.color": IslandColor;
+  /** Island extras, "1" on / "0" off. Notifications are opt-in. */
+  "island.pet": string;
+  "island.hud": string;
+  "island.privacy": string;
+  "island.power": string;
+  "island.downloads": string;
+  "island.notifications": string;
   autostart: string;
   lang: string;
   "perf.mode": string;
@@ -97,6 +104,12 @@ const DEFAULTS: Settings = {
   "island.enabled": "1",
   "island.material": "satin",
   "island.color": "onyx",
+  "island.pet": "1",
+  "island.hud": "1",
+  "island.privacy": "1",
+  "island.power": "1",
+  "island.downloads": "1",
+  "island.notifications": "0",
   autostart: "1",
   lang: "auto",
   "perf.mode": "auto",

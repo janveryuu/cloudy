@@ -57,6 +57,11 @@ pub fn apply(change: MixerChange) -> Result<(), String> {
     platform::apply(change)
 }
 
+/// Apps recording from any microphone right now (active capture sessions).
+pub fn recording_apps() -> Vec<String> {
+    platform::recording_apps()
+}
+
 /// Master volume (0..=1) and mute of the default output, if any.
 pub fn master() -> Option<(f32, bool)> {
     platform::master()
@@ -222,6 +227,39 @@ mod platform {
         Ok(MixerState { device: device_name(&dev), master, muted, mic_muted, apps })
     }
 
+    pub fn recording_apps() -> Vec<String> {
+        use windows::Win32::Media::Audio::{AudioSessionStateActive, DEVICE_STATE_ACTIVE};
+        init();
+        let mut out: Vec<String> = Vec::new();
+        let Ok(e) = enumerator() else { return out };
+        // SAFETY: COM calls on interfaces owned by this scope.
+        unsafe {
+            let Ok(devices) = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return out };
+            for i in 0..devices.GetCount().unwrap_or(0) {
+                let Ok(dev) = devices.Item(i) else { continue };
+                let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+                let Ok(list) = mgr.GetSessionEnumerator() else { continue };
+                for j in 0..list.GetCount().unwrap_or(0) {
+                    let Ok(ctl) = list.GetSession(j) else { continue };
+                    if ctl.GetState().map(|s| s != AudioSessionStateActive).unwrap_or(true) {
+                        continue;
+                    }
+                    let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+                    let pid = ctl2.GetProcessId().unwrap_or(0);
+                    if pid == 0 || pid == std::process::id() {
+                        continue;
+                    }
+                    let name = process_stem(pid).map(|s| pretty_name(&s)).unwrap_or_else(|| "An app".into());
+                    if !out.contains(&name) {
+                        out.push(name);
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
     /// Master volume and mute only: cheap enough to sample every second.
     pub fn master() -> Option<(f32, bool)> {
         init();
@@ -275,6 +313,9 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     use super::{MixerChange, MixerState};
+    pub fn recording_apps() -> Vec<String> {
+        vec![]
+    }
     pub fn read() -> Result<MixerState, String> {
         Err("The volume mixer isn't available on this platform yet.".into())
     }
