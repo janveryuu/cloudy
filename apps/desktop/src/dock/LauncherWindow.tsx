@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Bluetooth, Camera, Lock, LogOut, Moon, Music2, Pin, PinOff, Power, RotateCw, Search, Settings, Sparkles, Volume1, Volume2, VolumeX, Wifi } from "lucide-react";
+import { Bluetooth, Camera, Lock, LogOut, Moon, Music2, Pin, PinOff, Power, RotateCw, Search, Settings, Sparkles, Sun, Volume1, Volume2, VolumeX, Wifi } from "lucide-react";
 import { CloudyPet, PetEngine } from "@cloudy/pet-rig";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
@@ -45,6 +45,7 @@ export function LauncherWindow() {
   const theme = glassMenuTheme(base, dark);
   const acrylic = useAcrylic(base, dark);
   const stats = useDockStats();
+  const [brightness, setBrightness] = useState<number | null | undefined>(undefined);
   const apps = useDockApps();
   const [index, setIndex] = useState<IndexedApp[] | null>(null);
   const [query, setQuery] = useState("");
@@ -70,6 +71,9 @@ export function LauncherWindow() {
     void invoke<string>("dock_user_name").then(setUser).catch(() => undefined);
     const loadRadios = () => void invoke<Radios>("dock_radios").then(setRadios).catch(() => setRadios({ wifi: null, bluetooth: null }));
     loadRadios();
+    // null: this screen's brightness can't be changed (the slider stays hidden).
+    const loadBrightness = () => void invoke<number | null>("dock_brightness").then(setBrightness).catch(() => setBrightness(null));
+    loadBrightness();
     const un = listen("launcher://open", () => {
       setQuery("");
       setSel(0);
@@ -77,6 +81,7 @@ export function LauncherWindow() {
       setConfirming(null);
       setNotice(null);
       loadRadios();
+      loadBrightness();
       setOpenKey((k) => k + 1);
       loadIndex();
       // The window gains focus a moment after it shows; keep trying briefly.
@@ -255,6 +260,7 @@ export function LauncherWindow() {
                 <h2 className="px-1 pb-2 pt-4 text-[12px] font-semibold" style={{ opacity: 0.6 }}>
                   {t("launcher.quick")}
                 </h2>
+                {typeof brightness === "number" && <BrightnessSlider t={t} value={brightness} onChange={setBrightness} />}
                 <SoundSlider t={t} volume={stats?.volume ?? null} muted={!!stats?.muted} />
                 <div className="grid grid-cols-2 gap-1.5 pb-3">
                   <Toggle
@@ -486,56 +492,133 @@ function ActionTile({ label, icon, onClick }: { label: string; icon: React.React
   );
 }
 
+type Tr = (k: StringKey, v?: Record<string, string | number>) => string;
+
 /**
- * Sound, like macOS Control Center: drag, click, wheel or arrow keys set the
- * master volume 0–100; the speaker mutes. Follows changes made elsewhere.
+ * Sends only the newest value and never two at once, so a slow device
+ * (screen brightness over WMI/DDC) can't apply an old value last.
  */
-function SoundSlider({ t, volume, muted }: { t: (k: StringKey, v?: Record<string, string | number>) => string; volume: number | null; muted: boolean }) {
+function useLatest(send: (v: number) => Promise<unknown>) {
+  const sendRef = useRef(send);
+  useEffect(() => {
+    sendRef.current = send;
+  });
+  const q = useRef<{ busy: boolean; next: number | null }>({ busy: false, next: null });
+  return useCallback((v: number) => {
+    const st = q.current;
+    if (st.busy) {
+      st.next = v;
+      return;
+    }
+    const run = (x: number) => {
+      st.busy = true;
+      void sendRef.current(x)
+        .catch(() => undefined)
+        .finally(() => {
+          st.busy = false;
+          const n = st.next;
+          st.next = null;
+          if (n !== null) run(n);
+        });
+    };
+    run(v);
+  }, []);
+}
+
+/** One macOS Control Center slider row: round button, thick track, value. */
+function Level({
+  label,
+  value,
+  off,
+  offLabel,
+  button,
+  onSet,
+}: {
+  label: string;
+  value: number | null;
+  off?: boolean;
+  offLabel?: string;
+  button: React.ReactNode;
+  onSet: (v: number) => void;
+}) {
   const [live, setLive] = useState<number | null>(null);
-  const sent = useRef(0);
-  const shown = live ?? volume ?? 0;
+  const shown = live ?? value ?? 0;
   const set = (v: number, final: boolean) => {
     const n = Math.round(Math.min(100, Math.max(0, v)));
     setLive(final ? null : n);
-    const now = performance.now();
-    // Throttled while dragging; the last value always goes through.
-    if (!final && now - sent.current < 40) return;
-    sent.current = now;
-    void invoke("dock_volume", { set: n / 100 }).catch(() => undefined);
+    onSet(n);
   };
-  const Icon = muted || shown === 0 ? VolumeX : shown < 50 ? Volume1 : Volume2;
   return (
     <div className="mb-1.5 rounded-[14px] px-3 pb-3 pt-2.5" style={{ background: "var(--d-well)" }}>
-      <p className="pb-2 text-[12px] font-semibold">{t("launcher.sound")}</p>
+      <p className="pb-2 text-[12px] font-semibold">{label}</p>
       <div className="flex items-center gap-2.5">
-        <button
-          type="button"
-          aria-label={muted ? t("stats.unmute") : t("launcher.mute")}
-          aria-pressed={muted}
-          onClick={() => void invoke("dock_volume", { toggleMute: true }).catch(() => undefined)}
-          className="grid h-7 w-7 shrink-0 place-items-center rounded-full outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-          style={{ background: "var(--d-hover)" }}
-        >
-          <Icon size={14} aria-hidden />
-        </button>
+        {button}
         <input
           type="range"
           min={0}
           max={100}
           step={1}
           value={shown}
-          disabled={volume === null}
-          aria-label={t("launcher.sound")}
-          aria-valuetext={muted ? t("stats.off") : `${shown}%`}
+          disabled={value === null}
+          aria-label={label}
+          aria-valuetext={off && offLabel ? offLabel : `${shown}%`}
           onChange={(e) => set(Number(e.target.value), false)}
           onPointerUp={(e) => set(Number((e.target as HTMLInputElement).value), true)}
           onKeyUp={(e) => set(Number((e.target as HTMLInputElement).value), true)}
           onWheel={(e) => set(shown + (e.deltaY < 0 ? 2 : -2), true)}
           className="dock-slider min-w-0 flex-1"
-          style={{ ["--fill" as string]: `${muted ? 0 : shown}%` }}
+          style={{ ["--fill" as string]: `${off ? 0 : shown}%` }}
         />
-        <span className="dock-num w-9 shrink-0 text-end text-[12px] font-semibold">{volume === null ? "—" : muted ? t("stats.off") : `${shown}%`}</span>
+        <span className="dock-num w-9 shrink-0 text-end text-[12px] font-semibold">{value === null ? "—" : off && offLabel ? offLabel : `${shown}%`}</span>
       </div>
     </div>
+  );
+}
+
+const roundBtn =
+  "grid h-7 w-7 shrink-0 place-items-center rounded-full outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]";
+
+/** Sound: drag, click, wheel or arrow keys set 0–100; the speaker mutes. */
+function SoundSlider({ t, volume, muted }: { t: Tr; volume: number | null; muted: boolean }) {
+  const send = useLatest((v) => invoke("dock_volume", { set: v / 100 }));
+  const shown = volume ?? 0;
+  const Icon = muted || shown === 0 ? VolumeX : shown < 50 ? Volume1 : Volume2;
+  return (
+    <Level
+      label={t("launcher.sound")}
+      value={volume}
+      off={muted}
+      offLabel={t("stats.off")}
+      onSet={send}
+      button={
+        <button
+          type="button"
+          aria-label={muted ? t("stats.unmute") : t("launcher.mute")}
+          aria-pressed={muted}
+          onClick={() => void invoke("dock_volume", { toggleMute: true }).catch(() => undefined)}
+          className={roundBtn}
+          style={{ background: "var(--d-hover)" }}
+        >
+          <Icon size={14} aria-hidden />
+        </button>
+      }
+    />
+  );
+}
+
+/** Display brightness, when Windows can change it for this screen. */
+function BrightnessSlider({ t, value, onChange }: { t: Tr; value: number; onChange: (v: number) => void }) {
+  const send = useLatest((v) => invoke<number>("dock_brightness_set", { value: v }).then(onChange));
+  return (
+    <Level
+      label={t("launcher.brightness")}
+      value={value}
+      onSet={send}
+      button={
+        <span className={roundBtn} style={{ background: "var(--d-hover)" }} aria-hidden>
+          <Sun size={14} />
+        </span>
+      }
+    />
   );
 }

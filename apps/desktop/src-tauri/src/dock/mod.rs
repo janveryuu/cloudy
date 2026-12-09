@@ -6,6 +6,7 @@
 
 pub mod appbar;
 pub mod popover;
+pub mod brightness;
 pub mod backdrop;
 pub mod apps;
 pub mod genie;
@@ -208,6 +209,11 @@ fn repark_pet(app: &AppHandle<Wry>) {
     }
 }
 
+/// The screen edge the dock sits on (`dock.position`).
+pub fn edge(app: &AppHandle<Wry>) -> appbar::Edge {
+    appbar::Edge::from_setting(&crate::settings::get(app, "dock.position"))
+}
+
 /// Monitors the dock should be on, in a stable left-to-right order.
 fn target_monitors(app: &AppHandle<Wry>) -> Vec<tauri::Monitor> {
     let mut mons = app.available_monitors().unwrap_or_default();
@@ -223,6 +229,7 @@ fn target_monitors(app: &AppHandle<Wry>) -> Vec<tauri::Monitor> {
 /// Create, move or remove dock windows so there's exactly one per monitor.
 fn sync_windows(app: &AppHandle<Wry>) {
     let mons = target_monitors(app);
+    let edge = edge(app);
     for (i, m) in mons.iter().enumerate() {
         let label = format!("dock-{i}");
         let scale = m.scale_factor();
@@ -232,8 +239,10 @@ fn sync_windows(app: &AppHandle<Wry>) {
             right: m.position().x + m.size().width as i32,
             bottom: m.position().y + m.size().height as i32,
         };
-        let height = (WINDOW_CSS * scale).round() as u32;
-        let width = m.size().width;
+        // Bottom: full width, short. Left/right: full height, narrow.
+        let depth = (WINDOW_CSS * scale).round() as u32;
+        let (width, height) = if edge.vertical() { (depth, m.size().height) } else { (m.size().width, depth) };
+        let (x, y) = appbar::place(mon, edge, width as i32, height as i32);
         let window = match app.get_webview_window(&label) {
             Some(w) => w,
             None => {
@@ -249,8 +258,8 @@ fn sync_windows(app: &AppHandle<Wry>) {
                     .focused(false)
                     .focusable(false)
                     .visible(false)
-                    .position(mon.left as f64 / scale, (mon.bottom as f64 - height as f64) / scale)
-                    .inner_size(width as f64 / scale, WINDOW_CSS)
+                    .position(x as f64 / scale, y as f64 / scale)
+                    .inner_size(width as f64 / scale, height as f64 / scale)
                     .build();
                 match built {
                     Ok(w) => {
@@ -272,12 +281,14 @@ fn sync_windows(app: &AppHandle<Wry>) {
         // apps the whole screen; the dock slides in when the cursor reaches the edge.
         let autohide = crate::settings::get(app, "dock.autohide") == "1";
         let reserve = if autohide { 1 } else { (RESERVE_CSS * scale).round() as i32 };
-        let bottom = window.hwnd().map(|h| appbar::reserve(h.0 as isize, mon, reserve)).unwrap_or(mon.bottom);
+        if let Ok(h) = window.hwnd() {
+            appbar::reserve(h.0 as isize, mon, reserve, edge);
+        }
         let _ = window.set_size(PhysicalSize::new(width, height));
-        let _ = window.set_position(PhysicalPosition::new(mon.left, bottom - height as i32));
+        let _ = window.set_position(PhysicalPosition::new(x, y));
         if let Ok(h) = window.hwnd() {
             let hwnd = h.0 as isize;
-            let _ = window.run_on_main_thread(move || appbar::pin_to_bottom(hwnd));
+            let _ = window.run_on_main_thread(move || appbar::pin_to_edge(hwnd));
         }
     }
     // Remove windows for monitors that went away.

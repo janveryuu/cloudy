@@ -180,4 +180,9 @@ export const zh: Record<StringKey, string> = {
   "add.added": "已将 {name} 添加到程序坞。",
   "launcher.sound": "声音",
   "launcher.mute": "静音",
+  "launcher.brightness": "显示器",
+  "dock.position": "在屏幕上的位置",
+  "dock.posLeft": "左侧",
+  "dock.posBottom": "底部",
+  "dock.posRight": "右侧",
 };

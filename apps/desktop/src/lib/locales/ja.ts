@@ -180,4 +180,9 @@ export const ja: Record<StringKey, string> = {
   "add.added": "{name} を Dock に追加しました。",
   "launcher.sound": "サウンド",
   "launcher.mute": "消音",
+  "launcher.brightness": "ディスプレイ",
+  "dock.position": "画面上の位置",
+  "dock.posLeft": "左",
+  "dock.posBottom": "下",
+  "dock.posRight": "右",
 };

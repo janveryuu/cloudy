@@ -73,6 +73,11 @@ export class DockEngine {
     this.draw();
   }
 
+  setSide(side: number) {
+    this.renderer?.setSide(side);
+    this.draw();
+  }
+
   setBackdrop(px: Uint8Array, w: number, h: number) {
     this.renderer?.setBackdrop(px, w, h);
     this.draw();

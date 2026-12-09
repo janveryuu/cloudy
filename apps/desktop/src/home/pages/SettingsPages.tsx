@@ -195,6 +195,20 @@ function DockCard() {
             <ToggleRow title={t("dock.genie")} body={t("dock.genieNote")} on={settings["dock.genie"] !== "0"} onChange={flip("dock.genie")} />
             <ToggleRow title={t("dock.bulge")} body={t("dock.bulgeNote")} on={settings["dock.bulge"] !== "0"} onChange={flip("dock.bulge")} />
             <div className="flex items-center gap-3 py-3">
+              <p className="min-w-0 flex-1 text-[0.93rem] font-bold">{t("dock.position")}</p>
+              <Segmented
+                size="sm"
+                label={t("dock.position")}
+                value={settings["dock.position"] === "left" || settings["dock.position"] === "right" ? settings["dock.position"] : "bottom"}
+                onChange={(m) => set("dock.position", m)}
+                options={[
+                  { id: "left", label: t("dock.posLeft") },
+                  { id: "bottom", label: t("dock.posBottom") },
+                  { id: "right", label: t("dock.posRight") },
+                ]}
+              />
+            </div>
+            <div className="flex items-center gap-3 py-3">
               <p className="min-w-0 flex-1 text-[0.93rem] font-bold">{t("dock.showOn")}</p>
               <Segmented
                 size="sm"

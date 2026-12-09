@@ -63,6 +63,10 @@ uniform vec2 uWallA;
 uniform vec2 uWallB;
 uniform float uTile;
 uniform vec3 uBg;
+// Dock on a side edge: the shape is drawn in a turned frame (see orient.ts),
+// but the wallpaper/backdrop is mapped in real window space.
+uniform float uSide;
+uniform float uLh;
 out vec4 o;
 
 float sdBox(vec2 p, vec2 c, vec2 h, float r) {
@@ -95,7 +99,8 @@ float hash(vec2 p) {
   return fract(p.x * p.y);
 }
 vec3 wall(vec2 p, float bias) {
-  vec2 uv = p * uWallA + uWallB;
+  vec2 w = uSide > 1.5 ? vec2(p.y, p.x) : uSide > 0.5 ? vec2(uLh - p.y, p.x) : p;
+  vec2 uv = w * uWallA + uWallB;
   if (uTile > 0.5) uv = fract(uv);
   bool outside = uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0;
   vec3 col = texture(uWall, uv, bias).rgb;
@@ -181,7 +186,9 @@ type Uniforms = Record<
   | "uWallA"
   | "uWallB"
   | "uTile"
-  | "uBg",
+  | "uBg"
+  | "uSide"
+  | "uLh",
   WebGLUniformLocation | null
 >;
 
@@ -195,6 +202,8 @@ export class LiquidShape {
   private mapping: WallMapping = { a: [0, 0], b: [0, 0], tile: false, bg: [0.5, 0.5, 0.5] };
   private lost = false;
   private last: ShapeState | null = null;
+  /** 0 bottom, 1 left, 2 right (see orient.ts). */
+  private side = 0;
   private readonly onLost = (e: Event) => {
     e.preventDefault();
     this.lost = true;
@@ -241,7 +250,7 @@ export class LiquidShape {
     const loc = gl.getAttribLocation(program, "aPos");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const names = ["uRes", "uDpr", "uRect", "uRadius", "uBump", "uFill", "uGlass", "uHighlight", "uShadow", "uWall", "uHasWall", "uWallA", "uWallB", "uTile", "uBg"] as const;
+    const names = ["uRes", "uDpr", "uRect", "uRadius", "uBump", "uFill", "uGlass", "uHighlight", "uShadow", "uWall", "uHasWall", "uWallA", "uWallB", "uTile", "uBg", "uSide", "uLh"] as const;
     this.uniforms = Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(program, n)])) as Uniforms;
     this.texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -283,14 +292,20 @@ export class LiquidShape {
     }
   }
 
+  setSide(side: number) {
+    this.side = side;
+  }
+
   /** Live screen strip behind the dock (RGBA rows), covering the whole canvas. */
   setBackdrop(px: Uint8Array, w: number, h: number) {
     const gl = this.gl;
     if (!gl || !this.texture) return;
     this.bitmap?.close();
     this.bitmap = null;
-    const cw = Math.max(1, this.canvas.clientWidth);
-    const ch = Math.max(1, this.canvas.clientHeight);
+    // The capture covers the real window; a turned canvas has its sides swapped.
+    const turned = this.side !== 0;
+    const cw = Math.max(1, turned ? this.canvas.clientHeight : this.canvas.clientWidth);
+    const ch = Math.max(1, turned ? this.canvas.clientWidth : this.canvas.clientHeight);
     this.mapping = { a: [1 / cw, 1 / ch], b: [0, 0], tile: false, bg: this.mapping.bg };
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -334,6 +349,8 @@ export class LiquidShape {
     gl.uniform2f(u.uWallB, this.mapping.b[0], this.mapping.b[1]);
     gl.uniform1f(u.uTile, this.mapping.tile ? 1 : 0);
     gl.uniform3f(u.uBg, this.mapping.bg[0], this.mapping.bg[1], this.mapping.bg[2]);
+    gl.uniform1f(u.uSide, this.side);
+    gl.uniform1f(u.uLh, this.canvas.clientHeight);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

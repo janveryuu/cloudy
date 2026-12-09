@@ -161,6 +161,8 @@ pub fn run() {
             dock::player::miniplayer_redock,
             dock::player::miniplayer_set_visible,
             dock::quick::dock_radios,
+            dock::brightness::dock_brightness,
+            dock::brightness::dock_brightness_set,
             dock::quick::dock_radio_set,
             dock::quick::dock_power,
             dock::genie::genie_ready,

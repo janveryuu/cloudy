@@ -41,7 +41,7 @@ pub fn start(app: tauri::AppHandle<tauri::Wry>) {
             while let Ok(a) = rx.recv() {
                 match a {
                     Action::OpenMenu => {
-                        let _ = super::launcher::toggle(&app, None, 0.0);
+                        let _ = super::launcher::toggle(&app, None, None);
                     }
                     Action::HideMenu => super::launcher::launcher_hide(app.clone()),
                 }
