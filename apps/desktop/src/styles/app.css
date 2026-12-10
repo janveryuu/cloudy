@@ -160,3 +160,9 @@ html[data-acrylic="on"] .menu-frame {
 }
 
 
+
+/* Island settings list: a thin scrollbar that appears only while it scrolls. */
+.island-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--island-text) 25%, transparent) transparent;
+}

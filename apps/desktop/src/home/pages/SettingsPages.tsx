@@ -9,7 +9,7 @@ import { DesktopPicker, HueChooser, useDesktopSetup } from "../pickers";
 import { Card, CardTitle, PageHeader, Segmented, ToggleRow } from "../ui";
 import { DOCK_THEMES } from "../../dock/themes";
 import { DockPreview } from "../../windows/MenuWindow";
-import { ISLAND_MATERIALS, ISLAND_SKINS, resolveLook, skinVars } from "../../island/skins";
+import { ISLAND_EXTRAS, ISLAND_MATERIALS, ISLAND_SKINS, resolveLook, skinVars } from "../../island/skins";
 import type { IslandColor } from "../../lib/settings";
 
 const LOOKS: { id: HomeLook; label: string; icon: typeof Sun }[] = [
@@ -153,18 +153,6 @@ function IslandCard() {
   );
 }
 
-const ISLAND_EXTRAS = [
-  { key: "island.pet", title: "Pet in the island", body: "Your pet peeks out of the island while your agents work." },
-  { key: "island.hud", title: "Volume and brightness", body: "Show them in the island instead of Windows' pop-up." },
-  { key: "island.privacy", title: "Mic and camera dots", body: "An orange dot for the microphone, green for the camera, and which app." },
-  { key: "island.power", title: "Charging", body: "A quick note when you plug in, unplug, or the battery is full." },
-  { key: "island.downloads", title: "Finished downloads", body: "Point at the island to grab the file and drag it anywhere." },
-  {
-    key: "island.notifications",
-    title: "Notifications",
-    body: "Show Windows notifications in the island. Cloudy reads them on this PC only and never sends them anywhere.",
-  },
-] as const;
 
 /** Dock settings, mirrored from the pet menu (same keys, live in both). */
 function DockCard() {
