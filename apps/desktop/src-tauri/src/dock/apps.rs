@@ -273,6 +273,15 @@ pub fn list_pins(conn: &Connection) -> Vec<Pin> {
 }
 
 fn insert_pin(conn: &Connection, name: &str, path: &str, exe: &str, aumid: &str) -> rusqlite::Result<()> {
+    // Already on the dock (same shortcut, or same packaged app): nothing to add.
+    let dup: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM dock_pins WHERE lower(path) = lower(?1) OR (?2 <> '' AND lower(aumid) = lower(?2)))",
+        rusqlite::params![path, aumid],
+        |r| r.get(0),
+    )?;
+    if dup {
+        return Ok(());
+    }
     let pos: i64 = conn.query_row("SELECT COALESCE(MAX(pos), -1) + 1 FROM dock_pins", [], |r| r.get(0))?;
     conn.execute(
         "INSERT INTO dock_pins (pos, name, path, exe, aumid) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -281,11 +290,20 @@ fn insert_pin(conn: &Connection, name: &str, path: &str, exe: &str, aumid: &str)
     Ok(())
 }
 
+/// Drop repeated pins (same shortcut), keeping the first of each.
+fn dedupe_pins(conn: &Connection) -> rusqlite::Result<usize> {
+    conn.execute("DELETE FROM dock_pins WHERE id NOT IN (SELECT MIN(id) FROM dock_pins GROUP BY lower(path))", [])
+}
+
 /// First run: copy the user's current taskbar pins so the dock feels like home.
 pub fn seed_pins<R: Runtime>(app: &AppHandle<R>) {
     let Some(store) = app.try_state::<Store>() else { return };
     let Ok(conn) = store.0.lock() else { return };
-    if crate::store::get_setting(&conn, "dock.seeded").as_deref() == Some("1") {
+    let _ = dedupe_pins(&conn);
+    let has_pins = conn.query_row("SELECT EXISTS(SELECT 1 FROM dock_pins)", [], |r| r.get::<_, bool>(0)).unwrap_or(true);
+    // Seed once, and never on top of pins the user already has (the flag can be lost with settings).
+    if has_pins || crate::store::get_setting(&conn, "dock.seeded").as_deref() == Some("1") {
+        let _ = crate::store::set_setting(&conn, "dock.seeded", "1");
         return;
     }
     let mut pins = platform::taskbar_pins();
@@ -1040,6 +1058,23 @@ pub fn encode_png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pins_never_repeat() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(MIGRATION).unwrap();
+        for _ in 0..3 {
+            for (n, p, a) in [("Explorer", "x/File Explorer.lnk", "Microsoft.Windows.Explorer"), ("Chrome", "x/Google Chrome.lnk", "Chrome")] {
+                c.execute("INSERT INTO dock_pins (pos, name, path, aumid) VALUES (0, ?1, ?2, ?3)", rusqlite::params![n, p, a]).unwrap();
+            }
+        }
+        assert_eq!(dedupe_pins(&c).unwrap(), 4);
+        insert_pin(&c, "Chrome", "X/GOOGLE CHROME.lnk", "", "").unwrap();
+        insert_pin(&c, "Chrome 2", "y.lnk", "", "chrome").unwrap();
+        insert_pin(&c, "Code", "code.lnk", "", "").unwrap();
+        let names: Vec<String> = list_pins(&c).into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["Explorer", "Chrome", "Code"]);
+    }
 
     fn win(h: isize, exe: &str, aumid: &str) -> RawWin {
         RawWin { hwnd: h, title: format!("w{h}"), minimized: false, exe: exe.into(), aumid: aumid.into() }

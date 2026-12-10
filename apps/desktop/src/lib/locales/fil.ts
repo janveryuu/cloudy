@@ -184,5 +184,8 @@ export const fil: Record<StringKey, string> = {
   "dock.position": "Posisyon sa screen",
   "dock.posLeft": "Kaliwa",
   "dock.posBottom": "Ibaba",
+  "dock.layout": "Ayos",
+  "dock.layoutBar": "Buong bar",
+  "dock.layoutMac": "Mga icon lang",
   "dock.posRight": "Kanan",
 };

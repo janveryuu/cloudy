@@ -68,6 +68,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("dock.maxApps", "0"),
     ("dock.magnify", "1"),
     ("dock.position", "bottom"),
+    ("dock.layout", "bar"),
 ];
 
 /// Keys the core writes but the UI may only read.
@@ -185,6 +186,7 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "dock.theme" => Some(DOCK_THEME_IDS),
         "dock.monitors" => Some(&["all", "primary"]),
         "dock.position" => Some(&["bottom", "left", "right"]),
+        "dock.layout" => Some(&["bar", "mac"]),
         "dock.maxApps" => Some(&["0", "4", "6", "8", "10", "12", "16"]),
         "dock.startFit" => Some(&["fill", "whole"]),
         _ => None,

@@ -184,5 +184,8 @@ export const ar: Record<StringKey, string> = {
   "dock.position": "الموضع على الشاشة",
   "dock.posLeft": "اليسار",
   "dock.posBottom": "الأسفل",
+  "dock.layout": "التخطيط",
+  "dock.layoutBar": "شريط كامل",
+  "dock.layoutMac": "أيقونات فقط",
   "dock.posRight": "اليمين",
 };

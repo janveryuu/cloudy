@@ -184,5 +184,8 @@ export const ko: Record<StringKey, string> = {
   "dock.position": "화면상의 위치",
   "dock.posLeft": "왼쪽",
   "dock.posBottom": "아래",
+  "dock.layout": "레이아웃",
+  "dock.layoutBar": "전체 바",
+  "dock.layoutMac": "아이콘만",
   "dock.posRight": "오른쪽",
 };

@@ -212,7 +212,9 @@ function IdleRow({ pet }: { pet: PillPet | null }) {
   const now = useMinuteClock();
   const day = now.toLocaleDateString(undefined, { weekday: "short" });
   const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const showStats = settings["dock.enabled"] === "1" && stats;
+  // The full bar shows its own clock and stats; the icons-only dock leaves them to the island.
+  const iconsOnly = settings["dock.layout"] === "mac" || (settings["dock.position"] ?? "bottom") !== "bottom";
+  const showStats = settings["dock.enabled"] === "1" && iconsOnly && stats;
   return (
     <Row>
       {pet && (

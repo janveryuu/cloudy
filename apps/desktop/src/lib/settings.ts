@@ -67,6 +67,7 @@ export interface Settings {
   "dock.maxApps": string;
   "dock.magnify": string;
   "dock.position": string;
+  "dock.layout": string;
 }
 
 export type AppMode = "both" | "pet" | "island";
@@ -143,6 +144,7 @@ const DEFAULTS: Settings = {
   "dock.maxApps": "0",
   "dock.magnify": "1",
   "dock.position": "bottom",
+  "dock.layout": "bar",
 };
 
 /** User settings from the core, live across windows. */
