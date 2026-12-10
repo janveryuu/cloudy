@@ -7,7 +7,11 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct AppVolume {
     pub pid: u32,
+    /// Every process of this app with a session (Discord, browsers run several).
+    pub pids: Vec<u32>,
     pub name: String,
+    /// Full exe path, for its icon.
+    pub exe: String,
     /// 0.0..=1.0
     pub volume: f32,
     pub muted: bool,
@@ -27,7 +31,7 @@ pub struct MixerState {
 #[serde(tag = "target", rename_all = "kebab-case")]
 pub enum MixerChange {
     Master { volume: Option<f32>, muted: Option<bool> },
-    App { pid: u32, volume: Option<f32>, muted: Option<bool> },
+    App { pids: Vec<u32>, volume: Option<f32>, muted: Option<bool> },
     Mic { muted: bool },
 }
 
@@ -51,6 +55,11 @@ pub async fn mixer_set(change: MixerChange) -> Result<MixerState, String> {
 /// Apply a change from the core (dock volume pill).
 pub fn apply(change: MixerChange) -> Result<(), String> {
     platform::apply(change)
+}
+
+/// Apps recording from any microphone right now (active capture sessions).
+pub fn recording_apps() -> Vec<String> {
+    platform::recording_apps()
 }
 
 /// Master volume (0..=1) and mute of the default output, if any.
@@ -130,6 +139,12 @@ mod platform {
     }
 
     fn process_stem(pid: u32) -> Option<String> {
+        let path = process_path(pid)?;
+        let file = path.rsplit('\\').next()?.to_owned();
+        Some(file.trim_end_matches(".exe").trim_end_matches(".EXE").to_owned())
+    }
+
+    fn process_path(pid: u32) -> Option<String> {
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             let mut buf = [0u16; 520];
@@ -177,18 +192,27 @@ mod platform {
         let master = unsafe { ep.GetMasterVolumeLevelScalar() }.unwrap_or(0.0);
         let muted = unsafe { ep.GetMute() }.map(|b| b.as_bool()).unwrap_or(false);
 
-        // Several sessions can belong to one app (e.g. browser tabs): merge by pid.
-        let mut by_pid: HashMap<u32, AppVolume> = HashMap::new();
+        // Several sessions and processes can belong to one app (browser tabs,
+        // Discord's helpers): merge them by exe so each app shows once.
+        let mut by_exe: HashMap<String, AppVolume> = HashMap::new();
         for_each_session(&dev, |pid, vol| unsafe {
-            let entry = by_pid.entry(pid).or_insert_with(|| AppVolume {
+            let exe = process_path(pid).unwrap_or_else(|| format!("pid:{pid}"));
+            let (v, m) = (vol.GetMasterVolume().unwrap_or(1.0), vol.GetMute().map(|b| b.as_bool()).unwrap_or(false));
+            let entry = by_exe.entry(exe.to_ascii_lowercase()).or_insert_with(|| AppVolume {
                 pid,
+                pids: Vec::new(),
                 name: process_stem(pid).map(|s| pretty_name(&s)).unwrap_or_else(|| "App".into()),
-                volume: vol.GetMasterVolume().unwrap_or(1.0),
-                muted: vol.GetMute().map(|b| b.as_bool()).unwrap_or(false),
+                exe: exe.clone(),
+                volume: v,
+                muted: m,
             });
-            entry.volume = entry.volume.max(vol.GetMasterVolume().unwrap_or(entry.volume));
+            if !entry.pids.contains(&pid) {
+                entry.pids.push(pid);
+            }
+            entry.volume = entry.volume.max(v);
+            entry.muted &= m;
         })?;
-        let mut apps: Vec<AppVolume> = by_pid.into_values().collect();
+        let mut apps: Vec<AppVolume> = by_exe.into_values().collect();
         apps.sort_by(|a, b| a.name.cmp(&b.name));
 
         let mic_muted = unsafe {
@@ -201,6 +225,39 @@ mod platform {
         };
 
         Ok(MixerState { device: device_name(&dev), master, muted, mic_muted, apps })
+    }
+
+    pub fn recording_apps() -> Vec<String> {
+        use windows::Win32::Media::Audio::{AudioSessionStateActive, DEVICE_STATE_ACTIVE};
+        init();
+        let mut out: Vec<String> = Vec::new();
+        let Ok(e) = enumerator() else { return out };
+        // SAFETY: COM calls on interfaces owned by this scope.
+        unsafe {
+            let Ok(devices) = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return out };
+            for i in 0..devices.GetCount().unwrap_or(0) {
+                let Ok(dev) = devices.Item(i) else { continue };
+                let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+                let Ok(list) = mgr.GetSessionEnumerator() else { continue };
+                for j in 0..list.GetCount().unwrap_or(0) {
+                    let Ok(ctl) = list.GetSession(j) else { continue };
+                    if ctl.GetState().map(|s| s != AudioSessionStateActive).unwrap_or(true) {
+                        continue;
+                    }
+                    let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+                    let pid = ctl2.GetProcessId().unwrap_or(0);
+                    if pid == 0 || pid == std::process::id() {
+                        continue;
+                    }
+                    let name = process_stem(pid).map(|s| pretty_name(&s)).unwrap_or_else(|| "An app".into());
+                    if !out.contains(&name) {
+                        out.push(name);
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
     }
 
     /// Master volume and mute only: cheap enough to sample every second.
@@ -227,10 +284,10 @@ mod platform {
                         ep.SetMute(m, std::ptr::null()).map_err(|e| e.to_string())?;
                     }
                 }
-                MixerChange::App { pid, volume, muted } => {
+                MixerChange::App { pids, volume, muted } => {
                     let dev = output()?;
                     for_each_session(&dev, |p, vol| {
-                        if p == pid {
+                        if pids.contains(&p) {
                             if let Some(v) = volume {
                                 let _ = vol.SetMasterVolume(clamp(v), std::ptr::null());
                             }
@@ -256,6 +313,9 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     use super::{MixerChange, MixerState};
+    pub fn recording_apps() -> Vec<String> {
+        vec![]
+    }
     pub fn read() -> Result<MixerState, String> {
         Err("The volume mixer isn't available on this platform yet.".into())
     }

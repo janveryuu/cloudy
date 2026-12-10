@@ -9,7 +9,7 @@ import { DesktopPicker, HueChooser, useDesktopSetup } from "../pickers";
 import { Card, CardTitle, PageHeader, Segmented, ToggleRow } from "../ui";
 import { DOCK_THEMES } from "../../dock/themes";
 import { DockPreview } from "../../windows/MenuWindow";
-import { ISLAND_MATERIALS, ISLAND_SKINS, resolveSkin, skinVars } from "../../island/skins";
+import { ISLAND_MATERIALS, ISLAND_SKINS, resolveLook, skinVars } from "../../island/skins";
 import type { IslandColor } from "../../lib/settings";
 
 const LOOKS: { id: HomeLook; label: string; icon: typeof Sun }[] = [
@@ -102,22 +102,22 @@ export function AppearancePage() {
 function IslandCard() {
   const [settings, set] = useSettings();
   const material = settings["island.material"];
-  const colors: { id: IslandColor; label: string }[] = [{ id: "auto", label: "Auto" }, ...ISLAND_SKINS.map((s) => ({ id: s.id, label: s.label }))];
+  const colors: { id: IslandColor; label: string }[] = [{ id: "auto", label: "Auto" }, { id: "dock", label: "Match dock" }, ...ISLAND_SKINS.map((s) => ({ id: s.id, label: s.label }))];
   const dark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
   return (
     <Card labelledBy="island-h">
       <CardTitle id="island-h">Island</CardTitle>
-      <p className="-mt-1 mb-3 text-[0.8rem] text-muted">The notch at the top of your screen. Glass lets your desktop tint through.</p>
+      <p className="-mt-1 mb-3 text-[0.8rem] text-muted">The notch at the top of your screen. Glass shows your desktop live, frosted. Right-click the island to change its look there too.</p>
       <Segmented
         label="Island material"
         value={material}
         onChange={(m) => set("island.material", m)}
         options={ISLAND_MATERIALS.map((m) => ({ id: m.id, label: m.label }))}
       />
-      <div role="radiogroup" aria-label="Island colour" className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-7">
+      <div role="radiogroup" aria-label="Island colour" className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-8">
         {colors.map((c) => {
           const on = settings["island.color"] === c.id;
-          const skin = resolveSkin(c.id, dark);
+          const { skin, material: look } = resolveLook(c.id, material, dark, settings["dock.theme"]);
           return (
             <button
               key={c.id}
@@ -130,7 +130,7 @@ function IslandCard() {
               <span aria-hidden className="grid h-14 place-items-start justify-center overflow-hidden rounded-[10px] bg-[linear-gradient(135deg,#7aa7ff,#c7a2ff_55%,#ffc7a8)]">
                 <span
                   className="mt-0 flex h-5 w-[84px] items-center gap-1.5 rounded-b-[10px] px-2 shadow-[inset_0_0_0_1px_var(--island-ring)]"
-                  style={{ ...skinVars(skin, material), background: "var(--island-sheen), var(--island)" }}
+                  style={{ ...skinVars(skin, look), background: "var(--island-sheen), var(--island)", backdropFilter: look === "glass" ? "blur(6px)" : undefined }}
                 >
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: skin.accent }} />
                   <span className="h-1 flex-1 rounded-full opacity-70" style={{ background: skin.text }} />
@@ -144,9 +144,27 @@ function IslandCard() {
           );
         })}
       </div>
+      <div className="mt-4 flex flex-col gap-1">
+        {ISLAND_EXTRAS.map((x) => (
+          <ToggleRow key={x.key} title={x.title} body={x.body} on={settings[x.key] === "1"} onChange={(on) => set(x.key, on ? "1" : "0")} />
+        ))}
+      </div>
     </Card>
   );
 }
+
+const ISLAND_EXTRAS = [
+  { key: "island.pet", title: "Pet in the island", body: "Your pet peeks out of the island while your agents work." },
+  { key: "island.hud", title: "Volume and brightness", body: "Show them in the island instead of Windows' pop-up." },
+  { key: "island.privacy", title: "Mic and camera dots", body: "An orange dot for the microphone, green for the camera, and which app." },
+  { key: "island.power", title: "Charging", body: "A quick note when you plug in, unplug, or the battery is full." },
+  { key: "island.downloads", title: "Finished downloads", body: "Point at the island to grab the file and drag it anywhere." },
+  {
+    key: "island.notifications",
+    title: "Notifications",
+    body: "Show Windows notifications in the island. Cloudy reads them on this PC only and never sends them anywhere.",
+  },
+] as const;
 
 /** Dock settings, mirrored from the pet menu (same keys, live in both). */
 function DockCard() {
@@ -191,7 +209,22 @@ function DockCard() {
           <div className="mt-3 divide-y divide-[var(--border)]">
             <ToggleRow title={t("dock.autohide")} body={t("dock.autohideNote")} on={settings["dock.autohide"] === "1"} onChange={flip("dock.autohide")} />
             <ToggleRow title={t("dock.winkey")} body={t("dock.winkeyNote")} on={settings["dock.winkey"] !== "0"} onChange={flip("dock.winkey")} />
-            <ToggleRow title={t("dock.magnify")} body={t("dock.magnifyNote")} on={settings["dock.magnify"] !== "0"} onChange={flip("dock.magnify")} />
+            <div className="flex items-center gap-3 py-3">
+              <p className="min-w-0 flex-1 text-[0.93rem] font-bold">{t("dock.layout")}</p>
+              <Segmented
+                size="sm"
+                label={t("dock.layout")}
+                value={settings["dock.layout"] === "mac" ? "mac" : "bar"}
+                onChange={(m) => set("dock.layout", m)}
+                options={[
+                  { id: "bar", label: t("dock.layoutBar") },
+                  { id: "mac", label: t("dock.layoutMac") },
+                ]}
+              />
+            </div>
+            {settings["dock.layout"] === "mac" && (
+              <ToggleRow title={t("dock.magnify")} body={t("dock.magnifyNote")} on={settings["dock.magnify"] !== "0"} onChange={flip("dock.magnify")} />
+            )}
             <ToggleRow title={t("dock.genie")} body={t("dock.genieNote")} on={settings["dock.genie"] !== "0"} onChange={flip("dock.genie")} />
             <ToggleRow title={t("dock.bulge")} body={t("dock.bulgeNote")} on={settings["dock.bulge"] !== "0"} onChange={flip("dock.bulge")} />
             <div className="flex items-center gap-3 py-3">

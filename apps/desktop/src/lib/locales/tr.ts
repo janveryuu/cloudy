@@ -184,5 +184,8 @@ export const tr: Record<StringKey, string> = {
   "dock.position": "Ekrandaki konum",
   "dock.posLeft": "Sol",
   "dock.posBottom": "Alt",
+  "dock.layout": "Düzen",
+  "dock.layoutBar": "Tam çubuk",
+  "dock.layoutMac": "Yalnızca simgeler",
   "dock.posRight": "Sağ",
 };

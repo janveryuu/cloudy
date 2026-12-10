@@ -31,17 +31,26 @@ pub fn place_notch<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Called after a drag ends, or to force a mode. Returns the resulting mode.
+/// Float at the centre lane, `pill_top` CSS px below the top edge (clamped to the band).
+pub fn place_floating<R: Runtime>(window: &WebviewWindow<R>, pill_top: f64) -> tauri::Result<()> {
+    let Some(m) = monitor_of(window)? else { return Ok(()) };
+    let scale = m.scale_factor();
+    let size = window.outer_size()?;
+    let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
+    let top = pill_top.clamp(FLOAT_MIN, FLOAT_MAX) - FLOAT_TOP;
+    window.set_position(PhysicalPosition::new(x, m.position().y + (top * scale).round() as i32))?;
+    Ok(())
+}
+
+/// Force a mode (or decide from where it sits). Returns the resulting mode.
 #[tauri::command(async)]
 pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Result<IslandMode, String> {
     let resolved = match mode {
         Some(m) => m,
         None => {
-            // Decide from where it was dropped.
             let pos = window.outer_position().map_err(|e| e.to_string())?;
             let m = monitor_of(&window).map_err(|e| e.to_string())?.ok_or("no monitor")?;
-            let scale = m.scale_factor();
-            let from_top = (pos.y - m.position().y) as f64 / scale;
+            let from_top = (pos.y - m.position().y) as f64 / m.scale_factor();
             if from_top <= SNAP_DISTANCE {
                 IslandMode::Notch
             } else {
@@ -49,9 +58,11 @@ pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Resul
             }
         }
     };
-    if resolved == IslandMode::Notch {
-        place_notch(&window).map_err(|e| e.to_string())?;
+    match resolved {
+        IslandMode::Notch => place_notch(&window),
+        IslandMode::Floating => place_floating(&window, FLOAT_REST),
     }
+    .map_err(|e| e.to_string())?;
     Ok(resolved)
 }
 
@@ -59,13 +70,18 @@ pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Resul
 const BREAK_PULL: f64 = 64.0;
 /// Floating island's shape top inside its window (matches FLOAT_TOP in the UI).
 const FLOAT_TOP: f64 = 10.0;
-/// Gap kept between the island and the screen edges.
-const EDGE_MARGIN: f64 = 12.0;
-/// How far past an edge the island gives before it stops (rubber band).
+/// The floating pill lives in a short lane at the top centre (CSS px from
+/// the top edge to the pill's top), like Navisle: never wandering the screen.
+const FLOAT_MIN: f64 = 8.0;
+const FLOAT_MAX: f64 = 96.0;
+/// Where a freshly floated island rests.
+const FLOAT_REST: f64 = 22.0;
+/// How far past the lane the pill gives before it stops (rubber band).
 const EDGE_GIVE: f64 = 22.0;
-/// Home zone: drag the pill this close to the top centre and it docks.
-const HOME_Y: f64 = 40.0;
-const HOME_X: f64 = 150.0;
+/// Drop the pill above this and it docks back into the notch.
+const HOME_Y: f64 = FLOAT_MIN + 6.0;
+/// An upward flick faster than this (CSS px per second) sends it home.
+const FLICK_UP: f64 = 900.0;
 
 /// Rubber band: follows 1:1 at first, then resists, never passing `limit`.
 fn rubber(x: f64, limit: f64) -> f64 {
@@ -87,16 +103,6 @@ fn soft_clamp(v: f64, lo: f64, hi: f64, give: f64) -> f64 {
     }
 }
 
-/// The part of the window (CSS px) that must stay on screen: the island
-/// at its largest, so it always opens fully visible wherever it floats.
-#[derive(Debug, Clone, Copy, Deserialize)]
-pub struct Reach {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
 #[derive(Clone, Serialize, PartialEq)]
 struct DragEvent {
     /// Downward pull while still docked (CSS px, rubber-banded).
@@ -108,38 +114,32 @@ struct DragEvent {
     home: bool,
 }
 
-/// x, y, width, height in physical px.
-type Rect = (i32, i32, i32, i32);
-
-/// The monitor under a point: (monitor rect, work area, scale).
-fn screen_at<R: Runtime>(w: &WebviewWindow<R>, x: f64, y: f64) -> Option<(Rect, Rect, f64)> {
-    let m = w.monitor_from_point(x, y).ok().flatten().or_else(|| monitor_of(w).ok().flatten())?;
-    let wa = m.work_area();
-    Some((
-        (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32),
-        (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32),
-        m.scale_factor(),
-    ))
-}
-
 /// Drive a drag from the core until the mouse button is released: the notch
-/// stretches and breaks free, the floating island stays on screen with a
-/// rubber-band edge, and the top centre pulls it home. Returns the new mode.
+/// stretches and breaks free, the floating pill slides up and down its lane
+/// at the top centre with a rubber-band edge, and a drop or flick at the top
+/// sends it home. Returns the new mode.
 #[tauri::command(async)]
-pub fn island_drag(window: WebviewWindow, mode: IslandMode, reach: Reach) -> Result<IslandMode, String> {
+pub fn island_drag(window: WebviewWindow, mode: IslandMode) -> Result<IslandMode, String> {
     use crate::pet_window::{button_held, cursor_position, move_window};
     use tauri::{Emitter, EventTarget};
+    use std::time::{Duration, Instant};
     let app = tauri::Manager::app_handle(&window).clone();
     let start = cursor_position(&app).ok_or("no cursor")?;
     let pos = window.outer_position().map_err(|e| e.to_string())?;
-    let win_w = window.outer_size().map_err(|e| e.to_string())?.width as f64;
-    let (mut mon, mut wa, mut scale) = screen_at(&window, start.0, start.1).ok_or("no monitor")?;
+    // The lane belongs to the display the island is on; it never hops screens.
+    let m = monitor_of(&window).map_err(|e| e.to_string())?.ok_or("no monitor")?;
+    let scale = m.scale_factor();
+    let my = m.position().y as f64;
+    let x = m.position().x + (m.size().width as i32 - window.outer_size().map_err(|e| e.to_string())?.width as i32) / 2;
     let mut floating = mode == IslandMode::Floating;
-    // Cursor offset inside the window; the shape sits FLOAT_TOP lower once floating.
-    let mut grab = (start.0 - pos.x as f64, start.1 - pos.y as f64 + if floating { 0.0 } else { FLOAT_TOP * scale });
+    // Pill top (CSS px from the screen top) when the drag began.
+    let mut origin = if floating { (pos.y as f64 - my) / scale + FLOAT_TOP } else { 0.0 };
+    let mut anchor = start.1;
     let mut last: Option<DragEvent> = None;
-    let mut at = (pos.x as f64, pos.y as f64);
+    let mut top = origin;
     let mut home = false;
+    // Recent (time, pill top) samples for the release velocity.
+    let mut trail: std::collections::VecDeque<(Instant, f64)> = Default::default();
     let emit = |ev: DragEvent, last: &mut Option<DragEvent>| {
         if last.as_ref() != Some(&ev) {
             let _ = app.emit_to(EventTarget::webview_window(ISLAND_LABEL), "island://drag", ev.clone());
@@ -147,7 +147,7 @@ pub fn island_drag(window: WebviewWindow, mode: IslandMode, reach: Reach) -> Res
         }
     };
     loop {
-        std::thread::sleep(std::time::Duration::from_millis(8));
+        std::thread::sleep(Duration::from_millis(8));
         // Check after the sleep so a release never moves the island to a stale spot.
         if !button_held() {
             break;
@@ -161,56 +161,46 @@ pub fn island_drag(window: WebviewWindow, mode: IslandMode, reach: Reach) -> Res
                 emit(DragEvent { stretch, lean, floating: false, home: false }, &mut last);
                 continue;
             }
+            // Broke free: the pill appears at rest and follows from here.
             floating = true;
-            grab.0 = grab.0.clamp(reach.x * scale, (reach.x + reach.width) * scale);
+            origin = FLOAT_REST;
+            anchor = c.1;
         }
-        // Follow the monitor under the cursor (only ask when it leaves this one).
-        let (mx, my, mw, mh) = mon;
-        if (c.0 as i32) < mx || (c.0 as i32) >= mx + mw || (c.1 as i32) < my || (c.1 as i32) >= my + mh {
-            if let Some(s) = screen_at(&window, c.0, c.1) {
-                (mon, wa, scale) = s;
-            }
+        top = soft_clamp(origin + (c.1 - anchor) / scale, FLOAT_MIN, FLOAT_MAX, EDGE_GIVE);
+        let now = Instant::now();
+        trail.push_back((now, top));
+        while trail.len() > 2 && now.duration_since(trail[0].0) > Duration::from_millis(90) {
+            trail.pop_front();
         }
-        let (mx, my, mw, _) = mon;
-        let (ax, ay, aw, ah) = wa;
-        let (tx, ty) = (c.0 - grab.0, c.1 - grab.1);
-        let m = EDGE_MARGIN * scale;
-        let give = EDGE_GIVE * scale;
-        let x = soft_clamp(tx, ax as f64 + m - reach.x * scale, (ax + aw) as f64 - m - (reach.x + reach.width) * scale, give);
-        let y = soft_clamp(
-            ty,
-            my as f64 + 6.0 * scale - FLOAT_TOP * scale,
-            (ay + ah) as f64 - m - (reach.y + reach.height) * scale,
-            give,
-        );
-        let pill_top = (y - my as f64) / scale + FLOAT_TOP;
-        let centre = (x + win_w / 2.0 - (mx as f64 + mw as f64 / 2.0)) / scale;
-        home = pill_top < HOME_Y && centre.abs() < HOME_X;
-        at = if home { (mx as f64 + (mw as f64 - win_w) / 2.0, my as f64) } else { (x, y) };
-        move_window(&window, at.0.round() as i32, at.1.round() as i32);
+        home = top < HOME_Y;
+        let y = if home { my } else { my + (top - FLOAT_TOP) * scale };
+        move_window(&window, x, y.round() as i32);
         emit(DragEvent { stretch: 0.0, lean: 0.0, floating: !home, home }, &mut last);
     }
     if !floating {
         emit(DragEvent { stretch: 0.0, lean: 0.0, floating: false, home: false }, &mut last);
         return Ok(IslandMode::Notch);
     }
-    if home {
+    if home || flicked_up(&trail) {
         place_notch(&window).map_err(|e| e.to_string())?;
         return Ok(IslandMode::Notch);
     }
-    // Settle any rubber-band overshoot back inside the edges.
-    let (ax, ay, aw, ah) = wa;
-    let m = EDGE_MARGIN * scale;
-    let (my, sh) = (mon.1 as f64, scale);
-    let x = at.0.clamp(ax as f64 + m - reach.x * sh, ((ax + aw) as f64 - m - (reach.x + reach.width) * sh).max(ax as f64 + m - reach.x * sh));
-    let lo_y = my + 6.0 * sh - FLOAT_TOP * sh;
-    let y = at.1.clamp(lo_y, ((ay + ah) as f64 - m - (reach.y + reach.height) * sh).max(lo_y));
+    // Settle any rubber-band overshoot back inside the lane.
+    let to = top.clamp(FLOAT_MIN, FLOAT_MAX);
     for i in 1..=10 {
         let t = 1.0 - (1.0 - i as f64 / 10.0).powi(3);
-        move_window(&window, (at.0 + (x - at.0) * t).round() as i32, (at.1 + (y - at.1) * t).round() as i32);
-        std::thread::sleep(std::time::Duration::from_millis(12));
+        let v = top + (to - top) * t;
+        move_window(&window, x, (my + (v - FLOAT_TOP) * scale).round() as i32);
+        std::thread::sleep(Duration::from_millis(12));
     }
     Ok(IslandMode::Floating)
+}
+
+/// Upward speed over the last samples, in CSS px per second.
+fn flicked_up(trail: &std::collections::VecDeque<(std::time::Instant, f64)>) -> bool {
+    let (Some(a), Some(b)) = (trail.front(), trail.back()) else { return false };
+    let dt = b.0.duration_since(a.0).as_secs_f64();
+    dt > 0.0 && (a.1 - b.1) / dt > FLICK_UP
 }
 
 #[cfg(test)]
@@ -234,6 +224,17 @@ mod tests {
         assert!(before < 0.0 && before >= -10.0);
         // Screen smaller than the island: pin to the low edge.
         assert_eq!(soft_clamp(5.0, 10.0, 0.0, 4.0), 10.0 - rubber(5.0, 4.0));
+    }
+
+    #[test]
+    fn upward_flick_sends_it_home() {
+        use std::time::{Duration, Instant};
+        let t = Instant::now();
+        let fast: std::collections::VecDeque<_> = [(t, 80.0), (t + Duration::from_millis(40), 30.0)].into();
+        let slow: std::collections::VecDeque<_> = [(t, 80.0), (t + Duration::from_millis(80), 70.0)].into();
+        let down: std::collections::VecDeque<_> = [(t, 30.0), (t + Duration::from_millis(40), 80.0)].into();
+        assert!(flicked_up(&fast));
+        assert!(!flicked_up(&slow) && !flicked_up(&down));
     }
 }
 
@@ -325,4 +326,12 @@ pub fn show_menu<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
     }
     menu.show().map_err(|e| e.to_string())?;
     menu.set_focus().map_err(|e| e.to_string())
+}
+
+/// Live glass is off: let screenshots see the island again.
+#[tauri::command]
+pub fn island_backdrop_stop(window: WebviewWindow) {
+    if let Ok(h) = window.hwnd() {
+        crate::dock::quick::set_capture_excluded(h.0 as isize, false);
+    }
 }

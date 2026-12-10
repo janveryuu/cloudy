@@ -184,5 +184,8 @@ export const zh: Record<StringKey, string> = {
   "dock.position": "在屏幕上的位置",
   "dock.posLeft": "左侧",
   "dock.posBottom": "底部",
+  "dock.layout": "布局",
+  "dock.layoutBar": "完整栏",
+  "dock.layoutMac": "仅图标",
   "dock.posRight": "右侧",
 };

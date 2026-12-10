@@ -184,5 +184,8 @@ export const ja: Record<StringKey, string> = {
   "dock.position": "画面上の位置",
   "dock.posLeft": "左",
   "dock.posBottom": "下",
+  "dock.layout": "レイアウト",
+  "dock.layoutBar": "フルバー",
+  "dock.layoutMac": "アイコンのみ",
   "dock.posRight": "右",
 };

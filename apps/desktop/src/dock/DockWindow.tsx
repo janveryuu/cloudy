@@ -11,10 +11,10 @@ import { isTauri } from "../lib/agents";
 import { dockTheme, glassVariant, hexToRgb, themeVars, type DockTheme } from "./themes";
 import { wallMapping, type ShapeState } from "./LiquidShape";
 import { BUMP_LIFT, DockEngine } from "./engine";
-import { useDockApps, useOverlayCursor, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
+import { useDockApps, useDockStats, useOverlayCursor, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
 import { AppIcon } from "./AppIcon";
 import { StartSlot } from "./StartSlot";
-import { TrayButton, useArtTint } from "./Widgets";
+import { Clock, MusicPill, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint } from "./Widgets";
 import { boxToPhys, frameTransform, layoutBox, logicalSize, sideId, sideOf, toLogical, toPhys, uprightTransform, type Side } from "./orient";
 
 /** Gap between the bar and the bottom of the screen (CSS px). */
@@ -27,6 +27,8 @@ const MAG_MAX = 1.6;
 const MAG_REACH = 130;
 /** How long the cursor must be away before an auto-hidden bar slides off. */
 const HIDE_DELAY_MS = 600;
+/** How far the music pill must be dragged before it detaches (CSS px). */
+const DETACH_PX = 8;
 
 /** Mix two #rrggbb colours (t = share of b). */
 function mixHex(a: string, b: [number, number, number], t: number): string {
@@ -65,7 +67,8 @@ export function DockWindow() {
   const [settings, set] = useSettings();
   const t = useT();
   const apps = useDockApps();
-  const { media } = useMedia();
+  const { media, send } = useMedia();
+  const stats = useDockStats();
   const reducedMotion = usePrefersReducedMotion();
   const [wallLuma, setWallLuma] = useState(0.4);
   const base = dockTheme(settings["dock.theme"]);
@@ -75,10 +78,12 @@ export function DockWindow() {
   const autohide = settings["dock.autohide"] === "1";
   const genieOn = settings["dock.genie"] !== "0" && !reducedMotion;
   const bulgeOn = settings["dock.bulge"] !== "0" && !reducedMotion;
-  const magnifyOn = settings["dock.magnify"] !== "0" && !reducedMotion;
   const [startWidthLive, setStartWidthLive] = useState<number | null>(null);
   const side = sideOf(settings["dock.position"]);
   const vertical = side !== "bottom";
+  /** Full bar (apps, search, music, stats, clock) on the bottom; icons-only macOS dock otherwise. Side docks are always icons only. */
+  const bar = !vertical && settings["dock.layout"] !== "mac";
+  const magnifyOn = !bar && settings["dock.magnify"] !== "0" && !reducedMotion;
   // A side dock keeps a square Start slot (a stretched banner would turn sideways).
   const startWidth = vertical ? 36 : (startWidthLive ?? (Number(settings["dock.startWidth"]) || 48));
   /** Logical frame (see orient.ts): the bar always lays out as if at the bottom. */
@@ -494,6 +499,30 @@ export function DockWindow() {
     [genieOn],
   );
 
+  // ------------------------------------------------------------- detach the music player
+  const onPillDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    const pill = e.currentTarget.getBoundingClientRect();
+    const start = { x: e.clientX, y: e.clientY };
+    const grab = { grabX: e.clientX - pill.left, grabY: e.clientY - pill.top };
+    // Keep pointer events while it's held, even outside the bar.
+    setDragging(true);
+    const move = (ev: PointerEvent) => {
+      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DETACH_PX) return;
+      done();
+      void invoke("dock_player_detach", grab).catch(() => undefined);
+    };
+    const done = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", done);
+      window.removeEventListener("pointercancel", done);
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", done);
+    window.addEventListener("pointercancel", done);
+  }, []);
+
   const openAppMenu = useCallback((app: DockApp, x: number, y: number) => openMenu("app", x, y, app.id), [openMenu]);
 
   const openLauncher = useCallback(() => {
@@ -513,6 +542,7 @@ export function DockWindow() {
     [set, engine],
   );
 
+  const colorfulStats = theme.id === "oat" || theme.id === "porcelain" || theme.id === "obsidian" || theme.id === "glass";
   const vars = { ...themeVars(theme), "--d-upright": uprightTransform(side) } as CSSProperties;
   // Tooltip: just beyond the bar's inner face, beside the icon.
   const tipLift = 14 + (bulgeOn ? BUMP_LIFT : 0) + (magnifyOn ? 26 : 0);
@@ -636,7 +666,35 @@ export function DockWindow() {
 
           <span className="dock-divider" aria-hidden />
 
-          <TrayButton open={false} label={t("tray.label")} onOpen={(x, y) => openMenu("tray", x, y)} />
+          {bar ? (
+            <>
+              <div className="flex shrink-0 justify-center">
+                <SearchField onOpen={openLauncher} label={t("search.placeholder")} />
+              </div>
+              <AnimatePresence initial={false}>
+                {media.available && settings["dock.playerDetached"] !== "1" && (
+                  <motion.div
+                    key="music"
+                    className="ms-1 flex shrink-0 justify-center overflow-hidden"
+                    initial={{ width: 0, opacity: 0 }}
+                    animate={{ width: 236, opacity: 1 }}
+                    exit={{ width: 0, opacity: 0 }}
+                    transition={{ type: "spring", stiffness: 420, damping: 38 }}
+                  >
+                    <MusicPill media={media} send={send} onBodyPointerDown={onPillDown} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <div className="ms-1 flex shrink-0">
+                <StatPills stats={stats} colorful={colorfulStats} />
+              </div>
+              <TrayButton open={false} label={t("tray.label")} onOpen={(x, y) => openMenu("tray", x, y)} />
+              <Clock onClick={() => void invoke("dock_open_notifications").catch(() => undefined)} />
+              <ShowDesktop label={t("bar.showDesktop")} />
+            </>
+          ) : (
+            <TrayButton open={false} label={t("tray.label")} onOpen={(x, y) => openMenu("tray", x, y)} />
+          )}
         </div>
       </div>
       </div>

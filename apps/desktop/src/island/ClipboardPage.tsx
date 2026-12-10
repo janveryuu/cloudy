@@ -112,7 +112,7 @@ export function ClipboardPage() {
           {query ? "Nothing matches that search." : "Things you copy will show up here. Password managers are skipped."}
         </p>
       ) : (
-        <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-1" onWheel={scrollSideways}>
+        <div data-no-drag className="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-1" onWheel={scrollSideways}>
           {clips.map((c) => (
             <div
               key={c.id}

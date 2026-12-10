@@ -202,6 +202,9 @@ const en = {
   "dock.position": "Position on screen",
   "dock.posLeft": "Left",
   "dock.posBottom": "Bottom",
+  "dock.layout": "Layout",
+  "dock.layoutBar": "Full bar",
+  "dock.layoutMac": "Icons only",
   "dock.posRight": "Right",
 };
 

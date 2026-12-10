@@ -3,10 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { Mic, MicOff, Volume2, VolumeX } from "lucide-react";
 import { isTauri } from "../lib/agents";
 import { friendly } from "../lib/errors";
+import { useIcon } from "../dock/useDock";
 
 interface AppVolume {
   pid: number;
+  pids: number[];
   name: string;
+  exe: string;
   volume: number;
   muted: boolean;
 }
@@ -21,7 +24,7 @@ interface MixerState {
 
 type Change =
   | { target: "master"; volume?: number; muted?: boolean }
-  | { target: "app"; pid: number; volume?: number; muted?: boolean }
+  | { target: "app"; pids: number[]; volume?: number; muted?: boolean }
   | { target: "mic"; muted: boolean };
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -74,7 +77,7 @@ function useMixer() {
         if (c.target === "mic") return { ...s, micMuted: c.muted };
         return {
           ...s,
-          apps: s.apps.map((a) => (a.pid === c.pid ? { ...a, volume: c.volume ?? a.volume, muted: c.muted ?? a.muted } : a)),
+          apps: s.apps.map((a) => (a.pids.join() === c.pids.join() ? { ...a, volume: c.volume ?? a.volume, muted: c.muted ?? a.muted } : a)),
         };
       });
       pending.current = c;
@@ -133,12 +136,13 @@ export function MixerPage() {
           )}
           {state.apps.map((a) => (
             <VerticalSlider
-              key={a.pid}
+              key={a.exe}
               label={a.name}
+              exe={a.exe}
               value={a.volume}
               muted={a.muted}
-              onChange={(v) => change({ target: "app", pid: a.pid, volume: v })}
-              onToggleMute={() => change({ target: "app", pid: a.pid, muted: !a.muted }, true)}
+              onChange={(v) => change({ target: "app", pids: a.pids, volume: v })}
+              onToggleMute={() => change({ target: "app", pids: a.pids, muted: !a.muted }, true)}
             />
           ))}
         </div>
@@ -219,7 +223,7 @@ function Dial({ value, muted, onChange }: { value: number; muted: boolean; onCha
             />
           );
         })}
-        <circle r={32} fill="#1c1c20" />
+        <circle r={32} fill="color-mix(in srgb, var(--island-text) 9%, var(--island-solid))" />
         <g transform={`rotate(${angle})`}>
           <line x1={0} y1={-14} x2={0} y2={-25} stroke="var(--island-text)" strokeWidth={3} strokeLinecap="round" />
         </g>
@@ -233,17 +237,20 @@ function Dial({ value, muted, onChange }: { value: number; muted: boolean; onCha
 
 function VerticalSlider({
   label,
+  exe,
   value,
   muted,
   onChange,
   onToggleMute,
 }: {
   label: string;
+  exe: string;
   value: number;
   muted: boolean;
   onChange: (v: number) => void;
   onToggleMute: () => void;
 }) {
+  const icon = useIcon(exe);
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
 
@@ -291,11 +298,12 @@ function VerticalSlider({
         onClick={onToggleMute}
         title={muted ? `Unmute ${label}` : `Mute ${label}`}
         aria-label={muted ? `Unmute ${label}` : `Mute ${label}`}
-        className={`grid h-5 w-5 place-items-center rounded-[6px] text-[0.62rem] font-extrabold transition-colors ${
-          muted ? "bg-[#ff6b7a] text-[var(--island-solid)]" : "bg-fg/15 text-fg hover:bg-fg/25"
+        className={`relative grid h-5 w-5 place-items-center rounded-[6px] text-[0.62rem] font-extrabold transition-[background-color,opacity,transform] active:scale-90 ${
+          icon ? (muted ? "opacity-40" : "hover:bg-fg/15") : muted ? "bg-[#ff6b7a] text-[var(--island-solid)]" : "bg-fg/15 text-fg hover:bg-fg/25"
         }`}
       >
-        {label.slice(0, 1).toUpperCase()}
+        {icon ? <img src={icon} alt="" className="h-[18px] w-[18px]" draggable={false} /> : label.slice(0, 1).toUpperCase()}
+        {icon && muted && <VolumeX size={11} strokeWidth={3} className="absolute -bottom-1 -right-1 rounded-full bg-[#ff6b7a] p-[1px] text-white" aria-hidden />}
       </button>
       <span className="w-full truncate text-center text-[0.6rem] text-[var(--island-muted)]" title={label}>
         {label}

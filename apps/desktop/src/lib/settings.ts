@@ -20,9 +20,16 @@ export interface Settings {
   "pet.classic": ClassicLook;
   "sounds.enabled": string;
   "island.enabled": string;
-  /** Island finish: matte, satin sheen, or real Acrylic glass. */
+  /** Island finish: matte, satin sheen, or live frosted glass. */
   "island.material": IslandMaterial;
   "island.color": IslandColor;
+  /** Island extras, "1" on / "0" off. Notifications are opt-in. */
+  "island.pet": string;
+  "island.hud": string;
+  "island.privacy": string;
+  "island.power": string;
+  "island.downloads": string;
+  "island.notifications": string;
   autostart: string;
   lang: string;
   "perf.mode": string;
@@ -60,13 +67,30 @@ export interface Settings {
   "dock.maxApps": string;
   "dock.magnify": string;
   "dock.position": string;
+  "dock.layout": string;
 }
 
 export type AppMode = "both" | "pet" | "island";
 export type HomeLook = "system" | "light" | "dark";
 export type HomeTheme = "sakura" | "azure";
 export type IslandMaterial = "matte" | "satin" | "glass";
-export type IslandColor = "auto" | "obsidian" | "graphite" | "porcelain" | "midnight" | "plum" | "sage";
+export type IslandColor =
+  | "auto"
+  | "dock"
+  | "onyx"
+  | "obsidian"
+  | "graphite"
+  | "porcelain"
+  | "oat"
+  | "midnight"
+  | "cobalt"
+  | "amethyst"
+  | "teal"
+  | "lagoon"
+  | "rose"
+  | "tangerine"
+  | "plum"
+  | "sage";
 
 const DEFAULTS: Settings = {
   onboarded: "0",
@@ -81,8 +105,14 @@ const DEFAULTS: Settings = {
   "pet.classic": "vanilla",
   "sounds.enabled": "1",
   "island.enabled": "1",
-  "island.material": "matte",
-  "island.color": "obsidian",
+  "island.material": "satin",
+  "island.color": "onyx",
+  "island.pet": "1",
+  "island.hud": "1",
+  "island.privacy": "1",
+  "island.power": "1",
+  "island.downloads": "1",
+  "island.notifications": "0",
   autostart: "1",
   lang: "auto",
   "perf.mode": "auto",
@@ -114,6 +144,7 @@ const DEFAULTS: Settings = {
   "dock.maxApps": "0",
   "dock.magnify": "1",
   "dock.position": "bottom",
+  "dock.layout": "bar",
 };
 
 /** User settings from the core, live across windows. */

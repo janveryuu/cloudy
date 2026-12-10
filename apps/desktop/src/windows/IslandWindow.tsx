@@ -12,13 +12,16 @@ import { PermissionPage, usePermissions } from "../island/PermissionPage";
 import { MixerPage } from "../island/MixerPage";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
+import { ShelfPage, useShelf } from "../island/ShelfPage";
+import { useIslandLive, type Privacy } from "../island/live";
 import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
 import { useMedia } from "../lib/media";
-import { useSettings } from "../lib/settings";
-import { resolveSkin, skinVars } from "../island/skins";
-import { Bot, CalendarDays, Clipboard, Clock, Music, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
+import { useSettings, type IslandColor } from "../lib/settings";
+import { ISLAND_MATERIALS, ISLAND_SKINS, resolveLook, skinVars } from "../island/skins";
+import { useLiveGlass } from "../island/useLiveGlass";
+import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
 
 type Mode = "notch" | "floating";
 
@@ -31,20 +34,20 @@ const SIZE = {
 const OPEN_W = 460;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, mixer: 190, ask: 170 };
-const MAX_OPEN_H = Math.max(...Object.values(PAGE_H)) + SHELF_H;
+const PAGE_H: Record<string, number> = { clock: 150, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, ask: 170 };
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
 const CLOSE_DELAY = 380;
 const DRAG_THRESHOLD = 6;
+const NO_DRAG = "button, a, input, textarea, select, [contenteditable], [role=slider], [role=listbox], [data-no-drag]";
 const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9 };
 /** Tight follow while the notch is being stretched by hand. */
 const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
 
-const PAGES = ["clock", "calendar", "media", "focus", "agents", "notes", "clipboard", "mixer"] as const;
+const PAGES = ["clock", "calendar", "media", "focus", "agents", "notes", "clipboard", "shelf", "mixer"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", mixer: "Volume mixer" };
-const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, mixer: SlidersHorizontal };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer" };
+const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal };
 
 interface DragPayload {
   stretch: number;
@@ -71,10 +74,10 @@ export function IslandWindow() {
   const [hidden, setHidden] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [pull, setPull] = useState<DragPayload>({ stretch: 0, lean: 0, floating: false, home: false });
-  const [settings] = useSettings();
+  const [settings, setSetting] = useSettings();
   const systemDark = useSystemDark();
-  const skin = resolveSkin(settings["island.color"], systemDark);
-  const material = settings["island.material"];
+  const { skin, material } = resolveLook(settings["island.color"], settings["island.material"], systemDark, settings["dock.theme"]);
+  const glassRef = useRef<HTMLCanvasElement>(null);
   const [page, setPage] = useState(0);
   const [dir, setDir] = useState(1);
   const shapeRef = useRef<HTMLDivElement>(null);
@@ -82,8 +85,20 @@ export function IslandWindow() {
   const menuOpen = useRef(false);
   const wheelLock = useRef(0);
   const askingRef = useRef(false);
+  const hoverOpen = useRef<() => void>(() => undefined);
 
-  const activity = pickActivity(snapshot, focus, media);
+  const live = useIslandLive();
+  const shelf = useShelf();
+  const [dropping, setDropping] = useState(false);
+  const activity = pickActivity(snapshot, focus, media, live.flash);
+  const pet = settings["island.pet"] === "1" ? { kind: settings["pet.main"], classic: settings["pet.classic"] } : null;
+  const glass = material === "glass";
+  useLiveGlass(glass && !hidden, glassRef);
+
+  // The core always starts in the notch; put a floating island back in its lane.
+  useEffect(() => {
+    if (readMode() === "floating") void invoke("island_set_mode", { mode: "floating" }).catch(() => undefined);
+  }, []);
 
   // A permission prompt opens the island and keeps it open until answered.
   const [lastAskId, setLastAskId] = useState<string | null>(null);
@@ -115,6 +130,8 @@ export function IslandWindow() {
     const el = shapeRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
+    // Keep the live glass lined up with the screen while the shape moves.
+    if (glassRef.current) glassRef.current.style.transform = `translate(${-r.left}px, ${-r.top}px)`;
     const pad = hidden ? 6 : 2;
     void invoke("set_hitboxes", {
       hitboxes: [{ x: r.left - pad, y: Math.max(0, r.top - pad), width: r.width + pad * 2, height: r.height + pad * 2 }],
@@ -142,7 +159,7 @@ export function IslandWindow() {
       if (payload.inside) {
         window.clearTimeout(closeTimer);
         closeTimer = 0;
-        if (!openTimer) openTimer = window.setTimeout(() => setOpen(true), OPEN_DELAY);
+        if (!openTimer) openTimer = window.setTimeout(() => hoverOpen.current(), OPEN_DELAY);
       } else {
         window.clearTimeout(openTimer);
         openTimer = 0;
@@ -167,6 +184,38 @@ export function IslandWindow() {
     };
   }, [hidden, dragging]);
 
+  // Files dragged onto the island open the shelf; dropping keeps them there.
+  const addToShelf = shelf.add;
+  useEffect(() => {
+    const un = getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
+      if (payload.type === "enter") {
+        setDropping(true);
+        setHidden(false);
+        setOpen(true);
+        setPage(PAGES.indexOf("shelf"));
+      } else if (payload.type === "drop") {
+        setDropping(false);
+        addToShelf(payload.paths);
+      } else if (payload.type === "leave") {
+        setDropping(false);
+      }
+    });
+    return () => void un.then((f) => f());
+  }, [addToShelf]);
+
+  // Opening the island during a "downloaded" flash puts the file on the shelf, ready to drag.
+  const { flash, dismiss } = live;
+  useEffect(() => {
+    hoverOpen.current = () => {
+      if (flash?.kind === "download") {
+        addToShelf([flash.path]);
+        setPage(PAGES.indexOf("shelf"));
+        dismiss();
+      }
+      setOpen(true);
+    };
+  }, [flash, dismiss, addToShelf]);
+
   // Drag runs in the core until the button is released; it streams the
   // stretch, the break-free moment and the home preview back here.
   useEffect(() => {
@@ -177,8 +226,7 @@ export function IslandWindow() {
   const startDrag = async () => {
     setOpen(false);
     setDragging(true);
-    const reach = { x: (WINDOW_W - OPEN_W) / 2, y: FLOAT_TOP, width: OPEN_W, height: MAX_OPEN_H };
-    const m = await invoke<Mode>("island_drag", { mode, reach }).catch(() => mode);
+    const m = await invoke<Mode>("island_drag", { mode }).catch(() => mode);
     setPull({ stretch: 0, lean: 0, floating: false, home: false });
     setMode(m);
     saveMode(m);
@@ -186,7 +234,8 @@ export function IslandWindow() {
   };
 
   const onPointerDown = (e: ReactPointerEvent) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    // Controls own their presses: a volume bar, seek bar or text never moves the island.
+    if (e.button !== 0 || (e.target as HTMLElement).closest(NO_DRAG)) return;
     press.current = { x: e.screenX, y: e.screenY };
   };
 
@@ -236,6 +285,34 @@ export function IslandWindow() {
           ...(mode === "floating"
             ? [{ id: "dock", text: "Back to the notch", action: () => void dock() }]
             : []),
+          {
+            text: "Look",
+            items: [
+              ...[
+                { id: "auto", label: "Auto (light or dark)" },
+                { id: "dock", label: "Match the dock" },
+              ].map((c) => ({
+                id: `color-${c.id}`,
+                text: c.label,
+                checked: settings["island.color"] === c.id,
+                action: () => setSetting("island.color", c.id as IslandColor),
+              })),
+              { item: "Separator" as const },
+              ...ISLAND_SKINS.map((c) => ({
+                id: `color-${c.id}`,
+                text: c.label,
+                checked: settings["island.color"] === c.id,
+                action: () => setSetting("island.color", c.id),
+              })),
+              { item: "Separator" as const },
+              ...ISLAND_MATERIALS.map((m) => ({
+                id: `material-${m.id}`,
+                text: m.label,
+                checked: settings["island.material"] === m.id,
+                action: () => setSetting("island.material", m.id),
+              })),
+            ],
+          },
           { id: "settings", text: "Settings", action: () => void invoke("open_window", { label: "lab" }) },
           { item: "Separator" as const },
           { id: "quit", text: "Quit Cloudy", action: () => void invoke("app_quit") },
@@ -282,10 +359,21 @@ export function IslandWindow() {
         onContextMenu={onContextMenu}
         style={{
           cursor: hidden ? "pointer" : dragging ? "grabbing" : "default",
-          background: "var(--island-sheen), var(--island)",
+          background: glass ? "transparent" : "var(--island-sheen), var(--island)",
           transition: "background-color 280ms var(--ease-out)",
         }}
       >
+        {glass && (
+          <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+            <canvas
+              ref={glassRef}
+              className="absolute left-0 top-0 origin-top-left"
+              style={{ width: WINDOW_W, height: window.innerHeight, filter: "blur(16px) saturate(1.8)" }}
+            />
+            <span className="absolute inset-0 bg-[var(--island-veil)]" />
+            <span className="absolute inset-0" style={{ background: "var(--island-sheen), var(--island)" }} />
+          </span>
+        )}
         <span aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--island-ring)]" />
         <AnimatePresence initial={false} mode="popLayout">
           {hidden ? null : open ? (
@@ -319,6 +407,7 @@ export function IslandWindow() {
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}
                     {current === "notes" && <NotesPage />}
                     {current === "clipboard" && <ClipboardPage />}
+                    {current === "shelf" && <ShelfPage shelf={shelf} dropping={dropping} />}
                     {current === "mixer" && <MixerPage />}
                       </>
                     )}
@@ -361,12 +450,51 @@ export function IslandWindow() {
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
               transition={{ duration: 0.2, delay: 0.08 }}
             >
-              <LiveActivity activity={activity} />
+              <LiveActivity activity={activity} pet={pet} />
             </motion.div>
           )}
         </AnimatePresence>
       </motion.div>
+      {!hidden && live.privacy && (
+        <PrivacyDots
+          privacy={live.privacy}
+          left={(WINDOW_W + size.w) / 2 + (stretch ? pull.lean : 0) + 6}
+          top={(notch ? 0 : FLOAT_TOP) + Math.min(size.h, 34) / 2 - 3}
+        />
+      )}
     </div>
+  );
+}
+
+/** Orange = a microphone is on, green = a camera is on. Sits just outside the island's right edge. */
+function PrivacyDots({ privacy, left, top }: { privacy: Privacy; left: number; top: number }) {
+  const dots = [
+    ...(privacy.camera.length ? [{ id: "camera", color: "#30d158", who: privacy.camera, what: "camera" }] : []),
+    ...(privacy.mic.length ? [{ id: "mic", color: "#ff9f0a", who: privacy.mic, what: "microphone" }] : []),
+  ];
+  return (
+    <motion.div
+      className="pointer-events-none absolute flex gap-1"
+      initial={false}
+      animate={{ left, top }}
+      transition={SPRING}
+      role="status"
+      aria-label={dots.map((d) => `${d.who.join(", ")} using your ${d.what}`).join(". ") || undefined}
+    >
+      <AnimatePresence>
+        {dots.map((d) => (
+          <motion.span
+            key={d.id}
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ background: d.color, boxShadow: `0 0 6px ${d.color}` }}
+            initial={{ scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 500, damping: 24 }}
+          />
+        ))}
+      </AnimatePresence>
+    </motion.div>
   );
 }
 

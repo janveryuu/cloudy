@@ -184,5 +184,8 @@ export const fr: Record<StringKey, string> = {
   "dock.position": "Position à l'écran",
   "dock.posLeft": "Gauche",
   "dock.posBottom": "En bas",
+  "dock.layout": "Disposition",
+  "dock.layoutBar": "Barre complète",
+  "dock.layoutMac": "Icônes seules",
   "dock.posRight": "Droite",
 };

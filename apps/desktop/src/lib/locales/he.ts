@@ -184,5 +184,8 @@ export const he: Record<StringKey, string> = {
   "dock.position": "מיקום במסך",
   "dock.posLeft": "שמאל",
   "dock.posBottom": "למטה",
+  "dock.layout": "פריסה",
+  "dock.layoutBar": "סרגל מלא",
+  "dock.layoutMac": "סמלים בלבד",
   "dock.posRight": "ימין",
 };
