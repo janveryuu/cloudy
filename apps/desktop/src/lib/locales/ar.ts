@@ -187,5 +187,7 @@ export const ar: Record<StringKey, string> = {
   "dock.layout": "التخطيط",
   "dock.layoutBar": "شريط كامل",
   "dock.layoutMac": "أيقونات فقط",
+  "cal.notifications": "الإشعارات",
+  "cal.dateTime": "التاريخ والوقت",
   "dock.posRight": "اليمين",
 };

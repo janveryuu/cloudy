@@ -12,7 +12,8 @@
     "dock-*",
     "launcher",
     "miniplayer",
-    "genie"
+    "genie",
+    "dockmenu"
   ],
   "permissions": [
     "core:default",

@@ -173,6 +173,112 @@ html[data-window="genie"] body {
 .dock-menu-item:disabled {
   opacity: 0.45;
 }
+.dock-menu-item[data-danger]:not(:disabled) {
+  color: #e5484d;
+}
+.dock-menu-item[data-danger]:hover:not(:disabled),
+.dock-menu-item[data-danger]:focus-visible:not(:disabled) {
+  background: #e5484d;
+  color: #fff;
+}
+
+/* Option row with a switch on the end. */
+.dock-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+}
+.dock-row:hover,
+.dock-row:focus-visible {
+  background: var(--d-hover);
+}
+.dock-switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--d-well);
+  box-shadow: inset 0 0 0 1px var(--d-divider);
+  transition: background-color 180ms ease;
+}
+.dock-switch > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dock-switch[data-on="true"] {
+  background: var(--d-accent);
+  box-shadow: none;
+}
+.dock-switch[data-on="true"] > span {
+  transform: translateX(12px);
+}
+
+/* Segmented control: one pill, the chosen part raised. */
+.dock-segmented {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--d-well);
+}
+.dock-segmented > button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  outline: none;
+  transition: background-color 160ms ease, transform 120ms ease;
+}
+.dock-segmented > button:hover {
+  background: var(--d-hover);
+}
+.dock-segmented > button:active {
+  transform: scale(0.96);
+}
+.dock-segmented > button:focus-visible {
+  box-shadow: 0 0 0 2px var(--d-accent);
+}
+.dock-segmented > button[data-on="true"] {
+  background: var(--d-accent);
+  color: var(--d-on-accent);
+}
+
+.dock-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--d-muted);
+  outline: none;
+}
+.dock-icon-btn:hover,
+.dock-icon-btn:focus-visible {
+  background: var(--d-hover);
+  color: var(--d-popover-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-switch,
+  .dock-switch > span {
+    transition: none;
+  }
+}
 
 /* macOS-style slider: thick rounded track, filled part in the ink colour. */
 .dock-slider {

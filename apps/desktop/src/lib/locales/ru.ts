@@ -187,5 +187,7 @@ export const ru: Record<StringKey, string> = {
   "dock.layout": "Вид",
   "dock.layoutBar": "Полная панель",
   "dock.layoutMac": "Только значки",
+  "cal.notifications": "Уведомления",
+  "cal.dateTime": "Дата и время",
   "dock.posRight": "Справа",
 };

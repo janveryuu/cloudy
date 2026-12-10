@@ -187,5 +187,7 @@ export const he: Record<StringKey, string> = {
   "dock.layout": "פריסה",
   "dock.layoutBar": "סרגל מלא",
   "dock.layoutMac": "סמלים בלבד",
+  "cal.notifications": "התראות",
+  "cal.dateTime": "תאריך ושעה",
   "dock.posRight": "ימין",
 };

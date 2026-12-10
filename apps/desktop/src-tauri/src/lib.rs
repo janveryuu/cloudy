@@ -162,6 +162,7 @@ pub fn run() {
             dock::popover::dock_menu_open,
             dock::popover::dock_menu_fit,
             dock::popover::dock_menu_hide,
+            dock::popover::dock_menu_pending,
             dock::launcher::launcher_hide,
             dock::launcher::dock_app_index,
             dock::launcher::dock_user_name,

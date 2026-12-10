@@ -187,5 +187,7 @@ export const it: Record<StringKey, string> = {
   "dock.layout": "Layout",
   "dock.layoutBar": "Barra completa",
   "dock.layoutMac": "Solo icone",
+  "cal.notifications": "Notifiche",
+  "cal.dateTime": "Data e ora",
   "dock.posRight": "Destra",
 };

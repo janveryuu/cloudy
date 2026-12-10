@@ -187,5 +187,7 @@ export const fil: Record<StringKey, string> = {
   "dock.layout": "Ayos",
   "dock.layoutBar": "Buong bar",
   "dock.layoutMac": "Mga icon lang",
+  "cal.notifications": "Mga notification",
+  "cal.dateTime": "Settings ng petsa at oras",
   "dock.posRight": "Kanan",
 };

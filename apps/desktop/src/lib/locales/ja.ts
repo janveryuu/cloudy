@@ -187,5 +187,7 @@ export const ja: Record<StringKey, string> = {
   "dock.layout": "レイアウト",
   "dock.layoutBar": "フルバー",
   "dock.layoutMac": "アイコンのみ",
+  "cal.notifications": "通知",
+  "cal.dateTime": "日付と時刻",
   "dock.posRight": "右",
 };

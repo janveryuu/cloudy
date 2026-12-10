@@ -10,7 +10,8 @@ use tauri::ipc::Response;
 const STEP: i32 = 2;
 
 /// Capture what's behind `window`. Body: width u32 LE, height u32 LE, then RGBA rows.
-#[tauri::command]
+// Async: a screen read or image decode must not hold up the UI thread.
+#[tauri::command(async)]
 pub fn dock_backdrop(window: tauri::WebviewWindow) -> Result<Response, String> {
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
     platform::capture(hwnd).map(Response::new).ok_or_else(|| "Couldn't read the screen.".into())

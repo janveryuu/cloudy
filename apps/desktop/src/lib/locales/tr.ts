@@ -187,5 +187,7 @@ export const tr: Record<StringKey, string> = {
   "dock.layout": "Düzen",
   "dock.layoutBar": "Tam çubuk",
   "dock.layoutMac": "Yalnızca simgeler",
+  "cal.notifications": "Bildirimler",
+  "cal.dateTime": "Tarih ve saat",
   "dock.posRight": "Sağ",
 };

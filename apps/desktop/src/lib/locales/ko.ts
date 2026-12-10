@@ -187,5 +187,7 @@ export const ko: Record<StringKey, string> = {
   "dock.layout": "레이아웃",
   "dock.layoutBar": "전체 바",
   "dock.layoutMac": "아이콘만",
+  "cal.notifications": "알림",
+  "cal.dateTime": "날짜 및 시간",
   "dock.posRight": "오른쪽",
 };
