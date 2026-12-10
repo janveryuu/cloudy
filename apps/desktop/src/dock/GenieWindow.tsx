@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isTauri } from "../lib/agents";
-import { genieRows } from "./genie";
+import { genieFrame, genieRows, toDockFrame } from "./genie";
+import { useSettings } from "../lib/settings";
+import { sideId, sideOf } from "./orient";
 
 interface PlayEvent {
   seq: number;
@@ -25,12 +27,15 @@ uniform vec4 uFrom;
 uniform vec4 uTo;
 uniform vec2 uRes;
 uniform float uP;
+uniform float uSide;
 out vec2 vUV;
 ${genieRows}
+${genieFrame}
 void main() {
-  vec2 xy = genieVertex(aUV, uFrom, uTo, uP);
+  // uFrom/uTo arrive in the dock's frame (see toDockFrame); turn the result back.
+  vec2 xy = fromDockFrame(uSide, genieVertex(aUV, uFrom, uTo, uP));
   gl_Position = vec4(xy.x / uRes.x * 2.0 - 1.0, 1.0 - xy.y / uRes.y * 2.0, 0.0, 1.0);
-  vUV = aUV;
+  vUV = frameUV(uSide, aUV);
 }`;
 
 const FRAG = `#version 300 es
@@ -59,6 +64,12 @@ void main() {
  */
 export function GenieWindow() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [settings] = useSettings();
+  const side = sideId(sideOf(settings["dock.position"]));
+  const sideRef = useRef(side);
+  useEffect(() => {
+    sideRef.current = side;
+  }, [side]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -107,8 +118,10 @@ export function GenieWindow() {
     const draw = (ev: PlayEvent, p: number) => {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform4f(u("uFrom"), ...ev.from);
-      gl.uniform4f(u("uTo"), ...ev.to);
+      const side = sideRef.current;
+      gl.uniform4f(u("uFrom"), ...toDockFrame(side, ev.from));
+      gl.uniform4f(u("uTo"), ...toDockFrame(side, ev.to));
+      gl.uniform1f(u("uSide"), side);
       gl.uniform2f(u("uRes"), canvas.clientWidth, canvas.clientHeight);
       gl.uniform1f(u("uP"), p);
       gl.uniform2f(u("uTexSize"), ev.width, ev.height);

@@ -16,7 +16,10 @@ interface StartSlotProps {
   fit: "fill" | "whole";
   reducedMotion: boolean;
   onClick: () => void;
-  onContextMenu: (x: number) => void;
+  /** Centre of the slot, physical CSS px in the window. */
+  onContextMenu: (x: number, y: number) => void;
+  /** False on a side dock: the slot stays square and can't be stretched. */
+  resizable: boolean;
   /** Live width while dragging the handle; `done` on release. */
   onResize: (width: number, handleX: number, done: boolean) => void;
 }
@@ -50,7 +53,7 @@ function useStartImage(name: string): string | null {
  * Start button. Shows your pet (reacting to your agents) or your own image or
  * GIF. Drag its right edge to stretch it; the content stays centred.
  */
-export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, reducedMotion, onClick, onContextMenu, onResize }: StartSlotProps) {
+export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, reducedMotion, onClick, onContextMenu, onResize, resizable }: StartSlotProps) {
   const t = useT();
   const url = useStartImage(image);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -99,22 +102,25 @@ export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, r
         onContextMenu={(e) => {
           e.preventDefault();
           const r = slotRef.current?.getBoundingClientRect();
-          onContextMenu(r ? r.left + r.width / 2 : e.clientX);
+          onContextMenu(r ? r.left + r.width / 2 : e.clientX, r ? r.top + r.height / 2 : e.clientY);
         }}
       >
-        {url ? (
-          <img
-            src={url}
-            alt=""
-            draggable={false}
-            className="pointer-events-none h-full w-full"
-            style={{ objectFit: fit === "whole" ? "contain" : "cover", borderRadius: 18 }}
-          />
-        ) : (
-          <StartPet kind={petKind} reducedMotion={reducedMotion} />
-        )}
+        <span className="dock-upright grid h-full w-full place-items-center">
+          {url ? (
+            <img
+              src={url}
+              alt=""
+              draggable={false}
+              className="pointer-events-none h-full w-full"
+              style={{ objectFit: fit === "whole" ? "contain" : "cover", borderRadius: 18 }}
+            />
+          ) : (
+            <StartPet kind={petKind} reducedMotion={reducedMotion} />
+          )}
+        </span>
       </button>
       {/* Stretch handle on the inner edge (right, or left for right-to-left). */}
+      {resizable && (
       <div
         role="separator"
         aria-orientation="vertical"
@@ -130,6 +136,7 @@ export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, r
         onPointerCancel={onHandleUp}
         onDoubleClick={() => onResize(48, 0, true)}
       />
+      )}
     </div>
   );
 });

@@ -46,3 +46,30 @@ export function genieVertex(u: number, v: number, from: Rect, to: Rect, p: numbe
   const right = mix(from[0] + from[2], to[0] + to[2], s);
   return [mix(left, right, u), y];
 }
+
+/**
+ * A side dock: the genie runs in a turned frame where the dock is below, so
+ * the window pours sideways into it. 0 bottom, 1 left, 2 right (as orient.ts).
+ * Rects go in with `toDockFrame`; points come back with `fromDockFrame`.
+ */
+export function toDockFrame(side: number, r: Rect): [number, number, number, number] {
+  const [x, y, w, h] = r;
+  if (side === 1) return [y, -(x + w), h, w];
+  if (side === 2) return [y, x, h, w];
+  return [x, y, w, h];
+}
+
+export function fromDockFrame(side: number, [x, y]: readonly [number, number]): [number, number] {
+  if (side === 1) return [-y, x];
+  if (side === 2) return [y, x];
+  return [x, y];
+}
+
+/** Shader twins of the above, plus which texture uv a frame uv shows. */
+export const genieFrame = `
+vec2 fromDockFrame(float side, vec2 p) {
+  return side > 1.5 ? vec2(p.y, p.x) : side > 0.5 ? vec2(-p.y, p.x) : p;
+}
+vec2 frameUV(float side, vec2 uv) {
+  return side > 1.5 ? vec2(uv.y, uv.x) : side > 0.5 ? vec2(1.0 - uv.y, uv.x) : uv;
+}`;

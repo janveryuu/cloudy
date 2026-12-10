@@ -8,8 +8,9 @@ interface AppIconProps {
   app: DockApp;
   reducedMotion: boolean;
   onActivate: (app: DockApp, rect: DOMRect) => void;
-  onContextMenu: (app: DockApp, x: number) => void;
-  onHover: (app: DockApp | null, x: number) => void;
+  /** Icon centre, physical CSS px in the window. */
+  onContextMenu: (app: DockApp, x: number, y: number) => void;
+  onHover: (app: DockApp | null, x: number, y: number) => void;
 }
 
 /** Icon size inside a 40px hit target, like the reference: crisp, not huge. */
@@ -61,19 +62,19 @@ export const AppIcon = memo(function AppIcon({ app, reducedMotion, onActivate, o
       onContextMenu={(e) => {
         e.preventDefault();
         const r = e.currentTarget.getBoundingClientRect();
-        onContextMenu(app, r.left + r.width / 2);
+        onContextMenu(app, r.left + r.width / 2, r.top + r.height / 2);
       }}
       onPointerEnter={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
-        onHover(app, r.left + r.width / 2);
+        onHover(app, r.left + r.width / 2, r.top + r.height / 2);
       }}
-      onPointerLeave={() => onHover(null, 0)}
+      onPointerLeave={() => onHover(null, 0, 0)}
     >
       <motion.span className="grid place-items-center" animate={hop} whileTap={reducedMotion ? undefined : { scale: 0.86 }} transition={{ type: "spring", stiffness: 600, damping: 28 }}>
         {icon ? (
-          <img src={icon} alt="" width={ICON} height={ICON} draggable={false} className="pointer-events-none block" style={{ width: ICON, height: ICON }} />
+          <img src={icon} alt="" width={ICON} height={ICON} draggable={false} className="dock-upright pointer-events-none block" style={{ width: ICON, height: ICON }} />
         ) : icon === null ? (
-          <span className="grid place-items-center rounded-[8px] text-[13px] font-bold" style={{ width: ICON, height: ICON, background: "var(--d-well)" }}>
+          <span className="dock-upright grid place-items-center rounded-[8px] text-[13px] font-bold" style={{ width: ICON, height: ICON, background: "var(--d-well)" }}>
             {app.name.slice(0, 1).toUpperCase()}
           </span>
         ) : (

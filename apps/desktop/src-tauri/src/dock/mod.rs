@@ -5,6 +5,8 @@
 //! the UI animates inside it, so nothing flickers.
 
 pub mod appbar;
+pub mod popover;
+pub mod brightness;
 pub mod backdrop;
 pub mod apps;
 pub mod genie;
@@ -33,7 +35,7 @@ pub const INJECTED_TAG: usize = 0xC10_D0C;
 pub(crate) const RESERVE_CSS: f64 = 64.0;
 /// Full window height: bar, bump, tooltips and menus (CSS px). Everything
 /// outside the visible shapes is click-through.
-const WINDOW_CSS: f64 = 320.0;
+const WINDOW_CSS: f64 = 170.0;
 
 static APP: OnceLock<AppHandle<Wry>> = OnceLock::new();
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -207,6 +209,11 @@ fn repark_pet(app: &AppHandle<Wry>) {
     }
 }
 
+/// The screen edge the dock sits on (`dock.position`).
+pub fn edge(app: &AppHandle<Wry>) -> appbar::Edge {
+    appbar::Edge::from_setting(&crate::settings::get(app, "dock.position"))
+}
+
 /// Monitors the dock should be on, in a stable left-to-right order.
 fn target_monitors(app: &AppHandle<Wry>) -> Vec<tauri::Monitor> {
     let mut mons = app.available_monitors().unwrap_or_default();
@@ -222,6 +229,7 @@ fn target_monitors(app: &AppHandle<Wry>) -> Vec<tauri::Monitor> {
 /// Create, move or remove dock windows so there's exactly one per monitor.
 fn sync_windows(app: &AppHandle<Wry>) {
     let mons = target_monitors(app);
+    let edge = edge(app);
     for (i, m) in mons.iter().enumerate() {
         let label = format!("dock-{i}");
         let scale = m.scale_factor();
@@ -231,8 +239,10 @@ fn sync_windows(app: &AppHandle<Wry>) {
             right: m.position().x + m.size().width as i32,
             bottom: m.position().y + m.size().height as i32,
         };
-        let height = (WINDOW_CSS * scale).round() as u32;
-        let width = m.size().width;
+        // Bottom: full width, short. Left/right: full height, narrow.
+        let depth = (WINDOW_CSS * scale).round() as u32;
+        let (width, height) = if edge.vertical() { (depth, m.size().height) } else { (m.size().width, depth) };
+        let (x, y) = appbar::place(mon, edge, width as i32, height as i32);
         let window = match app.get_webview_window(&label) {
             Some(w) => w,
             None => {
@@ -248,8 +258,8 @@ fn sync_windows(app: &AppHandle<Wry>) {
                     .focused(false)
                     .focusable(false)
                     .visible(false)
-                    .position(mon.left as f64 / scale, (mon.bottom as f64 - height as f64) / scale)
-                    .inner_size(width as f64 / scale, WINDOW_CSS)
+                    .position(x as f64 / scale, y as f64 / scale)
+                    .inner_size(width as f64 / scale, height as f64 / scale)
                     .build();
                 match built {
                     Ok(w) => {
@@ -271,12 +281,14 @@ fn sync_windows(app: &AppHandle<Wry>) {
         // apps the whole screen; the dock slides in when the cursor reaches the edge.
         let autohide = crate::settings::get(app, "dock.autohide") == "1";
         let reserve = if autohide { 1 } else { (RESERVE_CSS * scale).round() as i32 };
-        let bottom = window.hwnd().map(|h| appbar::reserve(h.0 as isize, mon, reserve)).unwrap_or(mon.bottom);
+        if let Ok(h) = window.hwnd() {
+            appbar::reserve(h.0 as isize, mon, reserve, edge);
+        }
         let _ = window.set_size(PhysicalSize::new(width, height));
-        let _ = window.set_position(PhysicalPosition::new(mon.left, bottom - height as i32));
+        let _ = window.set_position(PhysicalPosition::new(x, y));
         if let Ok(h) = window.hwnd() {
             let hwnd = h.0 as isize;
-            let _ = window.run_on_main_thread(move || appbar::pin_to_bottom(hwnd));
+            let _ = window.run_on_main_thread(move || appbar::pin_to_edge(hwnd));
         }
     }
     // Remove windows for monitors that went away.
@@ -348,6 +360,34 @@ pub fn on_fullscreen(hwnd: isize, entering: bool) {
             let _ = if entering { w.hide() } else { w.show() };
         }
     }
+    if entering {
+        watch_fullscreen(hwnd);
+    }
+}
+
+/// Windows doesn't always say when a full-screen app leaves (it closed,
+/// lost focus): bring the dock back as soon as nothing covers its monitor.
+fn watch_fullscreen(hwnd: isize) {
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        while enabled() && appbar::fullscreen_over(hwnd) {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+        WATCHING.store(false, Ordering::SeqCst);
+        if let Some(app) = app() {
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                for (label, w) in a.webview_windows() {
+                    if is_dock_label(&label) && w.hwnd().map(|h| h.0 as isize).ok() == Some(hwnd) && enabled() {
+                        let _ = w.show();
+                    }
+                }
+            });
+        }
+    });
 }
 
 // ---------------------------------------------------------------- commands
@@ -398,14 +438,18 @@ pub fn dock_open_notifications() {
     apps::open_notifications();
 }
 
-/// Change master volume from the dock (wheel) or toggle mute (click).
+/// Change master volume: step it (`delta`), set it (`set`, 0..1) or toggle mute.
 #[tauri::command]
-pub async fn dock_volume(app: AppHandle, delta: Option<f32>, toggle_mute: Option<bool>) -> Result<(), String> {
+pub async fn dock_volume(app: AppHandle, delta: Option<f32>, set: Option<f32>, toggle_mute: Option<bool>) -> Result<(), String> {
+    if set.is_some_and(|v| !v.is_finite()) || delta.is_some_and(|v| !v.is_finite()) {
+        return Err("Bad volume.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let (cur, muted) = crate::mixer::master().ok_or("No speakers or headphones found.")?;
         let change = crate::mixer::MixerChange::Master {
-            volume: delta.map(|d| (cur + d).clamp(0.0, 1.0)),
-            muted: toggle_mute.filter(|t| *t).map(|_| !muted),
+            volume: set.or(delta.map(|d| cur + d)).map(|v| v.clamp(0.0, 1.0)),
+            // Dragging the slider up from mute turns the sound back on, like macOS.
+            muted: toggle_mute.filter(|t| *t).map(|_| !muted).or(set.filter(|v| *v > 0.0 && muted).map(|_| false)),
         };
         crate::mixer::apply(change)?;
         stats::poke_volume(&app);

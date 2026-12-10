@@ -3,32 +3,30 @@ import { AnimatePresence, motion, Reorder } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Check, ImagePlus, LogOut, Maximize2, Minimize2, PawPrint, Pin, PinOff, Plus, Power, RotateCcw, Sparkles, X } from "lucide-react";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
-import { useT, type StringKey } from "../lib/i18n";
+import { useT } from "../lib/i18n";
 import { useMedia } from "../lib/media";
 import { isTauri } from "../lib/agents";
-import { DOCK_THEMES, dockTheme, glassVariant, hexToRgb, themeVars, type DockTheme } from "./themes";
+import { dockTheme, glassVariant, hexToRgb, themeVars, type DockTheme } from "./themes";
 import { wallMapping, type ShapeState } from "./LiquidShape";
 import { BUMP_LIFT, DockEngine } from "./engine";
-import { useDockApps, useDockStats, useOverlayCursor, useOverlayPress, usePrefersReducedMotion, useTrayIcons, type CursorPayload, type DockApp, type TrayItem } from "./useDock";
+import { useDockApps, useOverlayCursor, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
 import { AppIcon } from "./AppIcon";
 import { StartSlot } from "./StartSlot";
-import { Clock, MusicPill, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint } from "./Widgets";
+import { TrayButton, useArtTint } from "./Widgets";
+import { boxToPhys, frameTransform, layoutBox, logicalSize, sideId, sideOf, toLogical, toPhys, uprightTransform, type Side } from "./orient";
 
 /** Gap between the bar and the bottom of the screen (CSS px). */
 const BOTTOM_GAP = 8;
 const BAR_H = 48;
-const MENU_W = 236;
 /** How far the bar slides down when auto-hidden (CSS px). */
 const HIDE_SHIFT = BAR_H + BOTTOM_GAP + 24;
-/** Pointer travel that turns a press on the music pill into a detach. */
-const DETACH_PX = 12;
+/** Hover magnification: biggest scale and how far it reaches (CSS px). */
+const MAG_MAX = 1.6;
+const MAG_REACH = 130;
 /** How long the cursor must be away before an auto-hidden bar slides off. */
 const HIDE_DELAY_MS = 600;
-
-type T = (k: StringKey, v?: Record<string, string | number>) => string;
 
 /** Mix two #rrggbb colours (t = share of b). */
 function mixHex(a: string, b: [number, number, number], t: number): string {
@@ -53,11 +51,7 @@ function withAmbience(t: DockTheme, art: [number, number, number] | null): DockT
   return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
 }
 
-type MenuSpec = { kind: "app"; app: DockApp; x: number } | { kind: "start"; x: number } | { kind: "bar"; x: number } | { kind: "tray"; x: number } | { kind: "more"; x: number };
-
-/** Tray popover: icons per row and cell size (CSS px). */
-const TRAY_COLS = 5;
-const TRAY_CELL = 40;
+type MenuKind = "app" | "start" | "bar" | "tray" | "more";
 
 interface WallpaperInfo {
   hasImage: boolean;
@@ -71,35 +65,61 @@ export function DockWindow() {
   const [settings, set] = useSettings();
   const t = useT();
   const apps = useDockApps();
-  const stats = useDockStats();
-  const tray = useTrayIcons();
-  const { media, send } = useMedia();
+  const { media } = useMedia();
   const reducedMotion = usePrefersReducedMotion();
   const [wallLuma, setWallLuma] = useState(0.4);
   const base = dockTheme(settings["dock.theme"]);
   const artTint = useArtTint(media.artwork);
   const ambience = settings["dock.ambience"] !== "0" && media.available && media.playing ? artTint : null;
   const theme = withAmbience(glassVariant(base, wallLuma), ambience);
-  const clear = settings["dock.clear"] === "1";
   const autohide = settings["dock.autohide"] === "1";
   const genieOn = settings["dock.genie"] !== "0" && !reducedMotion;
   const bulgeOn = settings["dock.bulge"] !== "0" && !reducedMotion;
+  const magnifyOn = settings["dock.magnify"] !== "0" && !reducedMotion;
   const [startWidthLive, setStartWidthLive] = useState<number | null>(null);
-  const startWidth = startWidthLive ?? (Number(settings["dock.startWidth"]) || 48);
+  const side = sideOf(settings["dock.position"]);
+  const vertical = side !== "bottom";
+  // A side dock keeps a square Start slot (a stretched banner would turn sideways).
+  const startWidth = vertical ? 36 : (startWidthLive ?? (Number(settings["dock.startWidth"]) || 48));
+  /** Logical frame (see orient.ts): the bar always lays out as if at the bottom. */
+  const [winSize, setWinSize] = useState<[number, number]>(() => [window.innerWidth, window.innerHeight]);
+  useEffect(() => {
+    const on = () => setWinSize([window.innerWidth, window.innerHeight]);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const [lw, lh] = logicalSize(side, winSize[0], winSize[1]);
+  // Cursor events and timers read these between renders.
+  const frame = useRef<{ side: Side; lw: number; lh: number }>({ side, lw, lh });
+  useLayoutEffect(() => {
+    frame.current = { side, lw, lh };
+  });
 
   const [engine] = useState(() => new DockEngine());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const [fallback, setFallback] = useState(false);
-  const [menu, setMenu] = useState<MenuSpec | null>(null);
+  /** A dock menu is open (it lives in its own window, see DockMenuWindow). */
+  const [menu, setMenuOpen] = useState(false);
+  /** Open a dock menu for the control at physical point (x, y): it hangs off the bar's inner face there. */
+  const openMenu = useCallback(
+    (kind: MenuKind, x: number, y: number, appId?: string) => {
+      const f = frame.current;
+      const [lx] = toLogical(f.side, f.lh, x, y);
+      const [ax, ay] = toPhys(f.side, f.lh, lx, engine.shape.y0);
+      setMenuOpen(true);
+      void invoke("dock_menu_open", { kind, x: ax, y: ay, appId: appId ?? null }).catch(() => setMenuOpen(false));
+    },
+    [engine],
+  );
   const [dragging, setDragging] = useState(false);
+  /** Tooltip: the app and its icon's centre along the bar (logical x). */
   const [tip, setTip] = useState<{ app: DockApp; x: number } | null>(null);
-  /** Distance from the window bottom to the bar's top edge (for menus/tooltips). */
-  const [barTopFromBottom, setBarTopFromBottom] = useState(BOTTOM_GAP + BAR_H);
+  /** The bar's top edge in the logical frame (for tooltips). */
+  const [barTop, setBarTop] = useState(window.innerHeight - BOTTOM_GAP - BAR_H);
   const [hiddenState, setHidden] = useState(false);
   const [launcherOpen, setLauncherOpen] = useState(false);
-  const keepShown = !!menu || dragging || launcherOpen;
+  const keepShown = menu || dragging || launcherOpen;
   const hidden = autohide && hiddenState && !keepShown;
   const stageRef = useRef<HTMLDivElement>(null);
 
@@ -122,7 +142,8 @@ export function DockWindow() {
 
   useEffect(() => engine.setTheme(theme), [engine, theme]);
   useEffect(() => engine.setBulgeEnabled(bulgeOn), [engine, bulgeOn]);
-  useEffect(() => engine.setSuppressed(!!menu || hidden), [engine, menu, hidden]);
+  useEffect(() => engine.setSuppressed(menu || hidden), [engine, menu, hidden]);
+  useEffect(() => engine.setSide(sideId(side)), [engine, side]);
 
   // ------------------------------------------------------------- hitboxes
   const publishHitboxes = useCallback(() => {
@@ -134,12 +155,14 @@ export function DockWindow() {
     } else if (hidden) {
       // Tucked away: nothing to click; the cursor at the screen edge brings it back.
     } else {
-      boxes.push({ x: s.x0 - 2, y: s.y0 - 4, width: s.x1 - s.x0 + 4, height: s.y1 - s.y0 + 6 });
-      const m = menuRef.current?.getBoundingClientRect();
-      if (m) boxes.push({ x: m.left - 4, y: m.top - 4, width: m.width + 8, height: m.height + 8 });
+      // Extra room above for icons while they are magnified.
+      const lift = magnifyOn ? 22 : 4;
+      const f = frame.current;
+      const b = boxToPhys(f.side, f.lh, { x0: s.x0 - 2, y0: s.y0 - lift, x1: s.x1 + 2, y1: s.y1 + 2 });
+      boxes.push({ x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 });
     }
     void invoke("set_hitboxes", { hitboxes: boxes }).catch(() => undefined);
-  }, [engine, dragging, hidden]);
+  }, [engine, dragging, hidden, magnifyOn]);
 
   // Where each icon sits (as if showing), so a window minimised from its title
   // bar can pour into the right one. Coalesced: layout settles in bursts.
@@ -148,11 +171,12 @@ export function DockWindow() {
     if (!isTauri() || iconsTimer.current) return;
     iconsTimer.current = window.setTimeout(() => {
       iconsTimer.current = 0;
-      const dy = stageRef.current?.getBoundingClientRect().top ?? 0;
+      const f = frame.current;
       const rects: [string, [number, number, number, number]][] = [];
       barRef.current?.querySelectorAll<HTMLElement>("[data-app-id]").forEach((el) => {
-        const r = el.getBoundingClientRect();
-        if (r.width > 8) rects.push([el.dataset.appId!, [r.left + 4, r.top - dy + 4, r.width - 8, r.height - 8]]);
+        // Layout box: ignores the auto-hide slide, so it's where the icon sits when shown.
+        const r = boxToPhys(f.side, f.lh, layoutBox(el, stageRef.current));
+        if (r.x1 - r.x0 > 8) rects.push([el.dataset.appId!, [r.x0 + 4, r.y0 + 4, r.x1 - r.x0 - 8, r.y1 - r.y0 - 8]]);
       });
       void invoke("dock_icon_rects", { rects }).catch(() => undefined);
     }, 160);
@@ -166,12 +190,13 @@ export function DockWindow() {
     const el = barRef.current;
     if (!el) return;
     const measure = () => {
-      // Relative to the stage, which slides as a whole when auto-hiding.
-      const r = el.getBoundingClientRect();
-      const st = stageRef.current?.getBoundingClientRect();
-      const dy = st ? st.top : 0;
-      engine.setRect(r.left, r.top - dy, r.right, r.bottom - dy);
-      setBarTopFromBottom(Math.round(window.innerHeight - (r.top - dy)));
+      // Layout box in the logical frame: unaffected by the auto-hide slide or the side turn.
+      const b = layoutBox(el, stageRef.current);
+      engine.setRect(b.x0, b.y0, b.x1, b.y1);
+      setBarTop(b.y0);
+      const f = frame.current;
+      const [sx, sy] = toPhys(f.side, f.lh, b.x0 + 6, b.y0);
+      if (isTauri()) void invoke("dock_start_anchor", { x: sx, y: sy }).catch(() => undefined);
       publishHitboxes();
       publishIcons();
     };
@@ -183,11 +208,16 @@ export function DockWindow() {
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [engine, publishHitboxes, publishIcons]);
+  }, [engine, publishHitboxes, publishIcons, side, lw, lh]);
 
   useEffect(() => {
     publishHitboxes();
   }, [menu, publishHitboxes]);
+  useEffect(() => {
+    if (!isTauri()) return;
+    const un = listen<boolean>("dock://menu", ({ payload }) => setMenuOpen(payload));
+    return () => void un.then((f) => f());
+  }, []);
 
   // ------------------------------------------------------------- auto-hide
   const hideTimer = useRef(0);
@@ -214,9 +244,10 @@ export function DockWindow() {
       lastCursor.current = p;
       if (!autohide) return;
       const s = engine.shape;
-      const onScreen = p.x >= 0 && p.x <= window.innerWidth;
-      const atEdge = onScreen && p.y >= window.innerHeight - 3;
-      const overBar = p.x >= s.x0 - 24 && p.x <= s.x1 + 24 && p.y >= s.y0 - 40 && p.y <= window.innerHeight + 2;
+      const { lw, lh } = frame.current;
+      const onScreen = p.x >= 0 && p.x <= lw;
+      const atEdge = onScreen && p.y >= lh - 3;
+      const overBar = p.x >= s.x0 - 24 && p.x <= s.x1 + 24 && p.y >= s.y0 - 40 && p.y <= lh + 2;
       const keep = keepRef.current;
       if (atEdge || keep || (overBar && !hiddenRef.current)) {
         window.clearTimeout(hideTimer.current);
@@ -272,14 +303,45 @@ export function DockWindow() {
     return () => window.clearTimeout(first);
   }, [autohide]);
 
+  // ------------------------------------------------------------- magnification
+  // macOS-style: icons near the cursor grow and rise. Written straight to the
+  // DOM on each cursor event, so React never re-renders while you sweep.
+  const magFrame = useRef(0);
+  const magnify = useCallback(
+    (p: CursorPayload) => {
+      cancelAnimationFrame(magFrame.current);
+      magFrame.current = requestAnimationFrame(() => {
+        const s = engine.shape;
+        const over = magnifyOn && !hiddenRef.current && !keepRef.current && p.x >= s.x0 - 8 && p.x <= s.x1 + 8 && p.y >= s.y0 - 30 && p.y <= frame.current.lh;
+        barRef.current?.querySelectorAll<HTMLElement>("[data-app-id] > span:first-child").forEach((el) => {
+          let k = 1;
+          if (over) {
+            const r = layoutBox(el.parentElement!, stageRef.current);
+            const d = Math.abs(p.x - (r.x0 + r.x1) / 2);
+            k = d < MAG_REACH ? 1 + (MAG_MAX - 1) * Math.cos(((d / MAG_REACH) * Math.PI) / 2) : 1;
+          }
+          el.style.transform = k === 1 ? "" : `translateY(${(-(k - 1) * 16).toFixed(2)}px) scale(${k.toFixed(3)})`;
+        });
+      });
+    },
+    [engine, magnifyOn],
+  );
+  useEffect(() => () => cancelAnimationFrame(magFrame.current), []);
+
   // ------------------------------------------------------------- liquid bulge
   useOverlayCursor(
     useCallback(
-      (p: CursorPayload) => {
-        engine.setCursor(p.x < -9000 ? null : { x: p.x, y: p.y });
+      (raw: CursorPayload) => {
+        // Everything below works in the logical frame; -9999 means "cursor gone".
+        const gone = raw.x < -9000;
+        const f = frame.current;
+        const [x, y] = gone ? [raw.x, raw.y] : toLogical(f.side, f.lh, raw.x, raw.y);
+        const p = { ...raw, x, y };
+        engine.setCursor(gone ? null : { x, y });
         onEdge(p);
+        magnify(p);
       },
-      [engine, onEdge],
+      [engine, onEdge, magnify],
     ),
   );
 
@@ -312,7 +374,8 @@ export function DockWindow() {
         bitmap?.close();
         return;
       }
-      setWallLuma(bitmap ? stripLuma(bitmap, mapping, engine.shape) : luma(hexToRgb(info.color)));
+      const f = frame.current;
+      setWallLuma(bitmap ? stripLuma(bitmap, mapping, boxToPhys(f.side, f.lh, engine.shape)) : luma(hexToRgb(info.color)));
       engine.setWallpaper(bitmap, mapping);
     } catch {
       // Glass falls back to the desktop colour; matte themes don't need it.
@@ -350,7 +413,7 @@ export function DockWindow() {
         const h = v.getUint32(4, true);
         const px = new Uint8Array(buf, 8);
         engine.setBackdrop(px, w, h);
-        if (n++ % 15 === 0) setWallLuma(rowLuma(px, w, h, (engine.shape.y0 + engine.shape.y1) / 2 / Math.max(1, window.innerHeight)));
+        if (n++ % 15 === 0) setWallLuma(rowLuma(px, w, h, frame.current.side === "bottom" ? (engine.shape.y0 + engine.shape.y1) / 2 / Math.max(1, window.innerHeight) : 0.5));
       } catch {
         // Capture unavailable: fall back to the still wallpaper.
         liveRef.current = false;
@@ -384,18 +447,10 @@ export function DockWindow() {
     };
   }, [engine]);
 
-  // ------------------------------------------------------------- menus
-  const closeMenu = useCallback(() => setMenu(null), []);
-  const onPress = useCallback((p: CursorPayload) => {
-    const m = menuRef.current?.getBoundingClientRect();
-    if (!m || p.x < m.left || p.x > m.right || p.y < m.top || p.y > m.bottom) setMenu(null);
-  }, []);
-  useOverlayPress(onPress, !!menu);
-
   // ------------------------------------------------------------- tooltips
   const tipTimer = useRef(0);
   const tipShownAt = useRef(0);
-  const onHover = useCallback((app: DockApp | null, x: number) => {
+  const onHover = useCallback((app: DockApp | null, px: number, py: number) => {
     window.clearTimeout(tipTimer.current);
     if (!app) {
       setTip((t) => {
@@ -405,6 +460,8 @@ export function DockWindow() {
       return;
     }
     const warm = performance.now() - tipShownAt.current < 600;
+    const f = frame.current;
+    const [x] = toLogical(f.side, f.lh, px, py);
     tipTimer.current = window.setTimeout(() => setTip({ app, x }), warm ? 0 : 420);
   }, []);
 
@@ -437,35 +494,14 @@ export function DockWindow() {
     [genieOn],
   );
 
-  // ------------------------------------------------------------- detach the music player
-  const onPillDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-    const pill = e.currentTarget.getBoundingClientRect();
-    const start = { x: e.clientX, y: e.clientY };
-    const grab = { grabX: e.clientX - pill.left, grabY: e.clientY - pill.top };
-    // Keep pointer events while it's held, even outside the bar.
-    setDragging(true);
-    const move = (ev: PointerEvent) => {
-      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DETACH_PX) return;
-      done();
-      void invoke("dock_player_detach", grab).catch(() => undefined);
-    };
-    const done = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", done);
-      window.removeEventListener("pointercancel", done);
-      setDragging(false);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", done);
-    window.addEventListener("pointercancel", done);
-  }, []);
-  const openAppMenu = useCallback((app: DockApp, x: number) => setMenu({ kind: "app", app, x }), []);
+  const openAppMenu = useCallback((app: DockApp, x: number, y: number) => openMenu("app", x, y, app.id), [openMenu]);
 
   const openLauncher = useCallback(() => {
-    const r = barRef.current?.getBoundingClientRect();
-    void invoke("dock_toggle_launcher", { anchorX: r ? r.left + 6 : 0 }).catch(() => undefined);
-  }, []);
+    const s = engine.shape;
+    const f = frame.current;
+    const [x, y] = toPhys(f.side, f.lh, s.x0 + 6, s.y0);
+    void invoke("dock_toggle_launcher", { x, y }).catch(() => undefined);
+  }, [engine]);
 
   const onStartResize = useCallback(
     (w: number, handleX: number, done: boolean) => {
@@ -477,13 +513,15 @@ export function DockWindow() {
     [set, engine],
   );
 
-  const gridCount = menu?.kind === "tray" ? tray.length : menu?.kind === "more" ? overflow.length : 0;
-  const menuWidth = menu?.kind === "tray" || menu?.kind === "more" ? Math.min(TRAY_COLS, Math.max(gridCount, 3)) * TRAY_CELL + 12 : MENU_W;
-  const vars = themeVars(theme) as CSSProperties;
-  const colorfulStats = theme.id === "oat" || theme.id === "porcelain" || theme.id === "obsidian" || theme.id === "glass";
+  const vars = { ...themeVars(theme), "--d-upright": uprightTransform(side) } as CSSProperties;
+  // Tooltip: just beyond the bar's inner face, beside the icon.
+  const tipLift = 14 + (bulgeOn ? BUMP_LIFT : 0) + (magnifyOn ? 26 : 0);
+  const [tipX, tipY] = tip ? toPhys(side, lh, tip.x, barTop - tipLift) : [0, 0];
+  const tipShift = side === "left" ? "translate(0, -50%)" : side === "right" ? "translate(-100%, -50%)" : "translate(-50%, -100%)";
 
   return (
-    <div className="dock-root" style={vars} data-theme={theme.id} onContextMenu={(e) => e.preventDefault()}>
+    <div className="dock-root" style={vars} data-theme={theme.id} data-side={side} onContextMenu={(e) => e.preventDefault()}>
+      <div className="absolute left-0 top-0" style={{ width: lw, height: lh, transform: frameTransform(side, lh), transformOrigin: "0 0" }}>
       <div
         ref={stageRef}
         className="absolute inset-0"
@@ -504,7 +542,7 @@ export function DockWindow() {
           onContextMenu={(e) => {
             // Anywhere that isn't a control of its own: the dock menu.
             const t = e.target as HTMLElement;
-            if (!t.closest("button, [role=separator], [data-own-menu]")) setMenu({ kind: "bar", x: e.clientX });
+            if (!t.closest("button, [role=separator], [data-own-menu]")) openMenu("bar", e.clientX, e.clientY);
           }}
         >
           <div className="mx-[2px] flex shrink-0">
@@ -515,8 +553,9 @@ export function DockWindow() {
               fit={settings["dock.startFit"] === "whole" ? "whole" : "fill"}
               reducedMotion={reducedMotion}
               onClick={openLauncher}
-              onContextMenu={(x) => setMenu({ kind: "start", x })}
+              onContextMenu={(x, y) => openMenu("start", x, y)}
               onResize={onStartResize}
+              resizable={!vertical}
             />
           </div>
 
@@ -542,6 +581,8 @@ export function DockWindow() {
                     exit={{ width: 0, opacity: 0, scale: 0.4 }}
                     transition={{ type: "spring", stiffness: 480, damping: 36 }}
                     whileDrag={{ scale: 1.12, zIndex: 5 }}
+                    // shortcut: drag-to-reorder follows screen axes, which a turned side dock doesn't; reorder on the bottom dock.
+                    dragListener={!vertical}
                     onDragStart={() => {
                       dragMoved.current = true;
                       setDragging(true);
@@ -582,12 +623,11 @@ export function DockWindow() {
               type="button"
               className="dock-item dock-num w-[40px] shrink-0 text-[12.5px] font-semibold"
               aria-label={t("bar.more", { n: overflow.length })}
-              aria-expanded={menu?.kind === "more"}
+
               title={t("bar.more", { n: overflow.length })}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
-                const x = r.left + r.width / 2;
-                setMenu((m) => (m?.kind === "more" ? null : { kind: "more", x }));
+                openMenu("more", r.left + r.width / 2, r.top + r.height / 2);
               }}
             >
               +{overflow.length}
@@ -596,57 +636,9 @@ export function DockWindow() {
 
           <span className="dock-divider" aria-hidden />
 
-          <AnimatePresence initial={false}>
-            {!clear && (
-              <motion.div
-                key="search"
-                className="flex shrink-0 justify-center overflow-hidden"
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 180, opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                transition={{ type: "spring", stiffness: 420, damping: 38 }}
-              >
-                <SearchField onOpen={openLauncher} label={t("search.placeholder")} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <AnimatePresence initial={false}>
-            {media.available && settings["dock.playerDetached"] !== "1" && (
-              <motion.div
-                key="music"
-                className="flex shrink-0 justify-center overflow-hidden"
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 244, opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                transition={{ type: "spring", stiffness: 420, damping: 38 }}
-              >
-                <MusicPill media={media} send={send} onBodyPointerDown={onPillDown} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <AnimatePresence initial={false}>
-            {!clear && (
-              <motion.div
-                key="stats"
-                className="flex shrink-0 justify-center overflow-hidden"
-                initial={{ opacity: 0, maxWidth: 0 }}
-                animate={{ opacity: 1, maxWidth: 320 }}
-                exit={{ opacity: 0, maxWidth: 0 }}
-                transition={{ type: "spring", stiffness: 420, damping: 38 }}
-              >
-                <div className="mx-[2px] flex shrink-0">
-                  <StatPills stats={stats} colorful={colorfulStats} />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {tray.length > 0 && <TrayButton open={menu?.kind === "tray"} label={t("tray.label")} onOpen={(x) => setMenu((m) => (m?.kind === "tray" ? null : { kind: "tray", x }))} />}
-          <Clock onClick={() => void invoke("dock_open_notifications").catch(() => undefined)} />
-          <ShowDesktop label={t("bar.showDesktop")} />
+          <TrayButton open={false} label={t("tray.label")} onOpen={(x, y) => openMenu("tray", x, y)} />
         </div>
+      </div>
       </div>
       </div>
 
@@ -656,9 +648,9 @@ export function DockWindow() {
           <motion.div
             key={tip.app.id}
             className="dock-tooltip"
-            style={{ left: tip.x, bottom: barTopFromBottom + 14 + (bulgeOn ? BUMP_LIFT : 0), x: "-50%" }}
-            initial={{ opacity: 0, y: 4, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
+            style={{ left: tipX, top: tipY, translate: tipShift }}
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, transition: { duration: 0.08 } }}
             transition={{ type: "spring", stiffness: 600, damping: 36 }}
           >
@@ -668,299 +660,7 @@ export function DockWindow() {
         )}
       </AnimatePresence>
 
-      {/* Menus */}
-      <AnimatePresence>
-        {menu && (
-          <motion.div
-            ref={menuRef}
-            key={`${menu.kind}-${menu.kind === "app" ? menu.app.id : ""}`}
-            className="dock-popover p-1.5"
-            role="menu"
-            style={{
-              width: menuWidth,
-              left: Math.min(Math.max(menu.x - menuWidth / 2, 8), window.innerWidth - menuWidth - 8),
-              bottom: barTopFromBottom + 12,
-              transformOrigin: "50% 100%",
-            }}
-            initial={{ opacity: 0, y: 8, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98, transition: { duration: 0.1 } }}
-            transition={{ type: "spring", stiffness: 520, damping: 34 }}
-            onAnimationComplete={publishHitboxes}
-          >
-            {menu.kind === "app" && <AppMenu t={t} app={byId.get(menu.app.id) ?? menu.app} close={closeMenu} />}
-            {menu.kind === "start" && <StartMenu t={t} settings={settings} set={set} close={closeMenu} />}
-            {menu.kind === "bar" && (
-              <BarMenu t={t} theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} maxApps={maxApps} onAddApps={openLauncher} close={closeMenu} />
-            )}
-            {menu.kind === "tray" && <TrayMenu t={t} items={tray} close={closeMenu} />}
-            {menu.kind === "more" && (
-              <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(TRAY_COLS, Math.max(overflow.length, 3))}, ${TRAY_CELL}px)` }}>
-                {overflow.map((app) => (
-                  <div key={app.id} className="flex justify-center" style={{ width: TRAY_CELL }}>
-                    <AppIcon
-                      app={app}
-                      reducedMotion={reducedMotion}
-                      onActivate={(a, r) => {
-                        activate(a, r);
-                        closeMenu();
-                      }}
-                      onContextMenu={openAppMenu}
-                      onHover={noHover}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
-  );
-}
-
-// ------------------------------------------------------------------ menus
-
-/**
- * Other apps' tray icons. Left click acts at once (a second click within the
- * double-click time sends a double-click); right click opens the app's menu.
- */
-function TrayMenu({ t, items, close }: { t: T; items: TrayItem[]; close: () => void }) {
-  const [hover, setHover] = useState<TrayItem | null>(null);
-  const lastClick = useRef<{ key: string; at: number } | null>(null);
-  const closeTimer = useRef(0);
-  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
-  const send = (item: TrayItem, button: "left" | "right" | "double", el: HTMLElement) => {
-    const r = el.getBoundingClientRect();
-    void invoke("dock_tray_click", { key: item.key, button, x: r.left + r.width / 2, y: r.top + r.height / 2 }).catch(() => undefined);
-  };
-  return (
-    <div>
-      <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(TRAY_COLS, Math.max(items.length, 3))}, ${TRAY_CELL}px)` }}>
-        {items.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            role="menuitem"
-            aria-label={item.tip || t("tray.unnamed")}
-            className="dock-item"
-            style={{ width: TRAY_CELL, height: TRAY_CELL - 4 }}
-            onPointerEnter={() => setHover(item)}
-            onPointerLeave={() => setHover((h) => (h?.key === item.key ? null : h))}
-            onClick={(e) => {
-              const now = performance.now();
-              const prev = lastClick.current;
-              window.clearTimeout(closeTimer.current);
-              if (prev && prev.key === item.key && now - prev.at < 420) {
-                lastClick.current = null;
-                send(item, "double", e.currentTarget);
-                close();
-                return;
-              }
-              lastClick.current = { key: item.key, at: now };
-              send(item, "left", e.currentTarget);
-              closeTimer.current = window.setTimeout(close, 420);
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              send(item, "right", e.currentTarget);
-              close();
-            }}
-          >
-            {item.icon && <img src={item.icon} alt="" width={20} height={20} draggable={false} className="pointer-events-none block" style={{ width: 20, height: 20 }} />}
-          </button>
-        ))}
-      </div>
-      <div className="truncate px-1.5 pt-1 text-[11.5px] font-medium" style={{ opacity: 0.65, minHeight: 18 }}>
-        {hover ? hover.tip || t("tray.unnamed") : t("tray.hint")}
-      </div>
-    </div>
-  );
-}
-
-function MenuItem({ icon, label, onClick, disabled, checked }: { icon?: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; checked?: boolean }) {
-  return (
-    <button type="button" role={checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={checked} className="dock-menu-item" disabled={disabled} onClick={onClick}>
-      <span className="grid w-4 place-items-center opacity-80" aria-hidden>
-        {checked ? <Check size={14} /> : icon}
-      </span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-    </button>
-  );
-}
-
-const Sep = () => <div className="mx-2 my-1 h-px" style={{ background: "var(--d-divider)" }} />;
-
-function AppMenu({ t, app, close }: { t: T; app: DockApp; close: () => void }) {
-  const act = (action: string) => {
-    close();
-    void invoke("dock_app_action", { id: app.id, action }).catch(() => undefined);
-  };
-  return (
-    <>
-      <p className="truncate px-2.5 pb-1 pt-1.5 text-[11px] font-semibold" style={{ opacity: 0.6 }}>
-        {app.name}
-      </p>
-      {app.windows.length > 1 && (
-        <>
-          {app.windows.slice(0, 8).map((w) => (
-            <MenuItem
-              key={w.hwnd}
-              label={w.title}
-              icon={<span className="block h-1.5 w-1.5 rounded-full" style={{ background: "currentColor", opacity: w.minimized ? 0.35 : 0.9 }} />}
-              onClick={() => {
-                close();
-                void invoke("dock_window_focus", { hwnd: w.hwnd });
-              }}
-            />
-          ))}
-          <Sep />
-        </>
-      )}
-      <MenuItem icon={<Plus size={14} />} label={app.running ? t("app.openNew") : t("app.open")} onClick={() => act("new")} />
-      {app.pinned ? <MenuItem icon={<PinOff size={14} />} label={t("app.unpin")} onClick={() => act("unpin")} /> : <MenuItem icon={<Pin size={14} />} label={t("app.pin")} onClick={() => act("pin")} />}
-      {app.running && <MenuItem icon={<X size={14} />} label={app.windows.length > 1 ? t("app.closeAll") : t("app.close")} onClick={() => act("close")} />}
-    </>
-  );
-}
-
-function StartMenu({ t, settings, set, close }: { t: T; settings: ReturnType<typeof useSettings>[0]; set: ReturnType<typeof useSettings>[1]; close: () => void }) {
-  const hasImage = settings["dock.startImage"] !== "";
-  const [error, setError] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  return (
-    <>
-      <MenuItem
-        icon={<ImagePlus size={14} />}
-        label={picking ? t("start.choosing") : t("start.choose")}
-        disabled={picking}
-        onClick={() => {
-          setPicking(true);
-          setError(null);
-          invoke<string | null>("dock_pick_start_image")
-            .then((name) => name && close())
-            .catch((e: unknown) => setError(String(e)))
-            .finally(() => setPicking(false));
-        }}
-      />
-      <MenuItem icon={<Maximize2 size={14} />} label={t("start.fill")} checked={settings["dock.startFit"] !== "whole"} disabled={!hasImage} onClick={() => set("dock.startFit", "fill")} />
-      <MenuItem icon={<Minimize2 size={14} />} label={t("start.whole")} checked={settings["dock.startFit"] === "whole"} disabled={!hasImage} onClick={() => set("dock.startFit", "whole")} />
-      {hasImage && (
-        <MenuItem
-          icon={<PawPrint size={14} />}
-          label={t("start.pet")}
-          onClick={() => {
-            set("dock.startImage", "");
-            close();
-          }}
-        />
-      )}
-      <Sep />
-      <MenuItem
-        icon={<RotateCcw size={14} />}
-        label={t("start.reset")}
-        disabled={settings["dock.startWidth"] === "48"}
-        onClick={() => {
-          set("dock.startWidth", "48");
-          close();
-        }}
-      />
-      {error && <p className="px-2.5 pb-1 pt-1 text-[11.5px] leading-snug" style={{ color: "#e5484d" }}>{error}</p>}
-    </>
-  );
-}
-
-const MAX_APPS = ["0", "4", "6", "8", "10", "12", "16"] as const;
-const noHover = () => undefined;
-
-function BarMenu({
-  t,
-  theme,
-  set,
-  bulge,
-  maxApps,
-  onAddApps,
-  close,
-}: {
-  t: T;
-  theme: DockTheme;
-  set: ReturnType<typeof useSettings>[1];
-  bulge: boolean;
-  maxApps: number;
-  onAddApps: () => void;
-  close: () => void;
-}) {
-  return (
-    <>
-      <p className="px-2.5 pb-1.5 pt-1.5 text-[11px] font-semibold" style={{ opacity: 0.6 }}>
-        {t("bar.theme", { name: theme.label })}
-      </p>
-      <div className="grid grid-cols-5 gap-1.5 px-2 pb-2" role="radiogroup" aria-label={t("bar.theme", { name: theme.label })}>
-        {DOCK_THEMES.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="radio"
-            aria-checked={t.id === theme.id}
-            aria-label={t.label}
-            title={t.label}
-            onClick={() => set("dock.theme", t.id)}
-            className="relative grid h-8 place-items-center rounded-[10px] outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-            style={{
-              background: t.id === "glass" ? "linear-gradient(135deg, rgb(255 255 255 / 0.85), rgb(180 200 230 / 0.55))" : t.fill,
-              boxShadow: `inset 0 1px 0 rgb(255 255 255 / ${t.highlight}), inset 0 0 0 1px rgb(0 0 0 / 0.08)`,
-            }}
-          >
-            {t.id === theme.id && <Check size={13} strokeWidth={3} style={{ color: t.id === "glass" ? "#14161a" : t.text }} aria-hidden />}
-          </button>
-        ))}
-      </div>
-      <MenuItem icon={<Sparkles size={14} />} label={t("dock.bulge")} checked={bulge} onClick={() => set("dock.bulge", bulge ? "0" : "1")} />
-      <MenuItem
-        icon={<AppWindow size={14} />}
-        label={t("bar.addApps")}
-        onClick={() => {
-          close();
-          onAddApps();
-        }}
-      />
-      <p className="px-2.5 pb-1.5 pt-1.5 text-[11px] font-semibold" style={{ opacity: 0.6 }}>
-        {t("bar.maxApps")}
-      </p>
-      <div className="flex gap-1 px-2 pb-1.5" role="radiogroup" aria-label={t("bar.maxApps")}>
-        {MAX_APPS.map((v) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={String(maxApps) === v}
-            onClick={() => set("dock.maxApps", v)}
-            className="dock-num h-7 min-w-0 flex-1 rounded-[9px] text-[11.5px] font-semibold outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-            style={String(maxApps) === v ? { background: "var(--d-accent)", color: "var(--d-on-accent)" } : { background: "var(--d-well)" }}
-          >
-            {v === "0" ? t("bar.maxAll") : v}
-          </button>
-        ))}
-      </div>
-      <Sep />
-      <MenuItem
-        icon={<Power size={14} />}
-        label={t("bar.off")}
-        onClick={() => {
-          close();
-          set("dock.enabled", "0");
-        }}
-      />
-      <MenuItem
-        icon={<LogOut size={14} />}
-        label={t("bar.quit")}
-        onClick={() => {
-          close();
-          void invoke("dock_restore_quit");
-        }}
-      />
-    </>
   );
 }
 
@@ -979,7 +679,7 @@ function rowLuma(px: Uint8Array, w: number, h: number, at: number): number {
 }
 
 /** Average brightness of the wallpaper strip behind the bar (0..1). */
-function stripLuma(bitmap: ImageBitmap, m: ReturnType<typeof wallMapping>, s: ShapeState): number {
+function stripLuma(bitmap: ImageBitmap, m: ReturnType<typeof wallMapping>, s: Pick<ShapeState, "x0" | "y0" | "x1" | "y1">): number {
   try {
     const W = 96;
     const H = Math.max(1, Math.round((bitmap.height / bitmap.width) * W));

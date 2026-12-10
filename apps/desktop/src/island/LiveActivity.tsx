@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { BatteryCharging, BatteryFull, BatteryMedium, Camera, Check, Download, Mic, Sun, Timer, Volume1, Volume2, VolumeX } from "lucide-react";
+import { BatteryCharging, BatteryFull, BatteryMedium, Camera, Check, Cpu, MemoryStick, Download, Mic, Sun, Timer, Volume1, Volume2, VolumeX } from "lucide-react";
 import { LivePet, usePetController, type ClassicLook, type PetKind } from "@cloudy/pet-rig";
 import { AgentMark } from "../components/AgentCards";
-import { useIcon } from "../dock/useDock";
+import { useDockStats, useIcon, useMinuteClock } from "../dock/useDock";
+import { useSettings } from "../lib/settings";
 import { AGENT_LABEL, type AgentSession, type AgentSnapshot, type PetFocus } from "../lib/agents";
 import { formatClock, useRemaining, type FocusState } from "../lib/focus";
 import type { MediaState } from "../lib/media";
@@ -116,7 +117,7 @@ export function LiveActivity({ activity, pet }: { activity: Activity; pet: PillP
         </Row>
       );
     default:
-      return pet ? <IdlePet pet={pet} /> : null;
+      return <IdleRow pet={pet} />;
   }
 }
 
@@ -201,14 +202,40 @@ function PeekPet({ pet, focus, paused = false }: { pet: PillPet; focus: PetFocus
   );
 }
 
-/** Nothing going on: the pet naps at the pill's edge. Paused, so it costs nothing. */
-function IdlePet({ pet }: { pet: PillPet }) {
+/**
+ * Nothing live: the clock (and, with the Cloudy dock on, CPU and memory),
+ * which the macOS-style dock leaves to the island.
+ */
+function IdleRow({ pet }: { pet: PillPet | null }) {
+  const [settings] = useSettings();
+  const stats = useDockStats();
+  const now = useMinuteClock();
+  const day = now.toLocaleDateString(undefined, { weekday: "short" });
+  const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const showStats = settings["dock.enabled"] === "1" && stats;
   return (
-    <div className="flex h-full w-full items-center px-2.5">
-      <span className="relative h-6 w-6 shrink-0 opacity-90">
-        <PeekPet pet={pet} focus={null} paused />
+    <Row>
+      {pet && (
+        <span className="relative -ml-1 h-6 w-6 shrink-0 opacity-90">
+          <PeekPet pet={pet} focus={null} paused />
+        </span>
+      )}
+      <span className="truncate tabular-nums">
+        <span className="text-[var(--island-muted)]">{day}</span> {time}
       </span>
-    </div>
+      {showStats && (
+        <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums text-[var(--island-muted)]" aria-label={`CPU ${stats.cpu}%, memory ${stats.ram}%`}>
+          <span className="flex items-center gap-0.5">
+            <Cpu size={11} aria-hidden />
+            {stats.cpu}%
+          </span>
+          <span className="flex items-center gap-0.5">
+            <MemoryStick size={11} aria-hidden />
+            {stats.ram}%
+          </span>
+        </span>
+      )}
+    </Row>
   );
 }
 

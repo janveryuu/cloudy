@@ -232,7 +232,9 @@ export function themeVars(t: DockTheme): Record<string, string> {
     "--d-on-accent": t.onAccent,
     "--d-divider": t.divider,
     "--d-hl": `rgb(255 255 255 / ${t.highlight})`,
-    "--d-popover": t.id === "glass" ? (t.dark ? "#1c1e24" : "#f8f8fa") : t.fill,
+    // Glass menus sit on Acrylic: only a thin tint (opaque when Acrylic is off, see dock.css).
+    "--d-popover": t.id === "glass" ? (t.dark ? "rgb(28 30 36 / 0.42)" : "rgb(250 250 252 / 0.5)") : t.fill,
+    "--d-popover-solid": t.id === "glass" ? (t.dark ? "#1f2127" : "#f6f6f8") : t.fill,
     "--d-popover-text": t.id === "glass" ? (t.dark ? "#ffffff" : "#14161a") : t.text,
   };
 }

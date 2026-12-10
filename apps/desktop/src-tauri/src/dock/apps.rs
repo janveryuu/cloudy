@@ -423,6 +423,42 @@ pub async fn dock_pin_toggle(app: AppHandle, target: String) -> Result<bool, Str
     Ok(pinned)
 }
 
+/// "Browse…": pin any program, shortcut or file the user picks.
+#[tauri::command]
+pub async fn dock_pin_pick(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(picked) = app.dialog().file().set_title("Add to Dock").add_filter("Apps and shortcuts", &["exe", "lnk", "url", "bat", "cmd"]).add_filter("Any file", &["*"]).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|_| "That file can't be opened.")?;
+    if !path.is_file() {
+        return Err("That file can't be opened.".into());
+    }
+    let p = path.to_string_lossy().into_owned();
+    let lower = p.to_lowercase();
+    #[cfg(windows)]
+    let resolved = if lower.ends_with(".lnk") { tauri::async_runtime::spawn_blocking({ let p = p.clone(); move || { platform::init_sta(); platform::resolve_lnk(&p) } }).await.ok().flatten() } else { None };
+    #[cfg(not(windows))]
+    let resolved: Option<Pin> = None;
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
+    let (name, exe, aumid) = match &resolved {
+        Some(r) => (r.name.clone(), r.exe.clone(), r.aumid.clone()),
+        None => (stem, if lower.ends_with(".exe") { lower.clone() } else { String::new() }, String::new()),
+    };
+    let added = with_conn(&app, |c| {
+        let exists: i64 = c.query_row("SELECT COUNT(*) FROM dock_pins WHERE path = ?1", [&p], |r| r.get(0))?;
+        if exists == 0 {
+            insert_pin(c, &name, &p, &exe, &aumid)?;
+        }
+        Ok(exists == 0)
+    })?;
+    mark_dirty();
+    if !added {
+        return Err(format!("{name} is already on the dock."));
+    }
+    Ok(Some(name))
+}
+
 /// Reorder pins: `order` is the full list of pinned dock ids in their new order.
 #[tauri::command]
 pub fn dock_pins_reorder(app: AppHandle, order: Vec<String>) -> Result<(), String> {
@@ -909,7 +945,7 @@ mod platform {
         }
     }
 
-    fn resolve_lnk(path: &str) -> Option<Pin> {
+    pub fn resolve_lnk(path: &str) -> Option<Pin> {
         // SAFETY: COM objects released on drop.
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;

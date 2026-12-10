@@ -172,7 +172,7 @@ function DockCard() {
   const [desktop, choose] = useDesktopSetup();
   const t = useT();
   const on = desktop === "all";
-  const flip = (k: "dock.autohide" | "dock.winkey" | "dock.genie" | "dock.bulge") => (v: boolean) => set(k, v ? "1" : "0");
+  const flip = (k: "dock.autohide" | "dock.winkey" | "dock.genie" | "dock.bulge" | "dock.magnify") => (v: boolean) => set(k, v ? "1" : "0");
   return (
     <Card labelledBy="dock-h">
       <CardTitle id="dock-h">Dock</CardTitle>
@@ -209,8 +209,23 @@ function DockCard() {
           <div className="mt-3 divide-y divide-[var(--border)]">
             <ToggleRow title={t("dock.autohide")} body={t("dock.autohideNote")} on={settings["dock.autohide"] === "1"} onChange={flip("dock.autohide")} />
             <ToggleRow title={t("dock.winkey")} body={t("dock.winkeyNote")} on={settings["dock.winkey"] !== "0"} onChange={flip("dock.winkey")} />
+            <ToggleRow title={t("dock.magnify")} body={t("dock.magnifyNote")} on={settings["dock.magnify"] !== "0"} onChange={flip("dock.magnify")} />
             <ToggleRow title={t("dock.genie")} body={t("dock.genieNote")} on={settings["dock.genie"] !== "0"} onChange={flip("dock.genie")} />
             <ToggleRow title={t("dock.bulge")} body={t("dock.bulgeNote")} on={settings["dock.bulge"] !== "0"} onChange={flip("dock.bulge")} />
+            <div className="flex items-center gap-3 py-3">
+              <p className="min-w-0 flex-1 text-[0.93rem] font-bold">{t("dock.position")}</p>
+              <Segmented
+                size="sm"
+                label={t("dock.position")}
+                value={settings["dock.position"] === "left" || settings["dock.position"] === "right" ? settings["dock.position"] : "bottom"}
+                onChange={(m) => set("dock.position", m)}
+                options={[
+                  { id: "left", label: t("dock.posLeft") },
+                  { id: "bottom", label: t("dock.posBottom") },
+                  { id: "right", label: t("dock.posRight") },
+                ]}
+              />
+            </div>
             <div className="flex items-center gap-3 py-3">
               <p className="min-w-0 flex-1 text-[0.93rem] font-bold">{t("dock.showOn")}</p>
               <Segmented
