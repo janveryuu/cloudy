@@ -43,7 +43,8 @@
   100% { transform: scale(2.2); opacity: 0; }
 }
 
-.cp-aura { animation: cp-pulse 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+/* steps(): an SVG transform repaints on every frame it changes; 16 steps look the same at a fraction of the paints. */
+.cp-aura { animation: cp-pulse 1.6s steps(16) infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes cp-pulse {
   0%, 100% { transform: scale(0.94); }
   50% { transform: scale(1.06); }

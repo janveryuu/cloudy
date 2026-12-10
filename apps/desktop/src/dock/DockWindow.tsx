@@ -53,7 +53,7 @@ function withAmbience(t: DockTheme, art: [number, number, number] | null): DockT
   return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
 }
 
-type MenuKind = "app" | "start" | "bar" | "tray" | "more";
+type MenuKind = "app" | "start" | "bar" | "tray" | "more" | "calendar";
 
 interface WallpaperInfo {
   hasImage: boolean;
@@ -689,7 +689,7 @@ export function DockWindow() {
                 <StatPills stats={stats} colorful={colorfulStats} />
               </div>
               <TrayButton open={false} label={t("tray.label")} onOpen={(x, y) => openMenu("tray", x, y)} />
-              <Clock onClick={() => void invoke("dock_open_notifications").catch(() => undefined)} />
+              <Clock onClick={(x, y) => openMenu("calendar", x, y)} />
               <ShowDesktop label={t("bar.showDesktop")} />
             </>
           ) : (

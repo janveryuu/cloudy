@@ -54,7 +54,7 @@ pub fn monitor_at(w: &tauri::WebviewWindow, (x, y): (i32, i32)) -> Option<(Rect,
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct OpenPayload {
+pub struct OpenPayload {
     kind: String,
     app_id: Option<String>,
     dock: String,
@@ -62,6 +62,13 @@ struct OpenPayload {
 
 /// Where the open menu hangs from: the bar's inner face at the icon (physical px).
 static ANCHOR: std::sync::Mutex<(i32, i32)> = std::sync::Mutex::new((0, 0));
+/// The last open request: a menu page that starts after it was sent picks it up here.
+static PENDING: std::sync::Mutex<Option<OpenPayload>> = std::sync::Mutex::new(None);
+
+/// Build the menu window ahead of time, so the first click opens it at once.
+pub fn prewarm(app: &AppHandle<Wry>) {
+    let _ = ensure_window(app);
+}
 
 fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -89,9 +96,10 @@ fn set_open(app: &AppHandle<Wry>, on: bool) {
 
 /// Open a menu beside the dock at `(x, y)`: CSS px in the calling dock window,
 /// on the bar's inner face.
-#[tauri::command]
+// Async: building a webview inside a sync (main-thread) command deadlocks WebView2.
+#[tauri::command(async)]
 pub fn dock_menu_open(app: AppHandle, window: tauri::WebviewWindow, kind: String, x: f64, y: f64, app_id: Option<String>) -> Result<(), String> {
-    if !matches!(kind.as_str(), "bar" | "start" | "app" | "tray" | "more") || !x.is_finite() || !y.is_finite() {
+    if !matches!(kind.as_str(), "bar" | "start" | "app" | "tray" | "more" | "calendar") || !x.is_finite() || !y.is_finite() {
         return Err("Unknown menu.".into());
     }
     let w = ensure_window(&app)?;
@@ -100,7 +108,11 @@ pub fn dock_menu_open(app: AppHandle, window: tauri::WebviewWindow, kind: String
         *a = (p.x + (x * scale) as i32, p.y + (y * scale) as i32);
     }
     let dock = window.label().to_string();
-    let _ = w.emit_to(LABEL, "dockmenu://open", OpenPayload { kind, app_id, dock });
+    let payload = OpenPayload { kind, app_id, dock };
+    if let Ok(mut p) = PENDING.lock() {
+        *p = Some(payload.clone());
+    }
+    let _ = w.emit_to(LABEL, "dockmenu://open", payload);
     set_open(&app, true);
     Ok(())
 }
@@ -129,6 +141,12 @@ pub fn dock_menu_fit(app: AppHandle, width: f64, height: f64) -> Result<f64, Str
         let _ = w.set_focus();
     }
     Ok(css_h)
+}
+
+/// The open request the menu page may have missed while it was starting.
+#[tauri::command]
+pub fn dock_menu_pending() -> Option<OpenPayload> {
+    PENDING.lock().ok().and_then(|mut p| p.take())
 }
 
 #[tauri::command]

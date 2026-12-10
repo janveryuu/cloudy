@@ -94,7 +94,18 @@ pub fn stop() {
     platform::wake(HOST.load(Ordering::SeqCst));
 }
 
+/// Icons sent to Cloudy's tray host, or (when apps keep talking to Explorer
+/// and none arrive) the running tray apps Windows has on record.
 fn items() -> Vec<TrayItem> {
+    let hosted = hosted();
+    if hosted.is_empty() {
+        super::tray_apps::items()
+    } else {
+        hosted
+    }
+}
+
+fn hosted() -> Vec<TrayItem> {
     ENTRIES
         .lock()
         .map(|l| l.iter().filter(|e| !e.hidden && e.icon.is_some()).map(|e| TrayItem { key: e.key.clone(), tip: e.tip.clone(), icon: e.icon.clone() }).collect())
@@ -107,7 +118,8 @@ fn emit() {
     }
 }
 
-#[tauri::command]
+// Async: the record fallback reads icons through COM, which must stay off the UI thread.
+#[tauri::command(async)]
 pub fn dock_tray_icons() -> Vec<TrayItem> {
     items()
 }
@@ -115,6 +127,9 @@ pub fn dock_tray_icons() -> Vec<TrayItem> {
 /// Click a tray icon. `x`/`y` are the icon's centre in the dock window (CSS px).
 #[tauri::command]
 pub fn dock_tray_click(window: tauri::WebviewWindow, key: String, button: String, x: f64, y: f64) -> Result<(), String> {
+    if key.starts_with(super::tray_apps::PREFIX) {
+        return super::tray_apps::open(&key);
+    }
     let kind = match button.as_str() {
         "left" => Click::Left,
         "right" => Click::Right,

@@ -132,7 +132,8 @@ pub async fn dock_pick_start_image(app: AppHandle) -> Result<Option<String>, Str
 }
 
 /// Bytes of the current start image.
-#[tauri::command]
+// Async: a screen read or image decode must not hold up the UI thread.
+#[tauri::command(async)]
 pub fn dock_start_image(app: AppHandle) -> Result<Response, String> {
     let name = crate::settings::get(&app, "dock.startImage");
     if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {

@@ -19,6 +19,7 @@ pub mod stats;
 pub mod sys;
 pub mod taskbar;
 pub mod tray;
+pub mod tray_apps;
 pub mod wallpaper;
 
 use std::process::Child;
@@ -144,6 +145,7 @@ fn enable(app: &AppHandle<Wry>) {
     winkey::start(app.clone());
     refresh_winkey(app);
     genie::watch(app);
+    popover::prewarm(app);
     tray::start(app);
     repark_pet(app);
 }

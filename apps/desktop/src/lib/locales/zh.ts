@@ -187,5 +187,7 @@ export const zh: Record<StringKey, string> = {
   "dock.layout": "布局",
   "dock.layoutBar": "完整栏",
   "dock.layoutMac": "仅图标",
+  "cal.notifications": "通知",
+  "cal.dateTime": "日期和时间",
   "dock.posRight": "右侧",
 };

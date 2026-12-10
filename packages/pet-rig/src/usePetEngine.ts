@@ -47,7 +47,9 @@ const INTERACTIVE = new Set<PetAction>(["drag", "pat", "done", "cheer", "type"])
 
 /** How long to wait between redraws for this pose. */
 function gapFor(pose: Pose, b: FrameBudget): number {
-  if (INTERACTIVE.has(pose.action) || pose.particles.length > 0) return b.activeMs;
+  if (INTERACTIVE.has(pose.action)) return b.activeMs;
+  // Sparks and dust drift slowly: the working rate keeps them smooth.
+  if (pose.particles.length > 0) return Math.min(b.workMs, b.calmMs);
   if (pose.action === "sleep") return b.sleepMs;
   if (pose.action === "idle") return b.calmMs;
   return b.workMs;
@@ -62,6 +64,7 @@ export function usePoseLoop(engine: PetEngine, paused = false): Pose {
   useEffect(() => {
     if (stopped) return;
     let raf = 0;
+    let timer = 0;
     let last = performance.now();
     let lastDraw = 0;
     const frame = (now: number) => {
@@ -77,10 +80,17 @@ export function usePoseLoop(engine: PetEngine, paused = false): Pose {
         lastDraw = now;
         setPose(next);
       }
-      raf = requestAnimationFrame(frame);
+      // A slow budget sleeps on a timer instead of waking every display
+      // frame (165 times a second on fast screens) just to skip it.
+      const wait = gap - (performance.now() - lastDraw);
+      if (wait >= 30) timer = window.setTimeout(() => (raf = requestAnimationFrame(frame)), wait - 10);
+      else raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
   }, [engine, stopped]);
 
   return pose;

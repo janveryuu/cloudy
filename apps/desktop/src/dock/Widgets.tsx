@@ -203,7 +203,7 @@ function Stat({ label, loading, icon, color, value }: { label: string; loading: 
 
 // ------------------------------------------------------------------- clock
 
-export const Clock = memo(function Clock({ onClick }: { onClick: () => void }) {
+export const Clock = memo(function Clock({ onClick }: { onClick: (x: number, y: number) => void }) {
   const t = useT();
   const now = useMinuteClock();
   const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -211,7 +211,11 @@ export const Clock = memo(function Clock({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        onClick(r.left + r.width / 2, r.top + r.height / 2);
+      }}
+      aria-haspopup="dialog"
       aria-label={t("clock.label", { time, date: now.toLocaleDateString(undefined, { dateStyle: "full" }) })}
       className="dock-item flex w-[76px] shrink-0 flex-col items-center justify-center gap-0 leading-none"
     >

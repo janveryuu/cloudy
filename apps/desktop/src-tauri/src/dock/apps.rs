@@ -336,7 +336,8 @@ pub fn dock_apps() -> Vec<DockApp> {
 
 /// Click on an app: launch it, bring it forward, or minimise it.
 /// `icon` is the icon's rect in the dock window (CSS px) for the genie effect.
-#[tauri::command]
+// Async: building a webview inside a sync (main-thread) command deadlocks WebView2.
+#[tauri::command(async)]
 pub fn dock_app_click(window: tauri::WebviewWindow, id: String, icon: Option<[f64; 4]>, genie: Option<bool>) -> Result<(), String> {
     let app = LIST.lock().ok().and_then(|l| l.iter().find(|a| a.id == id).cloned()).ok_or("That app is no longer on the dock.")?;
     if app.windows.is_empty() {
@@ -561,6 +562,26 @@ pub fn open_notifications() {
 /// Launch anything the dock knows how to start (used by search too).
 pub fn launch(target: &str) -> Result<(), String> {
     platform::launch(target)
+}
+
+/// Visible top-level windows with their app identity.
+pub fn top_windows() -> Vec<RawWin> {
+    platform::windows()
+}
+
+/// Restore and focus a window.
+pub fn activate(hwnd: isize) {
+    platform::activate(hwnd)
+}
+
+/// A file's or app's icon as a PNG data URL (needs COM on the calling thread: see `init_sta`).
+pub fn icon_of(key: &str) -> Option<String> {
+    platform::icon(key)
+}
+
+/// Initialise COM (STA) on the calling thread, for `icon_of`.
+pub fn init_sta() {
+    platform::init_sta()
 }
 
 #[cfg(windows)]

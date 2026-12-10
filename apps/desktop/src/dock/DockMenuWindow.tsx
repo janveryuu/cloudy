@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Check, FolderOpen, ImagePlus, LogOut, Maximize2, Minimize2, PawPrint, Plus, Power, RotateCcw, Search, Sparkles, X } from "lucide-react";
+import { AppWindow, Bell, CalendarClock, Check, ChevronLeft, ChevronRight, FolderOpen, ImagePlus, LogOut, Maximize2, Minimize2, PawPrint, Plus, Power, RotateCcw, Search, Sparkles, X } from "lucide-react";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
 import { useT, type StringKey } from "../lib/i18n";
@@ -12,9 +12,10 @@ import { glassMenuTheme, useAcrylic, useSystemDark } from "./glass";
 import { useDockApps, useIcon, useTrayIcons, type DockApp, type TrayItem } from "./useDock";
 import { AppIcon } from "./AppIcon";
 import { rank } from "./search";
+import { monthGrid } from "../island/CalendarPage";
 
 type T = (k: StringKey, v?: Record<string, string | number>) => string;
-type Kind = "bar" | "start" | "app" | "tray" | "more" | "add";
+type Kind = "bar" | "start" | "app" | "tray" | "more" | "add" | "calendar";
 interface OpenPayload {
   kind: Kind;
   appId: string | null;
@@ -35,7 +36,7 @@ function withDialog<T>(p: Promise<T>): Promise<T> {
 const TRAY_COLS = 5;
 const TRAY_CELL = 40;
 const MAX_APPS = ["0", "4", "6", "8", "10", "12", "16"] as const;
-const WIDTH: Record<Kind, number> = { bar: 248, start: 236, app: 240, tray: 0, more: 0, add: 420 };
+const WIDTH: Record<Kind, number> = { bar: 288, start: 236, app: 240, tray: 0, more: 0, add: 420, calendar: 288 };
 
 /** Every dock menu, in its own window above the dock (see popover.rs). */
 export function DockMenuWindow() {
@@ -59,11 +60,14 @@ export function DockMenuWindow() {
 
   useEffect(() => {
     if (!isTauri()) return;
-    const un = listen<OpenPayload>("dockmenu://open", ({ payload }) => {
+    const show = (payload: OpenPayload) => {
       setMaxH(null);
       setOpen(payload);
       setOpenKey((k) => k + 1);
-    });
+    };
+    const un = listen<OpenPayload>("dockmenu://open", ({ payload }) => show(payload));
+    // A request sent while this page was still starting: pick it up once listening.
+    void un.then(() => invoke<OpenPayload | null>("dock_menu_pending").then((p) => p && show(p)).catch(() => undefined));
     const unFocus = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
       if (!focused && dialogs === 0) {
         setOpen(null);
@@ -95,7 +99,9 @@ export function DockMenuWindow() {
     if (!open || !bodyRef.current) return;
     const el = bodyRef.current;
     const fit = () => {
-      void invoke<number>("dock_menu_fit", { width, height: el.scrollHeight })
+      // The content's own height: the scroll box itself is as tall as the window.
+      const content = el.firstElementChild as HTMLElement | null;
+      void invoke<number>("dock_menu_fit", { width, height: Math.ceil(content?.getBoundingClientRect().height ?? el.scrollHeight) })
         .then((h) => setMaxH(h))
         .catch(() => undefined);
     };
@@ -127,7 +133,8 @@ export function DockMenuWindow() {
       <div className="dock-sheet">
         <div ref={bodyRef} className="h-full overflow-y-auto overscroll-contain" style={{ maxHeight: maxH ?? undefined }}>
           <div key={openKey} className="p-[5px]" role="menu" aria-label={t("dock.label")}>
-            {kind === "bar" && <BarMenu t={t} theme={base} set={set} bulge={settings["dock.bulge"] !== "0"} magnify={settings["dock.magnify"] !== "0"} maxApps={maxApps} position={settings["dock.position"] || "bottom"} openAdd={() => open && setOpen({ ...open, kind: "add" })} close={close} />}
+            {kind === "bar" && <BarMenu t={t} theme={base} settings={settings} set={set} maxApps={maxApps} openAdd={() => open && setOpen({ ...open, kind: "add" })} close={close} />}
+            {kind === "calendar" && <CalendarMenu t={t} close={close} />}
             {kind === "start" && <StartMenu t={t} settings={settings} set={set} close={close} />}
             {kind === "app" && app && <AppMenu t={t} app={app} close={close} />}
             {kind === "app" && !app && <p className="px-2 py-1.5 text-[12.5px]" style={{ opacity: 0.65 }}>{t("app.gone")}</p>}
@@ -162,9 +169,9 @@ const noHover = () => undefined;
 
 // ------------------------------------------------------------------ pieces
 
-function MenuItem({ icon, label, onClick, disabled, checked }: { icon?: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; checked?: boolean }) {
+function MenuItem({ icon, label, onClick, disabled, checked, danger }: { icon?: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; checked?: boolean; danger?: boolean }) {
   return (
-    <button type="button" role={checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={checked} className="dock-menu-item" disabled={disabled} onClick={onClick}>
+    <button type="button" role={checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={checked} className="dock-menu-item" data-danger={danger || undefined} disabled={disabled} onClick={onClick}>
       <span className="grid w-4 place-items-center" aria-hidden>
         {checked ? <Check size={13} strokeWidth={2.6} /> : checked === false ? null : icon}
       </span>
@@ -316,31 +323,66 @@ function StartMenu({ t, settings, set, close }: { t: T; settings: ReturnType<typ
   );
 }
 
+/** On/off switch row (macOS-style), for dock options. */
+function SwitchRow({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onChange(!on)} className="dock-row">
+      <span className="min-w-0 flex-1 truncate text-start">{label}</span>
+      <span className="dock-switch" data-on={on} aria-hidden>
+        <span />
+      </span>
+    </button>
+  );
+}
+
+/** A row of mutually exclusive choices. */
+function Choice<V extends string>({ label, value, options, onChange, numeric }: { label: string; value: V; options: { id: V; label: string }[]; onChange: (v: V) => void; numeric?: boolean }) {
+  return (
+    <div className="px-2 pb-2">
+      <p className="pb-1 text-[11.5px] font-semibold" style={{ color: "var(--d-muted)" }}>
+        {label}
+      </p>
+      <div className="dock-segmented" role="radiogroup" aria-label={label}>
+        {options.map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={value === o.id} data-on={value === o.id} onClick={() => onChange(o.id)} className={numeric ? "dock-num" : undefined}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function BarMenu({
   t,
   theme,
+  settings,
   set,
-  bulge,
-  magnify,
   maxApps,
-  position,
   openAdd,
   close,
 }: {
   t: T;
   theme: DockTheme;
+  settings: ReturnType<typeof useSettings>[0];
   set: ReturnType<typeof useSettings>[1];
-  bulge: boolean;
-  magnify: boolean;
   maxApps: number;
-  position: string;
   openAdd: () => void;
   close: () => void;
 }) {
+  const position = (settings["dock.position"] || "bottom") as "left" | "bottom" | "right";
+  const side = position !== "bottom";
+  const layout = side ? "mac" : settings["dock.layout"] === "mac" ? "mac" : "bar";
+  const flag = (k: "dock.bulge" | "dock.magnify" | "dock.autohide") => (v: boolean) => set(k, v ? "1" : "0");
   return (
     <>
-      <Heading>{t("bar.theme", { name: theme.label })}</Heading>
-      <div className="grid grid-cols-5 gap-1.5 px-2 pb-2 pt-0.5" role="radiogroup" aria-label={t("bar.theme", { name: theme.label })}>
+      <div className="flex items-baseline gap-2 px-2 pb-1.5 pt-1">
+        <p className="text-[13px] font-semibold">{t("dock.label")}</p>
+        <p className="ms-auto truncate text-[11.5px]" style={{ color: "var(--d-muted)" }}>
+          {theme.label}
+        </p>
+      </div>
+      <div className="grid grid-cols-5 gap-2 px-2 pb-2.5" role="radiogroup" aria-label={t("bar.theme", { name: theme.label })}>
         {DOCK_THEMES.map((d) => (
           <button
             key={d.id}
@@ -350,57 +392,52 @@ function BarMenu({
             aria-label={d.label}
             title={d.label}
             onClick={() => set("dock.theme", d.id)}
-            className="relative grid h-7 place-items-center rounded-full outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+            className="relative mx-auto grid h-8 w-8 place-items-center rounded-full outline-none transition-transform hover:scale-110 active:scale-95 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
             style={{
               background: d.id === "glass" ? "linear-gradient(135deg, rgb(255 255 255 / 0.85), rgb(180 200 230 / 0.55))" : d.fill,
-              boxShadow: d.id === theme.id ? "0 0 0 2px var(--d-accent)" : `inset 0 1px 0 rgb(255 255 255 / ${d.highlight}), inset 0 0 0 1px rgb(0 0 0 / 0.1)`,
+              boxShadow: d.id === theme.id ? "0 0 0 2px var(--d-popover-solid, var(--d-popover)), 0 0 0 4px var(--d-accent)" : `inset 0 1px 0 rgb(255 255 255 / ${d.highlight}), inset 0 0 0 1px rgb(0 0 0 / 0.12)`,
             }}
           >
-            {d.id === theme.id && <Check size={12} strokeWidth={3} style={{ color: d.id === "glass" ? "#14161a" : d.text }} aria-hidden />}
+            {d.id === theme.id && <Check size={13} strokeWidth={3} style={{ color: d.id === "glass" ? "#14161a" : d.text }} aria-hidden />}
           </button>
         ))}
       </div>
+      {!side && (
+        <Choice
+          label={t("dock.layout")}
+          value={layout}
+          onChange={(v) => set("dock.layout", v)}
+          options={[
+            { id: "bar", label: t("dock.layoutBar") },
+            { id: "mac", label: t("dock.layoutMac") },
+          ]}
+        />
+      )}
+      <Choice
+        label={t("dock.position")}
+        value={position}
+        onChange={(v) => set("dock.position", v)}
+        options={[
+          { id: "left", label: t("dock.posLeft") },
+          { id: "bottom", label: t("dock.posBottom") },
+          { id: "right", label: t("dock.posRight") },
+        ]}
+      />
+      <Choice numeric label={t("bar.maxApps")} value={String(maxApps) as (typeof MAX_APPS)[number]} onChange={(v) => set("dock.maxApps", v)} options={MAX_APPS.map((v) => ({ id: v, label: v === "0" ? t("bar.maxAll") : v }))} />
       <Sep />
-      <MenuItem label={t("dock.magnify")} checked={magnify} onClick={() => set("dock.magnify", magnify ? "0" : "1")} />
-      <MenuItem label={t("dock.bulge")} checked={bulge} onClick={() => set("dock.bulge", bulge ? "0" : "1")} />
+      <SwitchRow label={t("dock.autohide")} on={settings["dock.autohide"] === "1"} onChange={flag("dock.autohide")} />
+      {layout === "mac" && <SwitchRow label={t("dock.magnify")} on={settings["dock.magnify"] !== "0"} onChange={flag("dock.magnify")} />}
+      <SwitchRow label={t("dock.bulge")} on={settings["dock.bulge"] !== "0"} onChange={flag("dock.bulge")} />
+      <Sep />
       <MenuItem icon={<AppWindow size={13} />} label={t("bar.addApps")} onClick={openAdd} />
-      <Heading>{t("dock.position")}</Heading>
-      <div className="flex gap-1 px-2 pb-1.5" role="radiogroup" aria-label={t("dock.position")}>
-        {(["left", "bottom", "right"] as const).map((v) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={position === v}
-            onClick={() => set("dock.position", v)}
-            className="h-6 min-w-0 flex-1 rounded-[6px] text-[11.5px] font-semibold outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-            style={position === v ? { background: "var(--d-accent)", color: "var(--d-on-accent)" } : { background: "var(--d-well)" }}
-          >
-            {t(v === "left" ? "dock.posLeft" : v === "right" ? "dock.posRight" : "dock.posBottom")}
-          </button>
-        ))}
-      </div>
-      <Heading>{t("bar.maxApps")}</Heading>
-      <div className="flex gap-1 px-2 pb-1.5" role="radiogroup" aria-label={t("bar.maxApps")}>
-        {MAX_APPS.map((v) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={String(maxApps) === v}
-            onClick={() => set("dock.maxApps", v)}
-            className="dock-num h-6 min-w-0 flex-1 rounded-[6px] text-[11.5px] font-semibold outline-none transition-transform active:scale-90 focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-            style={String(maxApps) === v ? { background: "var(--d-accent)", color: "var(--d-on-accent)" } : { background: "var(--d-well)" }}
-          >
-            {v === "0" ? t("bar.maxAll") : v}
-          </button>
-        ))}
-      </div>
-      <Sep />
-      <MenuItem icon={<Sparkles size={13} />} label={t("bar.settings")} onClick={() => {
-        close();
-        void invoke("open_window", { label: "home" }).catch(() => undefined);
-      }} />
+      <MenuItem
+        icon={<Sparkles size={13} />}
+        label={t("bar.settings")}
+        onClick={() => {
+          close();
+          void invoke("open_window", { label: "home" }).catch(() => undefined);
+        }}
+      />
       <MenuItem
         icon={<Power size={13} />}
         label={t("bar.off")}
@@ -410,6 +447,7 @@ function BarMenu({
         }}
       />
       <MenuItem
+        danger
         icon={<LogOut size={13} />}
         label={t("bar.quit")}
         onClick={() => {
@@ -418,6 +456,83 @@ function BarMenu({
         }}
       />
     </>
+  );
+}
+
+/** The clock's panel: time, date and the month, plus notifications. */
+function CalendarMenu({ t, close }: { t: T; close: () => void }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const [view, setView] = useState(() => ({ y: now.getFullYear(), m: now.getMonth() }));
+  const start = (() => {
+    try {
+      const info = (new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay: number } }).weekInfo;
+      return info ? info.firstDay % 7 : 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const cells = monthGrid(view.y, view.m, start);
+  const title = new Date(view.y, view.m, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const names = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 7 + ((start + i) % 7)).toLocaleDateString(undefined, { weekday: "narrow" }));
+  const step = (d: number) => setView((v) => ({ y: v.y + Math.floor((v.m + d) / 12), m: (v.m + d + 12) % 12 }));
+  const isToday = (d: number | null) => d === now.getDate() && view.m === now.getMonth() && view.y === now.getFullYear();
+  return (
+    <div className="px-1.5 pb-1 pt-1.5">
+      <p className="dock-num text-[26px] font-semibold leading-none tracking-tight">{now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" })}</p>
+      <p className="pb-3 pt-1 text-[12.5px]" style={{ color: "var(--d-muted)" }}>
+        {now.toLocaleDateString(undefined, { dateStyle: "full" })}
+      </p>
+      <div className="flex items-center gap-1 pb-1.5">
+        <button type="button" onClick={() => setView({ y: now.getFullYear(), m: now.getMonth() })} className="min-w-0 flex-1 truncate rounded-[6px] px-1 text-start text-[13px] font-semibold outline-none focus-visible:shadow-[0_0_0_2px_var(--d-accent)]">
+          {title}
+        </button>
+        <button type="button" aria-label="Previous month" onClick={() => step(-1)} className="dock-icon-btn">
+          <ChevronLeft size={15} aria-hidden />
+        </button>
+        <button type="button" aria-label="Next month" onClick={() => step(1)} className="dock-icon-btn">
+          <ChevronRight size={15} aria-hidden />
+        </button>
+      </div>
+      <div role="grid" aria-label={title} className="grid grid-cols-7 gap-y-0.5 text-center text-[12px]">
+        {names.map((n, i) => (
+          <span key={`h${i}`} role="columnheader" className="pb-1 text-[11px] font-semibold" style={{ color: "var(--d-muted)" }}>
+            {n}
+          </span>
+        ))}
+        {cells.map((d, i) => (
+          <span
+            key={i}
+            role="gridcell"
+            aria-current={isToday(d) ? "date" : undefined}
+            className="dock-num mx-auto grid h-7 w-7 place-items-center rounded-full"
+            style={isToday(d) ? { background: "var(--d-accent)", color: "var(--d-on-accent)", fontWeight: 700 } : undefined}
+          >
+            {d ?? ""}
+          </span>
+        ))}
+      </div>
+      <Sep />
+      <MenuItem
+        icon={<Bell size={13} />}
+        label={t("cal.notifications")}
+        onClick={() => {
+          close();
+          void invoke("dock_open_notifications").catch(() => undefined);
+        }}
+      />
+      <MenuItem
+        icon={<CalendarClock size={13} />}
+        label={t("cal.dateTime")}
+        onClick={() => {
+          close();
+          void invoke("dock_launch", { target: "ms-settings:dateandtime" }).catch(() => undefined);
+        }}
+      />
+    </div>
   );
 }
 

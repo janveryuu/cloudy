@@ -178,7 +178,7 @@ const en = {
   "start.open": "Open Cloudy menu",
   "start.stretch": "Stretch the Start button",
   "app.windows": "{name}, {n} windows",
-  "clock.label": "{time}, {date}. Open notifications",
+  "clock.label": "{time}, {date}. Open calendar",
   "stats.cpu": "Processor in use",
   "stats.ram": "Memory in use",
   "stats.unmute": "Unmute",
@@ -205,6 +205,8 @@ const en = {
   "dock.layout": "Layout",
   "dock.layoutBar": "Full bar",
   "dock.layoutMac": "Icons only",
+  "cal.notifications": "Notifications",
+  "cal.dateTime": "Date & time settings",
   "dock.posRight": "Right",
 };
 
