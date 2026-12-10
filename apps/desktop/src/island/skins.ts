@@ -89,3 +89,18 @@ export function skinVars(skin: IslandSkin, material: IslandMaterial): Record<str
     "--island-veil": `rgb(${skin.dark ? "0 0 0" : "255 255 255"} / ${GLASS.veil})`,
   };
 }
+
+/** Island extras with their on/off setting (Settings > Island, and the island's own settings page). */
+export const ISLAND_EXTRAS = [
+  { key: "island.pet", short: "Pet", title: "Pet in the island", body: "Your pet peeks out of the island while your agents work." },
+  { key: "island.hud", short: "Volume & brightness", title: "Volume and brightness", body: "Show them in the island instead of Windows' pop-up." },
+  { key: "island.privacy", short: "Mic & camera dots", title: "Mic and camera dots", body: "An orange dot for the microphone, green for the camera, and which app." },
+  { key: "island.power", short: "Charging", title: "Charging", body: "A quick note when you plug in, unplug, or the battery is full." },
+  { key: "island.downloads", short: "Downloads", title: "Finished downloads", body: "Point at the island to grab the file and drag it anywhere." },
+  {
+    key: "island.notifications",
+    short: "Notifications",
+    title: "Notifications",
+    body: "Show Windows notifications in the island. Cloudy reads them on this PC only and never sends them anywhere.",
+  },
+] as const;
