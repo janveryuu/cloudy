@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronUp, Cpu, MemoryStick, Pause, Play, Search, SkipBack, SkipForward, Volume, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Cable, ChevronUp, Cpu, Gpu, MemoryStick, Pause, Play, Search, SkipBack, SkipForward, Volume, Volume1, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { isRtl, useLang, useT } from "../lib/i18n";
 import { useLivePosition, type MediaCommand, type MediaState } from "../lib/media";
 import { useMinuteClock, type DockStats } from "./useDock";
@@ -158,20 +158,49 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
 
 // ------------------------------------------------------------------- stats
 
-export const StatPills = memo(function StatPills({ stats, colorful }: { stats: DockStats | null; colorful: boolean }) {
+type OpenAt = (x: number, y: number) => void;
+
+function centre(e: React.MouseEvent<HTMLElement>): [number, number] {
+  const r = e.currentTarget.getBoundingClientRect();
+  return [r.left + r.width / 2, r.top + r.height / 2];
+}
+
+/**
+ * CPU, GPU and memory pills (each opens the System popover on its own tab)
+ * and the volume pill (click: volume popover; wheel: adjust; middle-click: mute).
+ */
+export const StatPills = memo(function StatPills({
+  stats,
+  colorful,
+  onStats,
+  onVolume,
+}: {
+  stats: DockStats | null;
+  colorful: boolean;
+  onStats: (tab: "cpu" | "gpu" | "ram", x: number, y: number) => void;
+  onVolume: OpenAt;
+}) {
   const t = useT();
   const wheelAt = useRef(0);
   const vol = stats?.volume ?? 0;
   const VolIcon = stats?.muted ? VolumeX : vol === 0 ? Volume : vol < 34 ? Volume1 : Volume2;
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <Stat label={t("stats.cpu")} loading={t("loading")} icon={<Cpu size={14} strokeWidth={2.1} />} color={colorful ? "#3b82f6" : undefined} value={stats ? `${stats.cpu}%` : null} />
-      <Stat label={t("stats.ram")} loading={t("loading")} icon={<MemoryStick size={14} strokeWidth={2.1} />} color={colorful ? "#22a861" : undefined} value={stats ? `${stats.ram}%` : null} />
+    <div className="flex shrink-0 items-center gap-1" data-own-menu>
+      <Stat label={t("stats.cpu")} loading={t("loading")} icon={<Cpu size={14} strokeWidth={2.1} />} color={colorful ? "#3b82f6" : undefined} value={stats ? `${stats.cpu}%` : null} onOpen={(e) => onStats("cpu", ...centre(e))} />
+      {(stats === null || stats.gpu !== null) && (
+        <Stat label={t("stats.gpu")} loading={t("loading")} icon={<Gpu size={14} strokeWidth={2.1} />} color={colorful ? "#a855f7" : undefined} value={stats?.gpu != null ? `${stats.gpu}%` : null} onOpen={(e) => onStats("gpu", ...centre(e))} />
+      )}
+      <Stat label={t("stats.ram")} loading={t("loading")} icon={<MemoryStick size={14} strokeWidth={2.1} />} color={colorful ? "#22b36b" : undefined} value={stats ? `${stats.ram}%` : null} onOpen={(e) => onStats("ram", ...centre(e))} />
       <button
         type="button"
-        aria-label={stats?.muted ? t("stats.unmute") : t("stats.volume", { n: vol })}
-        className="dock-well flex h-9 items-center gap-1.5 px-2.5 outline-none hover:brightness-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
-        onClick={() => void invoke("dock_volume", { toggleMute: true }).catch(() => undefined)}
+        aria-haspopup="dialog"
+        aria-label={stats?.muted ? `${t("stats.volumeOpen")} · ${t("stats.off")}` : `${t("stats.volumeOpen")} · ${vol}%`}
+        title={t("stats.volumeHint")}
+        className="dock-well flex h-9 items-center gap-1.5 px-2.5 outline-none transition-[filter,transform] duration-150 hover:brightness-[0.97] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+        onClick={(e) => onVolume(...centre(e))}
+        onAuxClick={(e) => {
+          if (e.button === 1) void invoke("dock_volume", { toggleMute: true }).catch(() => undefined);
+        }}
         onWheel={(e) => {
           const now = performance.now();
           if (now - wheelAt.current < 40) return;
@@ -179,25 +208,47 @@ export const StatPills = memo(function StatPills({ stats, colorful }: { stats: D
           void invoke("dock_volume", { delta: e.deltaY < 0 ? 0.02 : -0.02 }).catch(() => undefined);
         }}
       >
-        <VolIcon size={14} strokeWidth={2.1} aria-hidden style={{ color: "var(--d-muted)" }} />
-        <span className="dock-num inline-block min-w-[3ch] text-end text-[12px] font-semibold">{stats ? (stats.muted ? t("stats.off") : `${vol}%`) : "â€”"}</span>
+        <VolIcon size={14} strokeWidth={2.1} aria-hidden style={{ color: stats?.muted ? "#e5484d" : "var(--d-muted)" }} />
+        <span className="dock-num inline-block min-w-[3ch] text-end text-[12px] font-semibold">{stats ? (stats.muted ? t("stats.off") : `${vol}%`) : "—"}</span>
       </button>
     </div>
   );
 });
 
-function Stat({ label, loading, icon, color, value }: { label: string; loading: string; icon: React.ReactNode; color?: string; value: string | null }) {
+function Stat({ label, loading, icon, color, value, onOpen }: { label: string; loading: string; icon: React.ReactNode; color?: string; value: string | null; onOpen: (e: React.MouseEvent<HTMLElement>) => void }) {
   return (
-    <div className="dock-well flex h-9 items-center gap-1.5 px-2.5" role="status" aria-label={`${label}: ${value ?? loading}`}>
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={`${label}: ${value ?? loading}`}
+      onClick={onOpen}
+      className="dock-well flex h-9 items-center gap-1.5 px-2.5 outline-none transition-[filter,transform] duration-150 hover:brightness-[0.97] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+    >
       <span aria-hidden style={{ color: color ?? "var(--d-muted)" }}>
         {icon}
       </span>
-      {value === null ? (
-        <span className="dock-skeleton inline-block h-3 w-[3ch]" />
+      {value === null ? <span className="dock-skeleton inline-block h-3 w-[3ch]" /> : <span className="dock-num inline-block min-w-[3ch] text-end text-[12px] font-semibold">{value}</span>}
+    </button>
+  );
+}
+
+/** Wi-Fi strength beside the tray chevron; opens the tray popover (Wi-Fi on top). */
+export function NetGlyph({ wifi, label, onOpen }: { wifi: { on: boolean; signal: number | null; wired: boolean } | null; label: string; onOpen: OpenAt }) {
+  if (!wifi) return null;
+  const level = wifi.signal === null ? 0 : wifi.signal > 75 ? 4 : wifi.signal > 50 ? 3 : wifi.signal > 25 ? 2 : 1;
+  return (
+    <button type="button" aria-label={label} title={label} data-own-menu onClick={(e) => onOpen(...centre(e))} className="dock-item w-7 shrink-0">
+      {wifi.wired && wifi.signal === null ? (
+        <Cable size={14} strokeWidth={2.2} aria-hidden style={{ color: "var(--d-muted)" }} />
+      ) : !wifi.on || wifi.signal === null ? (
+        <WifiOff size={14} strokeWidth={2.2} aria-hidden style={{ color: "var(--d-muted)" }} />
       ) : (
-        <span className="dock-num inline-block min-w-[3ch] text-end text-[12px] font-semibold">{value}</span>
+        <span className="relative grid place-items-center" aria-hidden>
+          <Wifi size={15} strokeWidth={2.2} style={{ color: "var(--d-muted)", opacity: 0.3 }} />
+          <Wifi size={15} strokeWidth={2.2} className="absolute" style={{ color: "var(--d-text)", clipPath: `inset(${(4 - level) * 22}% 0 0 0)` }} />
+        </span>
       )}
-    </div>
+    </button>
   );
 }
 

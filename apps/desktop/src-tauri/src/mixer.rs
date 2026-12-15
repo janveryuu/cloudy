@@ -72,6 +72,7 @@ pub fn pretty_name(exe_stem: &str) -> String {
     let lower = exe_stem.to_ascii_lowercase();
     let known = [
         ("msedge", "Edge"),
+        ("msedgewebview2", "Edge WebView"),
         ("chrome", "Chrome"),
         ("firefox", "Firefox"),
         ("spotify", "Spotify"),
@@ -154,9 +155,8 @@ mod platform {
             if !ok {
                 return None;
             }
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let file = path.rsplit('\\').next()?.to_owned();
-            Some(file.trim_end_matches(".exe").trim_end_matches(".EXE").to_owned())
+            // Full path: the dock and island draw the app's icon from it.
+            Some(String::from_utf16_lossy(&buf[..len as usize]))
         }
     }
 

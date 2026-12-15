@@ -70,6 +70,8 @@ export const AppIcon = memo(function AppIcon({ app, reducedMotion, onActivate, o
       }}
       onPointerLeave={() => onHover(null, 0, 0)}
     >
+      {/* Magnification moves this layer (DockWindow writes its transform); the press squish stays inside it. */}
+      <span data-mag className="grid place-items-center" style={{ transformOrigin: "50% 100%" }}>
       <motion.span className="grid place-items-center" animate={hop} whileTap={reducedMotion ? undefined : { scale: 0.86 }} transition={{ type: "spring", stiffness: 600, damping: 28 }}>
         {icon ? (
           <img src={icon} alt="" width={ICON} height={ICON} draggable={false} className="dock-upright pointer-events-none block" style={{ width: ICON, height: ICON }} />
@@ -81,6 +83,7 @@ export const AppIcon = memo(function AppIcon({ app, reducedMotion, onActivate, o
           <span className="dock-skeleton block" style={{ width: ICON, height: ICON }} />
         )}
       </motion.span>
+      </span>
       <motion.span
         aria-hidden
         className="absolute bottom-[1px] left-1/2 h-[3px] rounded-full"

@@ -11,10 +11,11 @@ import { isTauri } from "../lib/agents";
 import { dockTheme, glassVariant, hexToRgb, themeVars, type DockTheme } from "./themes";
 import { wallMapping, type ShapeState } from "./LiquidShape";
 import { BUMP_LIFT, DockEngine } from "./engine";
-import { useDockApps, useDockStats, useOverlayCursor, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
+import { useDockApps, useDockStats, useNetGlyph, useOverlayCursor, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
 import { AppIcon } from "./AppIcon";
+import { ICON as MAG_ICON, LIFT as MAG_LIFT, Magnifier, PEAK, BAR_PEAK, readLevel } from "./magnify";
 import { StartSlot } from "./StartSlot";
-import { Clock, MusicPill, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint } from "./Widgets";
+import { Clock, MusicPill, NetGlyph, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint } from "./Widgets";
 import { boxToPhys, frameTransform, layoutBox, logicalSize, sideId, sideOf, toLogical, toPhys, uprightTransform, type Side } from "./orient";
 
 /** Gap between the bar and the bottom of the screen (CSS px). */
@@ -22,9 +23,6 @@ const BOTTOM_GAP = 8;
 const BAR_H = 48;
 /** How far the bar slides down when auto-hidden (CSS px). */
 const HIDE_SHIFT = BAR_H + BOTTOM_GAP + 24;
-/** Hover magnification: biggest scale and how far it reaches (CSS px). */
-const MAG_MAX = 1.6;
-const MAG_REACH = 130;
 /** How long the cursor must be away before an auto-hidden bar slides off. */
 const HIDE_DELAY_MS = 600;
 /** How far the music pill must be dragged before it detaches (CSS px). */
@@ -53,7 +51,7 @@ function withAmbience(t: DockTheme, art: [number, number, number] | null): DockT
   return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
 }
 
-type MenuKind = "app" | "start" | "bar" | "tray" | "more" | "calendar";
+type MenuKind = "app" | "start" | "bar" | "tray" | "more" | "calendar" | "volume" | "stats" | "weather";
 
 interface WallpaperInfo {
   hasImage: boolean;
@@ -83,7 +81,11 @@ export function DockWindow() {
   const vertical = side !== "bottom";
   /** Full bar (apps, search, music, stats, clock) on the bottom; icons-only macOS dock otherwise. Side docks are always icons only. */
   const bar = !vertical && settings["dock.layout"] !== "mac";
-  const magnifyOn = !bar && settings["dock.magnify"] !== "0" && !reducedMotion;
+  const net = useNetGlyph(bar);
+  const magLevel = reducedMotion ? "off" : readLevel(settings["dock.magnify"]);
+  const magnifyOn = magLevel !== "off";
+  /** How far a fully swollen icon reaches above the bar (px): the click area grows by this much. */
+  const magRise = magnifyOn ? Math.ceil((Math.min(PEAK[magLevel], bar ? BAR_PEAK : Infinity) - 1) * (MAG_LIFT + MAG_ICON)) + 6 : 4;
   // A side dock keeps a square Start slot (a stretched banner would turn sideways).
   const startWidth = vertical ? 36 : (startWidthLive ?? (Number(settings["dock.startWidth"]) || 48));
   /** Logical frame (see orient.ts): the bar always lays out as if at the bottom. */
@@ -160,14 +162,15 @@ export function DockWindow() {
     } else if (hidden) {
       // Tucked away: nothing to click; the cursor at the screen edge brings it back.
     } else {
-      // Extra room above for icons while they are magnified.
-      const lift = magnifyOn ? 22 : 4;
+      // Extra room above for icons while they are magnified, and to the sides
+      // for the icons-only dock, which widens as neighbours make room.
+      const side = magnifyOn && !bar ? 72 : 2;
       const f = frame.current;
-      const b = boxToPhys(f.side, f.lh, { x0: s.x0 - 2, y0: s.y0 - lift, x1: s.x1 + 2, y1: s.y1 + 2 });
+      const b = boxToPhys(f.side, f.lh, { x0: s.x0 - side, y0: s.y0 - magRise, x1: s.x1 + side, y1: s.y1 + 2 });
       boxes.push({ x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 });
     }
     void invoke("set_hitboxes", { hitboxes: boxes }).catch(() => undefined);
-  }, [engine, dragging, hidden, magnifyOn]);
+  }, [engine, dragging, hidden, magnifyOn, bar, magRise]);
 
   // Where each icon sits (as if showing), so a window minimised from its title
   // bar can pour into the right one. Coalesced: layout settles in bursts.
@@ -191,6 +194,15 @@ export function DockWindow() {
 
   // The shape follows the content on every frame it changes (incl. while
   // icons animate in or out), so outline and content never drift apart.
+  const [mag] = useState(() => new Magnifier());
+  const measureMag = useCallback(() => {
+    const el = barRef.current;
+    if (!el) return;
+    mag.measure(Array.from(el.querySelectorAll<HTMLElement>("[data-app-id] [data-mag]")), (slot) => {
+      const r = layoutBox(slot, stageRef.current);
+      return (r.x0 + r.x1) / 2;
+    });
+  }, [mag]);
   useLayoutEffect(() => {
     const el = barRef.current;
     if (!el) return;
@@ -198,6 +210,9 @@ export function DockWindow() {
       // Layout box in the logical frame: unaffected by the auto-hide slide or the side turn.
       const b = layoutBox(el, stageRef.current);
       engine.setRect(b.x0, b.y0, b.x1, b.y1);
+      measureMag();
+      // While icons swell the bar resizes every frame: the shape follows, the core hears once at rest.
+      if (mag.active) return;
       setBarTop(b.y0);
       const f = frame.current;
       const [sx, sy] = toPhys(f.side, f.lh, b.x0 + 6, b.y0);
@@ -208,12 +223,21 @@ export function DockWindow() {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
+    mag.listen(measure);
     window.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
+      mag.listen(null);
       window.removeEventListener("resize", measure);
     };
-  }, [engine, publishHitboxes, publishIcons, side, lw, lh]);
+  }, [engine, publishHitboxes, publishIcons, side, lw, lh, mag, measureMag]);
+  useEffect(() => mag.configure(magLevel, bar), [mag, magLevel, bar]);
+  useEffect(() => measureMag(), [apps, measureMag]);
+  useEffect(() => {
+    // Dev builds expose the magnifier for scripted checks over CDP.
+    if (import.meta.env.DEV) Object.assign(window, { __mag: mag });
+    return () => mag.dispose();
+  }, [mag]);
 
   useEffect(() => {
     publishHitboxes();
@@ -309,29 +333,29 @@ export function DockWindow() {
   }, [autohide]);
 
   // ------------------------------------------------------------- magnification
-  // macOS-style: icons near the cursor grow and rise. Written straight to the
-  // DOM on each cursor event, so React never re-renders while you sweep.
-  const magFrame = useRef(0);
+  // The cursor along the bar while it's over the icons, else null. Fed by the
+  // window's own pointer events (display rate) and by the core's cursor feed
+  // (which still works where the window lets clicks through).
   const magnify = useCallback(
-    (p: CursorPayload) => {
-      cancelAnimationFrame(magFrame.current);
-      magFrame.current = requestAnimationFrame(() => {
-        const s = engine.shape;
-        const over = magnifyOn && !hiddenRef.current && !keepRef.current && p.x >= s.x0 - 8 && p.x <= s.x1 + 8 && p.y >= s.y0 - 30 && p.y <= frame.current.lh;
-        barRef.current?.querySelectorAll<HTMLElement>("[data-app-id] > span:first-child").forEach((el) => {
-          let k = 1;
-          if (over) {
-            const r = layoutBox(el.parentElement!, stageRef.current);
-            const d = Math.abs(p.x - (r.x0 + r.x1) / 2);
-            k = d < MAG_REACH ? 1 + (MAG_MAX - 1) * Math.cos(((d / MAG_REACH) * Math.PI) / 2) : 1;
-          }
-          el.style.transform = k === 1 ? "" : `translateY(${(-(k - 1) * 16).toFixed(2)}px) scale(${k.toFixed(3)})`;
-        });
-      });
+    (p: { x: number; y: number }) => {
+      const s = engine.shape;
+      const over = magnifyOn && !hiddenRef.current && !keepRef.current && p.x >= s.x0 - 8 && p.x <= s.x1 + 8 && p.y >= s.y0 - magRise && p.y <= frame.current.lh;
+      mag.point(over ? p.x : null);
     },
-    [engine, magnifyOn],
+    [engine, magnifyOn, magRise, mag],
   );
-  useEffect(() => () => cancelAnimationFrame(magFrame.current), []);
+  const onRootPointer = useCallback(
+    (e: React.PointerEvent) => {
+      const f = frame.current;
+      const [x, y] = toLogical(f.side, f.lh, e.clientX, e.clientY);
+      magnify({ x, y });
+    },
+    [magnify],
+  );
+  // Menus, drags and hiding settle the icons back down.
+  useEffect(() => {
+    if (keepShown || hidden) mag.point(null);
+  }, [keepShown, hidden, mag]);
 
   // ------------------------------------------------------------- liquid bulge
   useOverlayCursor(
@@ -344,9 +368,10 @@ export function DockWindow() {
         const p = { ...raw, x, y };
         engine.setCursor(gone ? null : { x, y });
         onEdge(p);
-        magnify(p);
+        if (gone) mag.point(null);
+        else magnify(p);
       },
-      [engine, onEdge, magnify],
+      [engine, onEdge, magnify, mag],
     ),
   );
 
@@ -550,7 +575,15 @@ export function DockWindow() {
   const tipShift = side === "left" ? "translate(0, -50%)" : side === "right" ? "translate(-100%, -50%)" : "translate(-50%, -100%)";
 
   return (
-    <div className="dock-root" style={vars} data-theme={theme.id} data-side={side} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      className="dock-root"
+      style={vars}
+      data-theme={theme.id}
+      data-side={side}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerMove={magnifyOn ? onRootPointer : undefined}
+      onPointerLeave={magnifyOn ? () => mag.point(null) : undefined}
+    >
       <div className="absolute left-0 top-0" style={{ width: lw, height: lh, transform: frameTransform(side, lh), transformOrigin: "0 0" }}>
       <div
         ref={stageRef}
@@ -567,6 +600,7 @@ export function DockWindow() {
           ref={barRef}
           className="dock-bar"
           data-fallback={fallback}
+          data-magnify={magnifyOn || undefined}
           role="toolbar"
           aria-label={t("dock.label")}
           onContextMenu={(e) => {
@@ -605,6 +639,7 @@ export function DockWindow() {
                     as="div"
                     key={id}
                     value={id}
+                    data-mag-slot
                     className="flex w-[40px] shrink-0 justify-center"
                     initial={{ width: 0, opacity: 0, scale: 0.4 }}
                     animate={{ width: 40, opacity: 1, scale: 1 }}
@@ -636,6 +671,7 @@ export function DockWindow() {
               {running.slice(0, runCap).map((app) => (
                 <motion.div
                   key={app.id}
+                  data-mag-slot
                   className="flex w-[40px] shrink-0 justify-center overflow-visible"
                   initial={{ width: 0, opacity: 0, scale: 0.4 }}
                   animate={{ width: 40, opacity: 1, scale: 1 }}
@@ -686,8 +722,9 @@ export function DockWindow() {
                 )}
               </AnimatePresence>
               <div className="ms-1 flex shrink-0">
-                <StatPills stats={stats} colorful={colorfulStats} />
+                <StatPills stats={stats} colorful={colorfulStats} onStats={(tab, x, y) => openMenu("stats", x, y, tab)} onVolume={(x, y) => openMenu("volume", x, y)} />
               </div>
+              <NetGlyph wifi={net} label={t("net.glyph")} onOpen={(x, y) => openMenu("tray", x, y)} />
               <TrayButton open={false} label={t("tray.label")} onOpen={(x, y) => openMenu("tray", x, y)} />
               <Clock onClick={(x, y) => openMenu("calendar", x, y)} />
               <ShowDesktop label={t("bar.showDesktop")} />

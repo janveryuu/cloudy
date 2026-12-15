@@ -182,7 +182,8 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "quiet.from" | "quiet.to" => Some(HOURS),
         "onboarding.step" => Some(&["signin", "kind", "look", "pet", "companions", "typing", "nudges", "agents", "launch"]),
         "dock.enabled" | "dock.bulge" | "dock.playerDetached" | "dock.autohide" | "dock.winkey" | "dock.capture"
-        | "dock.clear" | "dock.ambience" | "dock.dnd" | "dock.genie" | "dock.magnify" => Some(&["0", "1"]),
+        | "dock.clear" | "dock.ambience" | "dock.dnd" | "dock.genie" => Some(&["0", "1"]),
+        "dock.magnify" => Some(&["0", "1", "subtle", "normal", "large"]),
         "dock.theme" => Some(DOCK_THEME_IDS),
         "dock.monitors" => Some(&["all", "primary"]),
         "dock.position" => Some(&["bottom", "left", "right"]),

@@ -23,6 +23,9 @@ mod store;
 mod updates;
 mod windows;
 mod pet_window;
+mod sensors;
+mod net;
+mod audio_out;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -84,6 +87,12 @@ pub fn run() {
             media::media_command,
             mixer::mixer_state,
             mixer::mixer_set,
+            sensors::sensors_watch,
+            net::net_wifi,
+            net::net_wifi_connect,
+            net::net_wifi_disconnect,
+            audio_out::audio_outputs,
+            audio_out::audio_output_set,
             clipboard::clipboard_list,
             clipboard::clipboard_copy,
             clipboard::clipboard_delete,
@@ -222,6 +231,7 @@ pub fn run() {
             build_tray(app)?;
             dock::setup(app.handle());
             island_sense::start(app.handle().clone());
+            sensors::start(app.handle());
             island_hud::start(app.handle().clone());
 
             // Start with Windows (release builds only, so dev builds never register).
