@@ -161,6 +161,28 @@ html[data-acrylic="on"] .menu-frame {
   .island-shimmer { animation: none; }
 }
 
+/* Now Playing: the blurred cover drifts slowly behind the island (GPU-composited transforms only). */
+.np-drift {
+  animation: np-drift 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.np-drift-2 {
+  animation: np-drift-2 34s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes np-drift {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(6%, 4%, 0) rotate(8deg) scale(1.08); }
+  100% { transform: translate3d(-4%, 6%, 0) rotate(-6deg) scale(1.04); }
+}
+@keyframes np-drift-2 {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  100% { transform: translate3d(-10%, -8%, 0) rotate(-20deg) scale(1.12); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-drift, .np-drift-2 { animation: none; }
+}
+
 /* Cut-in speed lines streak across the band. */
 .cutin-line {
   animation: cutin-streak 0.6s linear infinite;

@@ -29,6 +29,7 @@ mod audio_out;
 mod system;
 mod island_popups;
 mod handoff;
+mod lyrics;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -105,6 +106,7 @@ pub fn run() {
             shelf::shelf_thumbnail,
             handoff::storage_handoff_put,
             handoff::storage_handoff_take,
+            lyrics::lyrics_get,
             clipboard::clipboard_list,
             clipboard::clipboard_copy,
             clipboard::clipboard_delete,

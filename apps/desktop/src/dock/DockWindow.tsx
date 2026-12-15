@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./dock.css";
 import { useSettings } from "../lib/settings";
@@ -525,6 +525,7 @@ export function DockWindow() {
   );
 
   // ------------------------------------------------------------- detach the music player
+  const islandOn = settings["island.enabled"] !== "0" && settings["app.mode"] !== "pet";
   const onPillDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
     const pill = e.currentTarget.getBoundingClientRect();
@@ -534,19 +535,23 @@ export function DockWindow() {
     setDragging(true);
     const move = (ev: PointerEvent) => {
       if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DETACH_PX) return;
+      moved = true;
       done();
       void invoke("dock_player_detach", grab).catch(() => undefined);
     };
-    const done = () => {
+    let moved = false;
+    const done = (ev?: PointerEvent) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", done);
       window.removeEventListener("pointercancel", done);
       setDragging(false);
+      // A plain click (no drag): open Now Playing in the island, with lyrics.
+      if (!moved && ev?.type === "pointerup" && islandOn) void emitTo("island", "island://open", { page: "media" }).catch(() => undefined);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", done);
     window.addEventListener("pointercancel", done);
-  }, []);
+  }, [islandOn]);
 
   const openAppMenu = useCallback((app: DockApp, x: number, y: number) => openMenu("app", x, y, app.id), [openMenu]);
 

@@ -19,6 +19,7 @@ import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
 import { useMedia } from "../lib/media";
+import { useLyricIndex, useLyrics } from "../lib/lyrics";
 import { useSettings } from "../lib/settings";
 import { resolveLook, skinVars } from "../island/skins";
 import { SettingsPage } from "../island/SettingsPage";
@@ -32,7 +33,11 @@ const SIZE = {
   bump: { w: 72, h: 7 },
   idle: { w: 180, h: 32 },
   live: { w: 250, h: 34 },
+  /** Now playing with a lyric line. */
+  lyric: { w: 420, h: 36 },
 };
+/** Pages wider than the rest. */
+const PAGE_W: Partial<Record<string, number>> = { media: 620 };
 const OPEN_W = 500;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
@@ -68,7 +73,10 @@ interface CursorPayload {
 export function IslandWindow() {
   const snapshot = useAgentSnapshot();
   const [focus] = useFocus();
-  const { media, send: sendMedia, error: mediaError } = useMedia();
+  const { media: realMedia, send: sendMedia, error: mediaError } = useMedia();
+  // Dev builds only: scripted checks can stand in a song (see __island.mock).
+  const [mockMedia, setMockMedia] = useState<typeof realMedia | null>(null);
+  const media = (import.meta.env.DEV && mockMedia) || realMedia;
   const permissions = usePermissions();
   const asking = permissions[0];
   const [mode, setMode] = useState<Mode>(() => readMode());
@@ -97,6 +105,11 @@ export function IslandWindow() {
   const shelf = useShelf();
   const [dropping, setDropping] = useState(false);
   const activity = pickActivity(snapshot, focus, media, live.popup);
+  const lyricsOn = settings["island.lyrics"] === "1";
+  const { lyrics, status: lyricsStatus } = useLyrics(media, lyricsOn);
+  const lyricIndex = useLyricIndex(activity.kind === "music" ? lyrics?.synced : null, media);
+  const lyricLine = activity.kind === "music" && lyricIndex >= 0 ? (lyrics?.synced[lyricIndex]?.text ?? null) : null;
+  const showLyricPill = activity.kind === "music" && !!lyrics?.synced.length;
   const popup = activity.kind === "popup" ? activity.popup : null;
   /** A medium or large popup is up: pointing at it pauses it instead of opening the island. */
   const reading = !!popup && popup.size !== "compact";
@@ -119,8 +132,10 @@ export function IslandWindow() {
     setHidden(false);
   }
   const current: Page = PAGES[page] ?? "clock";
-  const openSize = { w: OPEN_W, h: (asking ? PAGE_H.ask! : PAGE_H[current]!) + (asking ? 0 : SHELF_H) };
-  const base = hidden ? SIZE.bump : open ? openSize : popup ? POPUP_SIZE[popup.size] : activity.kind === "none" ? SIZE.idle : SIZE.live;
+  const wide = current === "media" && media.available && !!media.title && !asking;
+  const pageH = current === "media" && !wide ? 150 : current === "media" ? 300 : PAGE_H[current]!;
+  const openSize = { w: wide ? PAGE_W.media! : OPEN_W, h: (asking ? PAGE_H.ask! : pageH) + (asking ? 0 : SHELF_H) };
+  const base = hidden ? SIZE.bump : open ? openSize : popup ? POPUP_SIZE[popup.size] : activity.kind === "none" ? SIZE.idle : showLyricPill ? SIZE.lyric : SIZE.live;
   // While the notch is pulled by hand it thins and lengthens like taffy.
   const stretch = !hidden && mode === "notch" ? pull.stretch : 0;
   const size = { w: base.w - stretch * 0.4, h: base.h + stretch };
@@ -233,10 +248,26 @@ export function IslandWindow() {
         addToShelf([popup.body.path]);
         setPage(PAGES.indexOf("shelf"));
         dismiss();
+      } else if (activity.kind === "music" || popup?.body.kind === "track") {
+        // Music playing: open straight onto Now Playing.
+        setPage(PAGES.indexOf("media"));
       }
       setOpen(true);
     };
-  }, [popup, dismiss, addToShelf]);
+  }, [popup, dismiss, addToShelf, activity.kind]);
+
+  // The dock's music pill (or anything else) asks for a page.
+  useEffect(() => {
+    const un = getCurrentWebviewWindow().listen<{ page: Page }>("island://open", ({ payload }) => {
+      const i = PAGES.indexOf(payload.page);
+      if (i < 0) return;
+      setDir(1);
+      setPage(i);
+      setHidden(false);
+      setOpen(true);
+    });
+    return () => void un.then((f) => f());
+  }, []);
   const toShelf = (paths: string[]) => {
     addToShelf(paths);
     setDir(1);
@@ -369,9 +400,10 @@ export function IslandWindow() {
         },
         close: () => setOpen(false),
         show,
+        mock: (m: Partial<typeof realMedia> | null) => setMockMedia(m ? { ...realMedia, available: true, playing: true, sampledAt: Date.now(), ...m } : null),
       },
     });
-  }, [show]);
+  }, [show, realMedia]);
 
   return (
     <div className="relative h-full w-full select-none" style={{ width: WINDOW_W, ...skinVars(skin, material) }}>
@@ -452,7 +484,17 @@ export function IslandWindow() {
                     )}
                     {current === "clock" && <ClockPage onSettings={() => void invoke("open_window", { label: "lab" })} />}
                     {current === "calendar" && <CalendarPage />}
-                    {current === "media" && <MediaPage media={media} send={sendMedia} error={mediaError} />}
+                    {current === "media" && (
+                      <MediaPage
+                        media={media}
+                        send={sendMedia}
+                        error={mediaError}
+                        lyrics={lyrics}
+                        status={lyricsStatus}
+                        lyricsSetting={settings["island.lyrics"]}
+                        setLyrics={(on) => setSetting("island.lyrics", on ? "1" : "0")}
+                      />
+                    )}
                     {current === "focus" && <FocusPage />}
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}
                     {current === "notes" && <NotesPage />}
@@ -511,7 +553,7 @@ export function IslandWindow() {
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
               transition={{ duration: 0.2, delay: 0.08 }}
             >
-              <LiveActivity activity={activity} pet={pet} popup={{ until: live.until, left: live.left, paused: live.paused, onShelf: toShelf, dismiss }} />
+              <LiveActivity activity={activity} pet={pet} lyric={showLyricPill ? (lyricLine ?? "") : null} popup={{ until: live.until, left: live.left, paused: live.paused, onShelf: toShelf, dismiss }} />
             </motion.div>
           )}
         </AnimatePresence>

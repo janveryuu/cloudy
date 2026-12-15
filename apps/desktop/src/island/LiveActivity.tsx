@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { Check, Cpu, MemoryStick, Timer } from "lucide-react";
 import { LivePet, usePetController, type ClassicLook, type PetKind } from "@cloudy/pet-rig";
 import { AgentMark } from "../components/AgentCards";
@@ -97,7 +97,7 @@ export interface PopupState {
   dismiss: () => void;
 }
 
-export function LiveActivity({ activity, pet, popup }: { activity: Activity; pet: PillPet | null; popup: PopupState }) {
+export function LiveActivity({ activity, pet, popup, lyric = null }: { activity: Activity; pet: PillPet | null; popup: PopupState; lyric?: string | null }) {
   switch (activity.kind) {
     case "popup":
       return <PopupView popup={activity.popup} until={popup.until} left={popup.left} paused={popup.paused} ctx={{ onShelf: popup.onShelf, dismiss: popup.dismiss }} />;
@@ -116,7 +116,9 @@ export function LiveActivity({ activity, pet, popup }: { activity: Activity; pet
     case "working":
       return <WorkingRow focus={activity.focus} session={activity.session} pet={pet} />;
     case "music":
-      return (
+      return lyric !== null ? (
+        <LyricRow media={activity.media} line={lyric} />
+      ) : (
         <Row>
           {activity.media.artwork ? (
             <img src={activity.media.artwork} alt="" className="h-5 w-5 shrink-0 rounded-[5px] object-cover" draggable={false} />
@@ -128,6 +130,34 @@ export function LiveActivity({ activity, pet, popup }: { activity: Activity; pet
     default:
       return <IdleRow pet={pet} />;
   }
+}
+
+/** Now playing with lyrics: the art, and the line being sung rolling up as the song goes. */
+function LyricRow({ media, line }: { media: MediaState; line: string }) {
+  return (
+    <div className="flex h-full w-full items-center gap-2.5 px-3 text-[0.8rem] font-bold text-[var(--island-text)]">
+      {media.artwork ? (
+        <img src={media.artwork} alt="" className="h-6 w-6 shrink-0 rounded-[6px] object-cover" draggable={false} />
+      ) : (
+        <span className="h-6 w-6 shrink-0 rounded-[6px] bg-fg/15" />
+      )}
+      <span className="relative h-full min-w-0 flex-1 overflow-hidden">
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.span
+            key={line || media.title}
+            className="absolute inset-0 flex items-center"
+            initial={{ y: 16, opacity: 0, filter: "blur(3px)" }}
+            animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
+            exit={{ y: -16, opacity: 0, filter: "blur(3px)" }}
+            transition={{ type: "spring", stiffness: 420, damping: 34 }}
+          >
+            <span className="truncate">{line || <span className="text-[var(--island-muted)]">{media.title}</span>}</span>
+          </motion.span>
+        </AnimatePresence>
+      </span>
+      <WorkingBars />
+    </div>
+  );
 }
 
 function WorkingRow({ focus, session, pet }: { focus: PetFocus; session: AgentSession | null; pet: PillPet | null }) {
