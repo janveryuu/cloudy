@@ -1,6 +1,6 @@
 [package]
 name = "cloudy-sensors"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2021"
 description = "Optional elevated helper for Cloudy's game mode: frame rate per app (ETW present events) and CPU temperature (WMI). Writes readings to a file; reads nothing."
 

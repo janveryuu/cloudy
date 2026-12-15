@@ -14,11 +14,13 @@ pub struct SystemState {
     pub keep_awake: bool,
     /// Windows apps use dark mode.
     pub dark: Option<bool>,
+    /// Airplane mode; None when this PC has no radio management.
+    pub airplane: Option<bool>,
 }
 
 #[tauri::command]
 pub fn system_state() -> SystemState {
-    SystemState { keep_awake: AWAKE.load(Ordering::Relaxed), dark: platform::dark() }
+    SystemState { keep_awake: AWAKE.load(Ordering::Relaxed), dark: platform::dark(), airplane: on_com_thread(platform::airplane).flatten() }
 }
 
 /// Keep the screen on and the PC from sleeping until turned off (or Cloudy quits).
@@ -34,6 +36,24 @@ pub fn system_keep_awake(on: bool) -> SystemState {
 pub fn system_set_dark(dark: bool) -> Result<SystemState, String> {
     platform::set_dark(dark)?;
     Ok(system_state())
+}
+
+/// Airplane mode on or off (every radio), as the Windows quick setting does.
+#[tauri::command(async)]
+pub fn system_set_airplane(on: bool) -> Result<SystemState, String> {
+    on_com_thread(move || platform::set_airplane(on)).unwrap_or(Err("Airplane mode isn't available on this PC.".into()))?;
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    Ok(system_state())
+}
+
+/// Radio management wants an apartment-threaded COM thread of its own.
+fn on_com_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    std::thread::spawn(move || {
+        platform::init_sta();
+        f()
+    })
+    .join()
+    .ok()
 }
 
 /// An app User Model ID (or a "Company.App_hash!App" form) is safe to hand to the shell.
@@ -70,6 +90,7 @@ pub fn system_copy_files(paths: Vec<String>) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+#[allow(non_snake_case)]
 mod platform {
     use std::sync::atomic::{AtomicBool, Ordering};
     use windows::core::w;
@@ -80,6 +101,50 @@ mod platform {
     use windows::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD};
     use windows::Win32::UI::Shell::DROPFILES;
     use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+
+    use windows::core::{interface, IUnknown, IUnknown_Vtbl, GUID, HRESULT};
+
+    /// Windows' radio manager (what the Airplane mode quick setting uses).
+    /// Not documented, but stable since Windows 8. "System radio state on"
+    /// means radios allowed, so airplane mode is its opposite.
+    #[interface("db3afbfb-08e6-46c6-aa70-bf9a34c30ab7")]
+    unsafe trait IRadioManager: IUnknown {
+        fn IsRMSupported(&self, supported: *mut u32) -> HRESULT;
+        fn GetUIRadioInstances(&self, out: *mut *mut core::ffi::c_void) -> HRESULT;
+        fn GetSystemRadioState(&self, enabled: *mut i32, policy: *mut i32, reason: *mut i32) -> HRESULT;
+        fn SetSystemRadioState(&self, enabled: i32) -> HRESULT;
+        fn Refresh(&self) -> HRESULT;
+        fn OnHardwareSliderChange(&self, a: i32, b: i32) -> HRESULT;
+    }
+    const CLSID_RADIO_MANAGEMENT: GUID = GUID::from_u128(0x581333f6_28db_41be_bc7a_ff201f12f3f6);
+
+    pub fn init_sta() {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        // SAFETY: fresh thread, apartment init.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+    }
+
+    fn radio_manager() -> Option<IRadioManager> {
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
+        // SAFETY: COM object from its CLSID.
+        unsafe { CoCreateInstance(&CLSID_RADIO_MANAGEMENT, None, CLSCTX_LOCAL_SERVER).ok() }
+    }
+
+    pub fn airplane() -> Option<bool> {
+        let rm = radio_manager()?;
+        let (mut on, mut policy, mut reason) = (0i32, 0i32, 0i32);
+        // SAFETY: out-params.
+        unsafe { rm.GetSystemRadioState(&mut on, &mut policy, &mut reason).ok().ok()? };
+        Some(on == 0)
+    }
+
+    pub fn set_airplane(on: bool) -> Result<(), String> {
+        let rm = radio_manager().ok_or("Airplane mode isn't available on this PC.")?;
+        // SAFETY: plain call on a live object.
+        unsafe { rm.SetSystemRadioState(if on { 0 } else { 1 }).ok() }.map_err(|_| "Windows didn't allow that change.".to_string())
+    }
 
     const PERSONALIZE: windows::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
 
@@ -178,11 +243,24 @@ mod platform {
     pub fn copy_files(_: &[String]) -> Result<(), String> {
         Err("Not available on this platform.".into())
     }
+    pub fn init_sta() {}
+    pub fn airplane() -> Option<bool> {
+        None
+    }
+    pub fn set_airplane(_: bool) -> Result<(), String> {
+        Err("Not available on this platform.".into())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::valid_aumid;
+
+    #[test]
+    fn reads_airplane_mode_without_crashing() {
+        let s = super::system_state();
+        println!("airplane: {:?}", s.airplane);
+    }
 
     #[test]
     fn only_plain_app_ids_reach_the_shell() {

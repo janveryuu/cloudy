@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Coffee, Gamepad2, Loader2, Mic, MicOff, Moon, Scissors, SlidersHorizontal, Sun, SunMoon } from "lucide-react";
+import { Check, ChevronDown, Coffee, Plane, Gamepad2, Loader2, Mic, MicOff, Moon, Scissors, SlidersHorizontal, Sun, SunMoon } from "lucide-react";
 import "../dock/dock.css";
 import { islandUiVars, PillSlider, useLatest } from "../components/controls";
 import { NetworkSection } from "../dock/panels/NetworkSection";
@@ -34,6 +34,7 @@ const VARS = {
 interface SystemState {
   keepAwake: boolean;
   dark: boolean | null;
+  airplane: boolean | null;
 }
 
 /**
@@ -83,7 +84,7 @@ export function ControlsPage({ settings, set, gameActive, onMixer }: { settings:
     <div data-scroll data-no-drag className="island-scroll -mx-2 h-full overflow-y-auto overscroll-contain px-2 pb-2" style={VARS}>
       <NetworkSection t={t} />
 
-      <div className="mt-2 grid grid-cols-6 gap-1.5" role="group" aria-label="Quick switches">
+      <div className="mt-2 grid grid-cols-7 gap-1" role="group" aria-label="Quick switches">
         <Round label="Do not disturb" on={dnd} onClick={() => set("dock.dnd", dnd ? "0" : "1")} icon={<Moon size={16} />} />
         <Round
           label="Keep awake"
@@ -105,6 +106,13 @@ export function ControlsPage({ settings, set, gameActive, onMixer }: { settings:
           disabled={mixer?.micMuted === null || mixer === null}
           onClick={() => change({ target: "mic", muted: !mixer?.micMuted }, true)}
           icon={mixer?.micMuted ? <MicOff size={16} /> : <Mic size={16} />}
+        />
+        <Round
+          label="Airplane"
+          on={!!sys?.airplane}
+          disabled={!sys || sys.airplane === null}
+          onClick={() => run(invoke<SystemState>("system_set_airplane", { on: !sys?.airplane }), setSys)}
+          icon={<Plane size={16} />}
         />
         <Round label="Screenshot" on={false} onClick={() => void invoke("dock_launch", { target: "ms-screenclip:" }).catch(() => undefined)} icon={<Scissors size={16} />} />
         <Round

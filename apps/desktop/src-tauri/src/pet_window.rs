@@ -46,6 +46,8 @@ struct CursorEvent {
     x: f64,
     y: f64,
     inside: bool,
+    /// The left button is held (the island notices files dragged toward it).
+    down: bool,
 }
 
 #[tauri::command(async)]
@@ -123,6 +125,7 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
             // A fresh mouse press anywhere: docks close menus when it's outside them.
             let down = mouse_down();
             let press = down && !was_down;
+            let was_down_sent = was_down;
             was_down = down;
             if cursor == last_raw && !any_near && !press {
                 continue;
@@ -161,7 +164,7 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 }
 
                 if press && wants_press(label) {
-                    let _ = app.emit_to(EventTarget::webview_window(label), "overlay://press", CursorEvent { x: rel_x, y: rel_y, inside });
+                    let _ = app.emit_to(EventTarget::webview_window(label), "overlay://press", CursorEvent { x: rel_x, y: rel_y, inside, down });
                 }
 
                 // "Near" = within 160 px of the window. Far away, only the pet's
@@ -173,13 +176,14 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 let since = last_sent.get(label).map(|t| t.elapsed()).unwrap_or(Duration::MAX);
                 let wants = near || left || (label == PET_LABEL && since >= Duration::from_millis(100));
                 let last = last_cursor.get(label).copied().unwrap_or((f64::MAX, f64::MAX));
-                if wants && ((rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5) {
+                let moved = (rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5;
+                if wants && (moved || down != was_down_sent) {
                     last_cursor.insert(label.to_owned(), (rel_x, rel_y));
                     last_sent.insert(label.to_owned(), Instant::now());
                     let _ = app.emit_to(
                         EventTarget::webview_window(label),
                         "overlay://cursor",
-                        CursorEvent { x: rel_x, y: rel_y, inside },
+                        CursorEvent { x: rel_x, y: rel_y, inside, down },
                     );
                 }
             }

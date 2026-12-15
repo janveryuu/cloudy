@@ -68,6 +68,9 @@ export function GamePage({ game, fpsHistory, mode, setMode }: { game: GameState;
                 </p>
               </div>
               {game.active && game.fps === null && <p className="text-[0.62rem] text-[var(--island-muted)]">Shows for DirectX games.</p>}
+              {helper.status.running && !helper.status.cpuTemp && !helper.status.outdated && (
+                <p className="text-[0.6rem] leading-snug text-[var(--island-muted)]">This PC's firmware doesn't report CPU temperature.</p>
+              )}
               <span className="mt-1 flex gap-2 text-[0.6rem] font-bold" data-no-drag>
                 {helper.status.outdated && (
                   <button type="button" onClick={() => void helper.install()} disabled={helper.busy} className="text-[var(--island-accent)] outline-none hover:underline disabled:opacity-60">

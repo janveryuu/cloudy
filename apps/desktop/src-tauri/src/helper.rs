@@ -17,7 +17,7 @@ const EXE: &str = "cloudy-sensors.exe";
 /// Readings older than this mean the helper isn't running.
 const STALE_MS: i64 = 4000;
 /// The helper version bundled with this Cloudy (crates/cloudy-sensors/Cargo.toml).
-pub const BUNDLED_VERSION: &str = "0.0.2";
+pub const BUNDLED_VERSION: &str = "0.0.3";
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,14 +94,15 @@ pub fn helper_status(app: AppHandle) -> HelperStatus {
 /// The helper bundled with this copy of Cloudy.
 fn bundled(app: &AppHandle) -> Option<PathBuf> {
     let mut c: Vec<PathBuf> = Vec::new();
+    // Dev builds: the freshly built helper beats the copy left in the resource folder.
+    if cfg!(debug_assertions) {
+        c.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/cloudy-sensors/target/release").join(EXE));
+    }
     if let Ok(res) = app.path().resource_dir() {
         c.push(res.join(EXE));
     }
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
         c.push(dir.join(EXE));
-    }
-    if cfg!(debug_assertions) {
-        c.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/cloudy-sensors/target/release").join(EXE));
     }
     c.into_iter().find(|p| p.is_file())
 }

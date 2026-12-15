@@ -1,3 +1,6 @@
+// No console window: this runs at every sign-in.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 //! Cloudy Sensors: the optional elevated helper behind the island's game mode.
 //!
 //! Windows only lets administrators read two things Cloudy wants for gaming:

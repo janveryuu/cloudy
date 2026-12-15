@@ -13,6 +13,7 @@ import { ControlsPage } from "../island/ControlsPage";
 import { WeatherPage } from "../island/WeatherPage";
 import { GameHud, GamePage } from "../island/GamePage";
 import { useGameMode } from "../lib/gamemode";
+import { PEEK_IDLE, peekStep, type PeekState } from "../island/dragPeek";
 import { inQuietHours, POPUP_SIZE } from "../island/popups";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
@@ -72,6 +73,8 @@ interface CursorPayload {
   x: number;
   y: number;
   inside: boolean;
+  /** Left button held. */
+  down?: boolean;
 }
 
 /** Dynamic-island hub that lives in the notch or floats freely. */
@@ -239,6 +242,35 @@ export function IslandWindow() {
       void un.then((f) => f());
     };
   }, [hidden, dragging, pausePopup]);
+
+  // Something dragged from elsewhere toward the top of the screen: open the
+  // shelf as a big drop target before it even reaches the island.
+  const peekRef = useRef<PeekState>(PEEK_IDLE);
+  useEffect(() => {
+    let endTimer = 0;
+    const un = getCurrentWebviewWindow().listen<CursorPayload>("overlay://cursor", ({ payload }) => {
+      const [next, action] = peekStep(peekRef.current, payload, performance.now(), WINDOW_W / 2, gameRef.current);
+      peekRef.current = next;
+      if (action === "open") {
+        window.clearTimeout(endTimer);
+        setHidden(false);
+        setDir(1);
+        setPage(PAGES.indexOf("shelf"));
+        setDropping(true);
+        setOpen(true);
+      } else if (action === "end") {
+        // Let go somewhere else: fold away again (a drop on the island keeps it open).
+        endTimer = window.setTimeout(() => {
+          setDropping(false);
+          if (!payload.inside) setOpen(false);
+        }, 700);
+      }
+    });
+    return () => {
+      window.clearTimeout(endTimer);
+      void un.then((f) => f());
+    };
+  }, []);
 
   // Files dragged onto the island open the shelf; dropping keeps them there.
   const addToShelf = shelf.add;

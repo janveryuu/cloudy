@@ -139,6 +139,125 @@ mod platform {
     pub fn drag(_: isize, _: &[String]) {}
 }
 
+/// Open Windows' share sheet for shelf items (Nearby Sharing, Mail, Teams...).
+#[tauri::command]
+pub async fn shelf_share(window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    let paths: Vec<String> = paths.into_iter().take(64).filter(|p| valid(p).is_ok()).collect();
+    if paths.is_empty() {
+        return Err("Those files were moved or deleted.".into());
+    }
+    // Resolving files is async I/O: do it off the UI thread first.
+    let items = tauri::async_runtime::spawn_blocking(move || share::items(&paths)).await.map_err(|e| e.to_string())??;
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    // The share sheet only opens for the window in front; the island never takes focus on its own.
+    let _ = window.set_focus();
+    crate::dock::apps::force_foreground(hwnd);
+    let (tx, rx) = std::sync::mpsc::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = tx.send(share::show(hwnd, items));
+        })
+        .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or(Err("Sharing didn't start.".into()))).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(windows)]
+mod share {
+    use std::sync::Mutex;
+    use windows::core::{Interface, HSTRING};
+    use windows::ApplicationModel::DataTransfer::{DataRequestedEventArgs, DataTransferManager};
+    use windows::Foundation::TypedEventHandler;
+    use windows::Storage::{IStorageItem, StorageFile, StorageFolder};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Shell::IDataTransferManagerInterop;
+
+    /// The handler from the last share, removed before the next one is added.
+    static LAST: Mutex<Option<(isize, i64)>> = Mutex::new(None);
+
+    /// Storage items are agile WinRT objects: safe to hand to the UI thread.
+    pub struct Items(Vec<IStorageItem>);
+    // SAFETY: StorageFile and StorageFolder are agile (usable from any thread).
+    unsafe impl Send for Items {}
+
+    /// The list handed to the share request (a stock WinRT collection of agile items).
+    struct List(windows_collections::IIterable<IStorageItem>);
+    // SAFETY: the collection is free-threaded and only holds agile items.
+    unsafe impl Send for List {}
+    unsafe impl Sync for List {}
+    impl List {
+        fn get(&self) -> &windows_collections::IIterable<IStorageItem> {
+            &self.0
+        }
+    }
+
+    pub fn items(paths: &[String]) -> Result<Items, String> {
+        use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+        // SAFETY: per-thread WinRT init.
+        unsafe {
+            let _ = RoInitialize(RO_INIT_MULTITHREADED);
+        }
+        let mut out = Vec::new();
+        for p in paths {
+            let h = HSTRING::from(p.as_str());
+            let item: Option<IStorageItem> = if std::path::Path::new(p).is_dir() {
+                StorageFolder::GetFolderFromPathAsync(&h).and_then(|op| op.get()).and_then(|f| f.cast()).ok()
+            } else {
+                StorageFile::GetFileFromPathAsync(&h).and_then(|op| op.get()).and_then(|f| f.cast()).ok()
+            };
+            if let Some(i) = item {
+                out.push(i);
+            }
+        }
+        if out.is_empty() {
+            return Err("Windows couldn't open those files for sharing.".into());
+        }
+        Ok(Items(out))
+    }
+
+    pub fn show(hwnd: isize, items: Items) -> Result<(), String> {
+        let hwnd = HWND(hwnd as *mut _);
+        let count = items.0.len();
+        let list = List(windows_collections::IIterable::<IStorageItem>::from(items.0.into_iter().map(Some).collect::<Vec<_>>()));
+        let interop = windows::core::factory::<DataTransferManager, IDataTransferManagerInterop>().map_err(|_| "Sharing isn't available on this PC.".to_string())?;
+        // SAFETY: interop calls with the island's own window handle.
+        let dtm: DataTransferManager = unsafe { interop.GetForWindow(hwnd) }.map_err(|_| "Sharing isn't available here.".to_string())?;
+        if let Ok(mut last) = LAST.lock() {
+            if let Some((h, t)) = last.take() {
+                if h == hwnd.0 as isize {
+                    let _ = dtm.RemoveDataRequested(t);
+                }
+            }
+        }
+        let title = HSTRING::from(if count == 1 { "Share a file".to_string() } else { format!("Share {count} files") });
+        let token = dtm
+            .DataRequested(&TypedEventHandler::<DataTransferManager, DataRequestedEventArgs>::new(move |_, args| {
+                if let Some(args) = args.as_ref() {
+                    let data = args.Request()?.Data()?;
+                    data.Properties()?.SetTitle(&title)?;
+                    data.SetStorageItemsReadOnly(list.get())?;
+                }
+                Ok(())
+            }))
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut last) = LAST.lock() {
+            *last = Some((hwnd.0 as isize, token));
+        }
+        // SAFETY: as above.
+        unsafe { interop.ShowShareUIForWindow(hwnd) }.map_err(|_| "Windows couldn't open the share sheet.".to_string())
+    }
+}
+
+#[cfg(not(windows))]
+mod share {
+    pub struct Items;
+    pub fn items(_: &[String]) -> Result<Items, String> {
+        Err("Not available on this platform.".into())
+    }
+    pub fn show(_: isize, _: Items) -> Result<(), String> {
+        Err("Not available on this platform.".into())
+    }
+}
+
 /// A file's picture for the shelf and the screenshot popup (PNG data URL).
 #[tauri::command]
 pub async fn shelf_thumbnail(path: String, size: i32) -> Option<String> {

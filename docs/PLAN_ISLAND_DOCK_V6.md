@@ -1,10 +1,8 @@
 # Island + Dock v6 — implementation plan
 
 Status: **built** (2026-12-16, branch `feat/island-dock-v6`), tier hardened, all six phases.
-Not built: the Windows share sheet on the shelf, an airplane-mode tile, and the island growing into a drop target when a file drag nears the top of the screen.
-CPU temperature on this Lenovo still reads empty through the helper (FPS works); helper 0.0.2 adds a diagnostic and a fix to try.
-Base: `feat/island-settings` (PR #8, open) = `main` + the island Settings page.
-Work happens in a separate worktree (the main checkout is shared with other sessions).
+All plan items are built, including the shelf share sheet, an Airplane tile, and the shelf opening as a drop target when a file is dragged toward the top.
+CPU temperature: not available on this Lenovo. The firmware reports none (no ACPI zones; GameZone GetCPUTemp returns 0; the temperature events carry only an ID). The only remaining route is reading CPU registers through a kernel driver (PawnIO), left as the user's decision. The app says so plainly.
 
 ---
 

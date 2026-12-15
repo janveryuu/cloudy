@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
-import { ArrowDownToLine, Check, Clock3, Copy, ExternalLink, File, FileArchive, Folder, FolderOpen, Inbox, Layers, LayoutGrid, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, Check, Clock3, Copy, Share2, ExternalLink, File, FileArchive, Folder, FolderOpen, Inbox, Layers, LayoutGrid, Trash2, X } from "lucide-react";
 import { isTauri } from "../lib/agents";
 import { friendly } from "../lib/errors";
 import { useThumbnail } from "./PopupViews";
@@ -153,13 +153,14 @@ export function ShelfPage({ shelf, dropping, view, setView, expire, setExpire }:
     else setSelected((s) => (s.length === 1 && s[0] === path ? [] : [path]));
   };
 
-  const act = async (what: "open" | "reveal" | "copy" | "zip" | "remove", path?: string) => {
+  const act = async (what: "open" | "reveal" | "copy" | "zip" | "remove" | "share", path?: string) => {
     const paths = targets(path);
     if (!paths.length || busy) return;
     setNote(null);
     try {
       if (what === "open") for (const p of paths.slice(0, 8)) await invoke("shelf_open", { path: p });
       if (what === "reveal") await invoke("shelf_reveal", { path: paths[0] });
+      if (what === "share") await invoke("shelf_share", { paths });
       if (what === "copy") {
         await invoke("system_copy_files", { paths });
         setNote({ text: paths.length > 1 ? `Copied ${paths.length} files. Paste them anywhere.` : "Copied. Paste it anywhere." });
@@ -304,6 +305,7 @@ export function ShelfPage({ shelf, dropping, view, setView, expire, setExpire }:
                 <Action label="Open" icon={<ExternalLink size={12} />} onClick={() => void act("open")} primary />
                 <Action label="Show in folder" icon={<FolderOpen size={12} />} onClick={() => void act("reveal")} />
                 <Action label="Copy" icon={<Copy size={12} />} onClick={() => void act("copy")} />
+                <Action label="Share" icon={<Share2 size={12} />} onClick={() => void act("share")} />
                 <Action label={busy ? "Zipping…" : "Zip"} icon={<FileArchive size={12} />} onClick={() => void act("zip")} />
                 <Action label="Remove from shelf" icon={<X size={12} />} onClick={() => void act("remove")} />
                 <span className="ms-auto text-[0.64rem] text-[var(--island-muted)]">Drag to use · Space to preview</span>
