@@ -1,6 +1,8 @@
 # Island + Dock v6 — implementation plan
 
-Status: **awaiting approval**. Nothing is built yet.
+Status: **built** (2026-12-16, branch `feat/island-dock-v6`), tier hardened, all six phases.
+Not built: the Windows share sheet on the shelf, an airplane-mode tile, and the island growing into a drop target when a file drag nears the top of the screen.
+CPU temperature on this Lenovo still reads empty through the helper (FPS works); helper 0.0.2 adds a diagnostic and a fix to try.
 Base: `feat/island-settings` (PR #8, open) = `main` + the island Settings page.
 Work happens in a separate worktree (the main checkout is shared with other sessions).
 

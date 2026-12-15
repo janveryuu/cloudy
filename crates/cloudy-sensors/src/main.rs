@@ -64,7 +64,7 @@ fn main() {
             last = Instant::now();
             let counts = COUNTS.lock().ok().and_then(|mut c| c.replace(HashMap::new())).unwrap_or_default();
             // Temperature every other second is plenty.
-            if tick % 2 == 0 {
+            if tick.is_multiple_of(2) {
                 temp = temps.read();
             }
             tick = tick.wrapping_add(1);
