@@ -9,6 +9,12 @@ import { FocusPage } from "../island/FocusPage";
 import { MediaPage } from "../island/MediaPage";
 import { PermissionPage, usePermissions } from "../island/PermissionPage";
 import { MixerPage } from "../island/MixerPage";
+import { ControlsPage } from "../island/ControlsPage";
+import { WeatherPage } from "../island/WeatherPage";
+import { GameHud, GamePage } from "../island/GamePage";
+import { useGameMode } from "../lib/gamemode";
+import { PEEK_IDLE, peekStep, type PeekState } from "../island/dragPeek";
+import { inQuietHours, POPUP_SIZE } from "../island/popups";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
 import { ShelfPage, useShelf } from "../island/ShelfPage";
@@ -17,24 +23,31 @@ import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
 import { useMedia } from "../lib/media";
+import { useLyricIndex, useLyrics } from "../lib/lyrics";
 import { useSettings } from "../lib/settings";
 import { resolveLook, skinVars } from "../island/skins";
 import { SettingsPage } from "../island/SettingsPage";
 import { useLiveGlass } from "../island/useLiveGlass";
-import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, Settings2, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
+import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, Settings2, SlidersHorizontal, StickyNote, Timer, ToggleRight, CloudSun, Gamepad2, type LucideIcon } from "lucide-react";
 
 type Mode = "notch" | "floating";
 
-const WINDOW_W = 480;
+const WINDOW_W = 680;
 const SIZE = {
   bump: { w: 72, h: 7 },
   idle: { w: 180, h: 32 },
   live: { w: 250, h: 34 },
+  /** Game mode HUD. */
+  hud: { w: 380, h: 34 },
+  /** Now playing with a lyric line. */
+  lyric: { w: 420, h: 36 },
 };
-const OPEN_W = 460;
+/** Pages wider than the rest. */
+const PAGE_W: Partial<Record<string, number>> = { media: 620 };
+const OPEN_W = 500;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, settings: 236, ask: 170 };
+const PAGE_H: Record<string, number> = { clock: 150, controls: 282, weather: 286, game: 236, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 204, mixer: 190, settings: 236, ask: 170 };
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
 const CLOSE_DELAY = 380;
@@ -44,10 +57,10 @@ const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9
 /** Tight follow while the notch is being stretched by hand. */
 const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
 
-const PAGES = ["clock", "calendar", "media", "focus", "agents", "notes", "clipboard", "shelf", "mixer", "settings"] as const;
+const PAGES = ["clock", "media", "weather", "controls", "calendar", "focus", "agents", "game", "notes", "clipboard", "shelf", "mixer", "settings"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer", settings: "Island settings" };
-const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal, settings: Settings2 };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", controls: "Quick controls", weather: "Weather", game: "Game mode", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer", settings: "Island settings" };
+const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, controls: ToggleRight, weather: CloudSun, game: Gamepad2, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal, settings: Settings2 };
 
 interface DragPayload {
   stretch: number;
@@ -60,13 +73,18 @@ interface CursorPayload {
   x: number;
   y: number;
   inside: boolean;
+  /** Left button held. */
+  down?: boolean;
 }
 
 /** Dynamic-island hub that lives in the notch or floats freely. */
 export function IslandWindow() {
   const snapshot = useAgentSnapshot();
   const [focus] = useFocus();
-  const { media, send: sendMedia, error: mediaError } = useMedia();
+  const { media: realMedia, send: sendMedia, error: mediaError } = useMedia();
+  // Dev builds only: scripted checks can stand in a song (see __island.mock).
+  const [mockMedia, setMockMedia] = useState<typeof realMedia | null>(null);
+  const media = (import.meta.env.DEV && mockMedia) || realMedia;
   const permissions = usePermissions();
   const asking = permissions[0];
   const [mode, setMode] = useState<Mode>(() => readMode());
@@ -86,10 +104,28 @@ export function IslandWindow() {
   const askingRef = useRef(false);
   const hoverOpen = useRef<() => void>(() => undefined);
 
-  const live = useIslandLive();
+  const quietHour = useHour();
+  const game = useGameMode();
+  const gameActive = game.active;
+  /** Mid-game, pointing at the island must never open it (Ctrl+Alt+G does). */
+  const gameRef = useRef(false);
+  // Do not disturb, quiet hours or a game: only urgent popups (the rest wait for a digest).
+  const quiet =
+    settings["dock.dnd"] === "1" || gameActive || inQuietHours(settings["quiet.enabled"] === "1", Number(settings["quiet.from"]), Number(settings["quiet.to"]), quietHour);
+  const live = useIslandLive(quiet);
   const shelf = useShelf();
   const [dropping, setDropping] = useState(false);
-  const activity = pickActivity(snapshot, focus, media, live.flash);
+  const activity = pickActivity(snapshot, focus, media, live.popup);
+  const lyricsOn = settings["island.lyrics"] === "1";
+  const { lyrics, status: lyricsStatus } = useLyrics(media, lyricsOn);
+  const lyricIndex = useLyricIndex(activity.kind === "music" ? lyrics?.synced : null, media);
+  const lyricLine = activity.kind === "music" && lyricIndex >= 0 ? (lyrics?.synced[lyricIndex]?.text ?? null) : null;
+  const showLyricPill = activity.kind === "music" && !!lyrics?.synced.length;
+  const popup = activity.kind === "popup" ? activity.popup : null;
+  /** A medium or large popup is up: pointing at it pauses it instead of opening the island. */
+  const reading = !!popup && popup.size !== "compact";
+  const readingRef = useRef(false);
+  const pausePopup = live.setPaused;
   const pet = settings["island.pet"] === "1" ? { kind: settings["pet.main"], classic: settings["pet.classic"] } : null;
   const glass = material === "glass";
   useLiveGlass(glass && !hidden, glassRef);
@@ -107,8 +143,23 @@ export function IslandWindow() {
     setHidden(false);
   }
   const current: Page = PAGES[page] ?? "clock";
-  const openSize = { w: OPEN_W, h: (asking ? PAGE_H.ask! : PAGE_H[current]!) + (asking ? 0 : SHELF_H) };
-  const base = hidden ? SIZE.bump : open ? openSize : activity.kind === "none" ? SIZE.idle : SIZE.live;
+  const wide = current === "media" && media.available && !!media.title && !asking;
+  const pageH = current === "media" && !wide ? 150 : current === "media" ? 300 : PAGE_H[current]!;
+  const openSize = { w: wide ? PAGE_W.media! : OPEN_W, h: (asking ? PAGE_H.ask! : pageH) + (asking ? 0 : SHELF_H) };
+  const showHud = gameActive && !(popup && popup.priority === 2);
+  const base = hidden
+    ? SIZE.bump
+    : open
+      ? openSize
+      : showHud
+        ? SIZE.hud
+        : popup
+          ? POPUP_SIZE[popup.size]
+          : activity.kind === "none"
+            ? SIZE.idle
+            : showLyricPill
+              ? SIZE.lyric
+              : SIZE.live;
   // While the notch is pulled by hand it thins and lengthens like taffy.
   const stretch = !hidden && mode === "notch" ? pull.stretch : 0;
   const size = { w: base.w - stretch * 0.4, h: base.h + stretch };
@@ -119,8 +170,10 @@ export function IslandWindow() {
       ? open
         ? "0 0 30px 30px"
         : `0 0 ${18 + stretch * 0.35}px ${18 + stretch * 0.35}px`
-      : open
-        ? "28px"
+      : open || reading
+        ? popup?.size === "large" && !open
+          ? "30px"
+          : "28px"
         : `${size.h / 2}px`;
 
   // Report the visible shape as the only clickable region, on every
@@ -158,8 +211,15 @@ export function IslandWindow() {
       if (payload.inside) {
         window.clearTimeout(closeTimer);
         closeTimer = 0;
+        // Reading a popup: hold it still; a click opens the island.
+        if (readingRef.current) {
+          pausePopup(true);
+          return;
+        }
+        if (gameRef.current) return;
         if (!openTimer) openTimer = window.setTimeout(() => hoverOpen.current(), OPEN_DELAY);
       } else {
+        pausePopup(false);
         window.clearTimeout(openTimer);
         openTimer = 0;
         if (!closeTimer)
@@ -181,7 +241,36 @@ export function IslandWindow() {
       window.clearTimeout(closeTimer);
       void un.then((f) => f());
     };
-  }, [hidden, dragging]);
+  }, [hidden, dragging, pausePopup]);
+
+  // Something dragged from elsewhere toward the top of the screen: open the
+  // shelf as a big drop target before it even reaches the island.
+  const peekRef = useRef<PeekState>(PEEK_IDLE);
+  useEffect(() => {
+    let endTimer = 0;
+    const un = getCurrentWebviewWindow().listen<CursorPayload>("overlay://cursor", ({ payload }) => {
+      const [next, action] = peekStep(peekRef.current, payload, performance.now(), WINDOW_W / 2, gameRef.current);
+      peekRef.current = next;
+      if (action === "open") {
+        window.clearTimeout(endTimer);
+        setHidden(false);
+        setDir(1);
+        setPage(PAGES.indexOf("shelf"));
+        setDropping(true);
+        setOpen(true);
+      } else if (action === "end") {
+        // Let go somewhere else: fold away again (a drop on the island keeps it open).
+        endTimer = window.setTimeout(() => {
+          setDropping(false);
+          if (!payload.inside) setOpen(false);
+        }, 700);
+      }
+    });
+    return () => {
+      window.clearTimeout(endTimer);
+      void un.then((f) => f());
+    };
+  }, []);
 
   // Files dragged onto the island open the shelf; dropping keeps them there.
   const addToShelf = shelf.add;
@@ -202,18 +291,76 @@ export function IslandWindow() {
     return () => void un.then((f) => f());
   }, [addToShelf]);
 
-  // Opening the island during a "downloaded" flash puts the file on the shelf, ready to drag.
-  const { flash, dismiss } = live;
+  // Opening the island over a "downloaded" popup puts the file on the shelf, ready to drag.
+  const { dismiss, show } = live;
+  useEffect(() => {
+    readingRef.current = reading && !open;
+    gameRef.current = gameActive && !game.manual;
+  });
+
+  // Ctrl+Alt+G: the game panel, open or shut.
+  useEffect(() => {
+    const un = getCurrentWebviewWindow().listen("gamemode://hotkey", () => {
+      setHidden(false);
+      setDir(1);
+      setPage(PAGES.indexOf("game"));
+      setOpen((o) => !o);
+    });
+    return () => void un.then((f) => f());
+  }, []);
   useEffect(() => {
     hoverOpen.current = () => {
-      if (flash?.kind === "download") {
-        addToShelf([flash.path]);
+      if (popup?.body.kind === "download") {
+        addToShelf([popup.body.path]);
         setPage(PAGES.indexOf("shelf"));
         dismiss();
+      } else if (activity.kind === "music" || popup?.body.kind === "track") {
+        // Music playing: open straight onto Now Playing.
+        setPage(PAGES.indexOf("media"));
       }
       setOpen(true);
     };
-  }, [flash, dismiss, addToShelf]);
+  }, [popup, dismiss, addToShelf, activity.kind]);
+
+  // The dock's music pill (or anything else) asks for a page.
+  useEffect(() => {
+    const un = getCurrentWebviewWindow().listen<{ page: Page }>("island://open", ({ payload }) => {
+      const i = PAGES.indexOf(payload.page);
+      if (i < 0) return;
+      setDir(1);
+      setPage(i);
+      setHidden(false);
+      setOpen(true);
+    });
+    return () => void un.then((f) => f());
+  }, []);
+  const toShelf = (paths: string[]) => {
+    addToShelf(paths);
+    setDir(1);
+    setPage(PAGES.indexOf("shelf"));
+    setHidden(false);
+    setOpen(true);
+  };
+
+  // A new song while the island rests: a short "now playing" popup.
+  const lastTrack = useRef<string | null>(null);
+  useEffect(() => {
+    const id = media.available && media.title ? `${media.title}\u0000${media.artist}` : null;
+    const prev = lastTrack.current;
+    lastTrack.current = id;
+    if (!id || prev === null || prev === id || !media.playing || open || settings["island.trackChange"] === "0") return;
+    show({ kind: "track", title: media.title, artist: media.artist, artwork: media.artwork });
+  }, [media.available, media.title, media.artist, media.artwork, media.playing, open, settings, show]);
+
+  // The end of a focus block or a break.
+  const lastPhase = useRef<string | null>(null);
+  useEffect(() => {
+    const now = focus.running ? focus.phase : "idle";
+    const prev = lastPhase.current;
+    lastPhase.current = now;
+    if (prev === "work" && now !== "work") show({ kind: "focus", phase: "work" });
+    else if (prev?.endsWith("break") && now !== prev) show({ kind: "focus", phase: "break" });
+  }, [focus.running, focus.phase, show]);
 
   // Drag runs in the core until the button is released; it streams the
   // stretch, the break-free moment and the home preview back here.
@@ -247,12 +394,22 @@ export function IslandWindow() {
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: ReactPointerEvent) => {
     if (press.current && hidden) setHidden(false);
+    // A click on a popup (not on one of its buttons) opens the island.
+    if (press.current && reading && !open && !(e.target as HTMLElement).closest(NO_DRAG)) {
+      pausePopup(false);
+      hoverOpen.current();
+    }
     press.current = null;
   };
 
   const onWheel = (e: WheelEvent) => {
+    // Flick a popup away upwards.
+    if (!open && popup && e.deltaY < -8) {
+      dismiss();
+      return;
+    }
     if (!open) return;
     // A list that can still scroll this way takes the wheel; at its end the wheel moves on.
     const box = (e.target as HTMLElement).closest<HTMLElement>("[data-scroll]");
@@ -296,6 +453,25 @@ export function IslandWindow() {
   useEffect(() => {
     askingRef.current = !!asking;
   }, [asking]);
+
+  // Dev builds: scripted checks over CDP can open pages and raise popups.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    Object.assign(window, {
+      __island: {
+        open: (p: Page) => {
+          setPage(PAGES.indexOf(p));
+          setHidden(false);
+          setOpen(true);
+        },
+        close: () => setOpen(false),
+        show,
+        shelf: addToShelf,
+        clearShelf: shelf.clear,
+        mock: (m: Partial<typeof realMedia> | null) => setMockMedia(m ? { ...realMedia, available: true, playing: true, sampledAt: Date.now(), ...m } : null),
+      },
+    });
+  }, [show, realMedia, addToShelf, shelf.clear]);
 
   return (
     <div className="relative h-full w-full select-none" style={{ width: WINDOW_W, ...skinVars(skin, material) }}>
@@ -363,14 +539,48 @@ export function IslandWindow() {
                       <PermissionPage request={asking} queued={permissions.length} />
                     ) : (
                       <>
+                    {current === "game" && (
+                      <GamePage game={game} fpsHistory={game.fpsHistory} mode={(settings["island.game"] as "auto" | "on" | "off") || "auto"} setMode={(m) => setSetting("island.game", m)} />
+                    )}
+                    {current === "weather" && <WeatherPage units={settings["weather.units"]} />}
+                    {current === "controls" && (
+                      <ControlsPage
+                        settings={settings}
+                        set={setSetting}
+                        gameActive={gameActive}
+                        onMixer={() => {
+                          setDir(1);
+                          setPage(PAGES.indexOf("mixer"));
+                        }}
+                      />
+                    )}
                     {current === "clock" && <ClockPage onSettings={() => void invoke("open_window", { label: "lab" })} />}
                     {current === "calendar" && <CalendarPage />}
-                    {current === "media" && <MediaPage media={media} send={sendMedia} error={mediaError} />}
+                    {current === "media" && (
+                      <MediaPage
+                        media={media}
+                        send={sendMedia}
+                        error={mediaError}
+                        lyrics={lyrics}
+                        status={lyricsStatus}
+                        lyricsSetting={settings["island.lyrics"]}
+                        setLyrics={(on) => setSetting("island.lyrics", on ? "1" : "0")}
+                      />
+                    )}
                     {current === "focus" && <FocusPage />}
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}
                     {current === "notes" && <NotesPage />}
                     {current === "clipboard" && <ClipboardPage />}
-                    {current === "shelf" && <ShelfPage shelf={shelf} dropping={dropping} />}
+                    {current === "shelf" && (
+                      <ShelfPage
+                        shelf={shelf}
+                        dropping={dropping}
+                        view={settings["island.shelfView"]}
+                        setView={(v) => setSetting("island.shelfView", v)}
+                        expire={settings["island.shelfExpire"]}
+                        setExpire={(v) => setSetting("island.shelfExpire", v)}
+                      />
+                    )}
                     {current === "mixer" && <MixerPage />}
                     {current === "settings" && (
                       <SettingsPage
@@ -417,14 +627,14 @@ export function IslandWindow() {
             </motion.div>
           ) : (
             <motion.div
-              key={`pill-${activity.kind}`}
+              key={showHud ? "hud" : popup ? `popup-${popup.id}` : `pill-${activity.kind}`}
               className="absolute inset-0"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
               transition={{ duration: 0.2, delay: 0.08 }}
             >
-              <LiveActivity activity={activity} pet={pet} />
+              {showHud ? <GameHud game={game} /> : <LiveActivity activity={activity} pet={pet} lyric={showLyricPill ? (lyricLine ?? "") : null} popup={{ until: live.until, left: live.left, paused: live.paused, onShelf: toShelf, dismiss }} />}
             </motion.div>
           )}
         </AnimatePresence>
@@ -500,4 +710,14 @@ function useSystemDark() {
     return () => mq.removeEventListener("change", on);
   }, []);
   return dark;
+}
+
+/** The local hour, refreshed each minute (for quiet hours). */
+function useHour() {
+  const [hour, setHour] = useState(() => new Date().getHours());
+  useEffect(() => {
+    const id = window.setInterval(() => setHour(new Date().getHours()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return hour;
 }

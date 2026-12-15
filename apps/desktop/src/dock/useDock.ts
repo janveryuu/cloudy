@@ -23,6 +23,7 @@ export interface DockApp {
 export interface DockStats {
   cpu: number;
   ram: number;
+  gpu: number | null;
   volume: number;
   muted: boolean;
 }
@@ -216,4 +217,24 @@ export class Spring {
     this.target = v;
     this.velocity = 0;
   }
+}
+
+/** Wi-Fi strength for the bar's glyph, refreshed every 10 s. */
+export function useNetGlyph(active: boolean): { on: boolean; signal: number | null; wired: boolean } | null {
+  const [state, setState] = useState<{ on: boolean; signal: number | null; wired: boolean } | null>(null);
+  useEffect(() => {
+    if (!isTauri() || !active) return;
+    let alive = true;
+    const load = () =>
+      void invoke<{ available: boolean; on: boolean; connected: { signal: number } | null; wired: boolean }>("net_wifi", { scan: false })
+        .then((w) => alive && setState(w.available || w.wired ? { on: w.on, signal: w.connected?.signal ?? null, wired: w.wired } : null))
+        .catch(() => undefined);
+    load();
+    const id = window.setInterval(load, 10_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [active]);
+  return active ? state : null;
 }

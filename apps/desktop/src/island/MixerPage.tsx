@@ -5,7 +5,7 @@ import { isTauri } from "../lib/agents";
 import { friendly } from "../lib/errors";
 import { useIcon } from "../dock/useDock";
 
-interface AppVolume {
+export interface AppVolume {
   pid: number;
   pids: number[];
   name: string;
@@ -14,7 +14,7 @@ interface AppVolume {
   muted: boolean;
 }
 
-interface MixerState {
+export interface MixerState {
   device: string;
   master: number;
   muted: boolean;
@@ -29,7 +29,7 @@ type Change =
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-function useMixer() {
+export function useMixer() {
   const [state, setState] = useState<MixerState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(0);

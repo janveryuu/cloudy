@@ -99,7 +99,7 @@ fn set_open(app: &AppHandle<Wry>, on: bool) {
 // Async: building a webview inside a sync (main-thread) command deadlocks WebView2.
 #[tauri::command(async)]
 pub fn dock_menu_open(app: AppHandle, window: tauri::WebviewWindow, kind: String, x: f64, y: f64, app_id: Option<String>) -> Result<(), String> {
-    if !matches!(kind.as_str(), "bar" | "start" | "app" | "tray" | "more" | "calendar") || !x.is_finite() || !y.is_finite() {
+    if !matches!(kind.as_str(), "bar" | "start" | "app" | "tray" | "more" | "calendar" | "volume" | "stats" | "weather") || !x.is_finite() || !y.is_finite() {
         return Err("Unknown menu.".into());
     }
     let w = ensure_window(&app)?;

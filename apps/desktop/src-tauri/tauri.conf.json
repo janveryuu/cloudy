@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm vite build && cargo build --release --manifest-path ../../crates/cloudy-hook/Cargo.toml",
+    "beforeBuildCommand": "pnpm vite build && cargo build --release --manifest-path ../../crates/cloudy-hook/Cargo.toml && cargo build --release --manifest-path ../../crates/cloudy-sensors/Cargo.toml",
     "frontendDist": "../dist"
   },
   "app": {
@@ -18,22 +18,6 @@
         "title": "Cloudy",
         "width": 660,
         "height": 250,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "shadow": false,
-        "focus": false,
-        "visible": false,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu"
-      },
-      {
-        "label": "island",
-        "url": "index.html?window=island",
-        "title": "Cloudy island",
-        "width": 480,
-        "height": 340,
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,
@@ -76,7 +60,8 @@
     "shortDescription": "AI-agent desktop pets and a notch hub",
     "longDescription": "Cloudy is a desktop companion: pets that react to your typing and to Claude Code, Codex and Gemini, plus a notch island with clock, music, focus timer, notes, clipboard and volume mixer.",
     "resources": {
-      "../../../crates/cloudy-hook/target/release/cloudy-hook.exe": "cloudy-hook.exe"
+      "../../../crates/cloudy-hook/target/release/cloudy-hook.exe": "cloudy-hook.exe",
+      "../../../crates/cloudy-sensors/target/release/cloudy-sensors.exe": "cloudy-sensors.exe"
     },
     "windows": {
       "nsis": {

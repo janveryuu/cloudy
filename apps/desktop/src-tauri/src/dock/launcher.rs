@@ -153,6 +153,10 @@ pub async fn dock_app_index() -> Vec<IndexedApp> {
 
 /// Only targets Cloudy itself offered may be launched from the UI.
 pub fn is_known_target(target: &str) -> bool {
+    // System tools the dock panels open.
+    if matches!(target, "taskmgr" | "ms-screenclip:") {
+        return true;
+    }
     if target.starts_with("ms-settings:") && target.len() < 64 && target.chars().all(|c| c.is_ascii_alphanumeric() || ":-".contains(c)) {
         return true;
     }

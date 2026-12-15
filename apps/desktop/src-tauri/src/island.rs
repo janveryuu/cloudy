@@ -5,6 +5,31 @@ use serde::{Deserialize, Serialize};
 use tauri::{Monitor, PhysicalPosition, Runtime, WebviewWindow};
 
 pub const ISLAND_LABEL: &str = "island";
+/// The island's window (CSS px). Bigger than any shape it takes; clicks
+/// outside the shape fall through (see `set_hitboxes`).
+pub const ISLAND_SIZE: (f64, f64) = (680.0, 520.0);
+
+/// Build the island window. It shares the dock's GPU-on web profile, so its
+/// glass, weather and Now Playing animate on the GPU instead of repainting in
+/// software.
+pub fn create(app: &tauri::AppHandle<tauri::Wry>) -> Result<WebviewWindow<tauri::Wry>, String> {
+    if let Some(w) = tauri::Manager::get_webview_window(app, ISLAND_LABEL) {
+        return Ok(w);
+    }
+    crate::dock::dock_webview(app, ISLAND_LABEL, tauri::WebviewUrl::App("index.html?window=island".into()))
+        .title("Cloudy island")
+        .inner_size(ISLAND_SIZE.0, ISLAND_SIZE.1)
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())
+}
 /// A floating island dropped this close to the top edge snaps back into the notch.
 const SNAP_DISTANCE: f64 = 28.0;
 

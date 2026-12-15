@@ -1,0 +1,109 @@
+/* Weather scene (WeatherScene.tsx). Transforms and opacity only, so it stays on the GPU. */
+.ws-root {
+  /* Position comes from the caller's classes (absolute fill, or relative). */
+  overflow: hidden;
+  isolation: isolate;
+  contain: paint;
+}
+.ws-stage {
+  position: absolute;
+  inset: -8%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.ws-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Sun: a warm core, a breathing corona and slowly turning rays. */
+.ws-sun-rays {
+  animation: ws-spin 60s linear infinite;
+}
+.ws-sun-corona {
+  animation: ws-breathe 6s ease-in-out infinite;
+}
+@keyframes ws-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes ws-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+/* Stars twinkle at their own pace. */
+.ws-star {
+  animation: ws-twinkle var(--d, 4s) ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+}
+@keyframes ws-twinkle {
+  0%, 100% { opacity: var(--o, 0.8); transform: scale(1); }
+  50% { opacity: calc(var(--o, 0.8) * 0.25); transform: scale(0.7); }
+}
+
+/* Clouds drift across and wrap around. */
+.ws-cloud {
+  position: absolute;
+  animation: ws-drift var(--speed, 90s) linear infinite;
+  animation-delay: var(--delay, 0s);
+  will-change: transform;
+}
+@keyframes ws-drift {
+  from { transform: translate3d(-40%, 0, 0); }
+  to { transform: translate3d(140%, 0, 0); }
+}
+.ws-cloud-bob {
+  animation: ws-bob var(--bob, 9s) ease-in-out infinite alternate;
+}
+@keyframes ws-bob {
+  from { transform: translateY(-3%); }
+  to { transform: translateY(3%); }
+}
+
+/* Fog bands slide past each other. */
+.ws-fog {
+  animation: ws-fog var(--speed, 30s) ease-in-out infinite alternate;
+}
+@keyframes ws-fog {
+  from { transform: translate3d(-12%, 0, 0); }
+  to { transform: translate3d(12%, 0, 0); }
+}
+
+/* Small icons (hourly strip, dock chip, island pill). */
+.wg-anim .wg-rays {
+  animation: ws-spin 18s linear infinite;
+  transform-origin: 50% 50%;
+  transform-box: fill-box;
+}
+.wg-anim .wg-drop {
+  animation: wg-fall 1.1s linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+@keyframes wg-fall {
+  0% { transform: translateY(-2px); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateY(5px); opacity: 0; }
+}
+.wg-anim .wg-cloud {
+  animation: wg-float 4s ease-in-out infinite alternate;
+}
+@keyframes wg-float {
+  from { transform: translateX(-0.6px); }
+  to { transform: translateX(0.8px); }
+}
+.wg-anim .wg-bolt {
+  animation: wg-flash 2.6s steps(1) infinite;
+}
+@keyframes wg-flash {
+  0%, 82%, 90%, 100% { opacity: 1; }
+  86% { opacity: 0.2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-sun-rays, .ws-sun-corona, .ws-star, .ws-cloud, .ws-cloud-bob, .ws-fog,
+  .wg-anim .wg-rays, .wg-anim .wg-drop, .wg-anim .wg-cloud, .wg-anim .wg-bolt {
+    animation: none;
+  }
+}
+

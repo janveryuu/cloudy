@@ -1,4 +1,5 @@
 import { Check, Code2, Home as HomeIcon, Monitor, Moon, Power, Sun, Volume2, LogOut } from "lucide-react";
+import { readLevel as magnifyLevel } from "../../dock/magnify";
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { useTheme } from "../../lib/theme";
@@ -160,7 +161,7 @@ function DockCard() {
   const [desktop, choose] = useDesktopSetup();
   const t = useT();
   const on = desktop === "all";
-  const flip = (k: "dock.autohide" | "dock.winkey" | "dock.genie" | "dock.bulge" | "dock.magnify") => (v: boolean) => set(k, v ? "1" : "0");
+  const flip = (k: "dock.autohide" | "dock.winkey" | "dock.genie" | "dock.bulge") => (v: boolean) => set(k, v ? "1" : "0");
   return (
     <Card labelledBy="dock-h">
       <CardTitle id="dock-h">Dock</CardTitle>
@@ -210,9 +211,24 @@ function DockCard() {
                 ]}
               />
             </div>
-            {settings["dock.layout"] === "mac" && (
-              <ToggleRow title={t("dock.magnify")} body={t("dock.magnifyNote")} on={settings["dock.magnify"] !== "0"} onChange={flip("dock.magnify")} />
-            )}
+            <div className="flex items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-[0.93rem] font-bold">{t("dock.magnify")}</p>
+                <p className="text-[0.82rem] text-[var(--muted)]">{t("dock.magnifyNote")}</p>
+              </div>
+              <Segmented
+                size="sm"
+                label={t("dock.magnify")}
+                value={magnifyLevel(settings["dock.magnify"])}
+                onChange={(m) => set("dock.magnify", m === "off" ? "0" : m)}
+                options={[
+                  { id: "off", label: t("dock.magOff") },
+                  { id: "subtle", label: t("dock.magSubtle") },
+                  { id: "normal", label: t("dock.magNormal") },
+                  { id: "large", label: t("dock.magLarge") },
+                ]}
+              />
+            </div>
             <ToggleRow title={t("dock.genie")} body={t("dock.genieNote")} on={settings["dock.genie"] !== "0"} onChange={flip("dock.genie")} />
             <ToggleRow title={t("dock.bulge")} body={t("dock.bulgeNote")} on={settings["dock.bulge"] !== "0"} onChange={flip("dock.bulge")} />
             <div className="flex items-center gap-3 py-3">

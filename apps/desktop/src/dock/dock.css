@@ -73,6 +73,10 @@ html[data-window="genie"] body {
 .dock-item:hover {
   background: var(--d-hover);
 }
+/* With magnification the swell is the hover feedback: no wash behind app icons. */
+.dock-bar[data-magnify] .dock-item[data-app-id]:hover {
+  background: transparent;
+}
 .dock-item:focus-visible {
   box-shadow: 0 0 0 2px var(--d-accent);
 }

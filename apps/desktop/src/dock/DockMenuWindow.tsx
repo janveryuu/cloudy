@@ -13,9 +13,15 @@ import { useDockApps, useIcon, useTrayIcons, type DockApp, type TrayItem } from 
 import { AppIcon } from "./AppIcon";
 import { rank } from "./search";
 import { monthGrid } from "../island/CalendarPage";
+import { dockUiVars } from "../components/controls";
+import { readLevel as magnifyLevel } from "./magnify";
+import { VolumePanel } from "./panels/VolumePanel";
+import { StatsPanel } from "./panels/StatsPanel";
+import { NetworkSection } from "./panels/NetworkSection";
+import { WeatherPanel } from "./panels/WeatherPanel";
 
 type T = (k: StringKey, v?: Record<string, string | number>) => string;
-type Kind = "bar" | "start" | "app" | "tray" | "more" | "add" | "calendar";
+type Kind = "bar" | "start" | "app" | "tray" | "more" | "add" | "calendar" | "volume" | "stats" | "weather";
 interface OpenPayload {
   kind: Kind;
   appId: string | null;
@@ -36,7 +42,9 @@ function withDialog<T>(p: Promise<T>): Promise<T> {
 const TRAY_COLS = 5;
 const TRAY_CELL = 40;
 const MAX_APPS = ["0", "4", "6", "8", "10", "12", "16"] as const;
-const WIDTH: Record<Kind, number> = { bar: 288, start: 236, app: 240, tray: 0, more: 0, add: 420, calendar: 288 };
+const WIDTH: Record<Kind, number> = { bar: 288, start: 236, app: 240, tray: 0, more: 0, add: 420, calendar: 288, volume: 300, stats: 324, weather: 340 };
+/** The tray popover also holds the Wi-Fi and Bluetooth tiles. */
+const TRAY_MIN = 288;
 
 /** Every dock menu, in its own window above the dock (see popover.rs). */
 export function DockMenuWindow() {
@@ -92,7 +100,8 @@ export function DockMenuWindow() {
   }, [apps, maxApps]);
   const kind = open?.kind;
   const gridCount = kind === "tray" ? tray.length : kind === "more" ? overflow.length : 0;
-  const width = kind === "tray" || kind === "more" ? Math.min(TRAY_COLS, Math.max(gridCount, 3)) * TRAY_CELL + 16 : kind ? WIDTH[kind] : 240;
+  const gridWidth = Math.min(TRAY_COLS, Math.max(gridCount, 3)) * TRAY_CELL + 16;
+  const width = kind === "tray" ? Math.max(TRAY_MIN, gridWidth) : kind === "more" ? gridWidth : kind ? WIDTH[kind] : 240;
 
   // Measure the content, then let the core size and place the window.
   useLayoutEffect(() => {
@@ -129,7 +138,7 @@ export function DockMenuWindow() {
   const app = open?.appId ? (apps ?? []).find((a) => a.id === open.appId) : undefined;
 
   return (
-    <div className="dock-root h-full w-full" style={themeVars(theme) as CSSProperties} data-theme={theme.id} data-acrylic={acrylic} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+    <div className="dock-root h-full w-full" style={{ ...(themeVars(theme) as CSSProperties), ...dockUiVars }} data-theme={theme.id} data-acrylic={acrylic} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
       <div className="dock-sheet">
         <div ref={bodyRef} className="h-full overflow-y-auto overscroll-contain" style={{ maxHeight: maxH ?? undefined }}>
           <div key={openKey} className="p-[5px]" role="menu" aria-label={t("dock.label")}>
@@ -139,6 +148,9 @@ export function DockMenuWindow() {
             {kind === "app" && app && <AppMenu t={t} app={app} close={close} />}
             {kind === "app" && !app && <p className="px-2 py-1.5 text-[12.5px]" style={{ opacity: 0.65 }}>{t("app.gone")}</p>}
             {kind === "tray" && <TrayMenu t={t} items={tray} close={close} />}
+            {kind === "volume" && <VolumePanel t={t} />}
+            {kind === "weather" && <WeatherPanel t={t} />}
+            {kind === "stats" && <StatsPanel t={t} initial={open?.appId === "gpu" || open?.appId === "ram" ? open.appId : "cpu"} />}
             {kind === "more" && (
               <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(TRAY_COLS, Math.max(overflow.length, 3))}, ${TRAY_CELL}px)` }}>
                 {overflow.map((a) => (
@@ -196,10 +208,24 @@ function TrayMenu({ t, items, close }: { t: T; items: TrayItem[]; close: () => v
     const r = el.getBoundingClientRect();
     void invoke("dock_tray_click", { key: item.key, button, x: r.left + r.width / 2, y: r.top + r.height / 2 }).catch(() => undefined);
   };
-  if (!items.length) return <p className="px-2 py-1.5 text-[12.5px]" style={{ opacity: 0.65 }}>{t("tray.empty")}</p>;
+  const network = (
+    <div className="p-1 pb-1.5">
+      <NetworkSection t={t} />
+    </div>
+  );
+  if (!items.length)
+    return (
+      <div>
+        {network}
+        <Sep />
+        <p className="px-2 py-1.5 text-[12.5px]" style={{ opacity: 0.65 }}>{t("tray.empty")}</p>
+      </div>
+    );
   return (
     <div>
-      <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(TRAY_COLS, Math.max(items.length, 3))}, ${TRAY_CELL}px)` }}>
+      {network}
+      <Sep />
+      <div className="mx-auto grid w-fit" style={{ gridTemplateColumns: `repeat(${Math.min(TRAY_COLS, Math.max(items.length, 3))}, ${TRAY_CELL}px)` }}>
         {items.map((item) => (
           <button
             key={item.key}
@@ -373,7 +399,7 @@ function BarMenu({
   const position = (settings["dock.position"] || "bottom") as "left" | "bottom" | "right";
   const side = position !== "bottom";
   const layout = side ? "mac" : settings["dock.layout"] === "mac" ? "mac" : "bar";
-  const flag = (k: "dock.bulge" | "dock.magnify" | "dock.autohide") => (v: boolean) => set(k, v ? "1" : "0");
+  const flag = (k: "dock.bulge" | "dock.autohide") => (v: boolean) => set(k, v ? "1" : "0");
   return (
     <>
       <div className="flex items-baseline gap-2 px-2 pb-1.5 pt-1">
@@ -426,7 +452,18 @@ function BarMenu({
       <Choice numeric label={t("bar.maxApps")} value={String(maxApps) as (typeof MAX_APPS)[number]} onChange={(v) => set("dock.maxApps", v)} options={MAX_APPS.map((v) => ({ id: v, label: v === "0" ? t("bar.maxAll") : v }))} />
       <Sep />
       <SwitchRow label={t("dock.autohide")} on={settings["dock.autohide"] === "1"} onChange={flag("dock.autohide")} />
-      {layout === "mac" && <SwitchRow label={t("dock.magnify")} on={settings["dock.magnify"] !== "0"} onChange={flag("dock.magnify")} />}
+      <SwitchRow label={t("dock.showWeather")} on={settings["dock.weather"] !== "0"} onChange={(v) => set("dock.weather", v ? "1" : "0")} />
+      <Choice
+        label={t("dock.magnify")}
+        value={magnifyLevel(settings["dock.magnify"])}
+        onChange={(m) => set("dock.magnify", m === "off" ? "0" : m)}
+        options={[
+          { id: "off", label: t("dock.magOff") },
+          { id: "subtle", label: t("dock.magSubtle") },
+          { id: "normal", label: t("dock.magNormal") },
+          { id: "large", label: t("dock.magLarge") },
+        ]}
+      />
       <SwitchRow label={t("dock.bulge")} on={settings["dock.bulge"] !== "0"} onChange={flag("dock.bulge")} />
       <Sep />
       <MenuItem icon={<AppWindow size={13} />} label={t("bar.addApps")} onClick={openAdd} />
