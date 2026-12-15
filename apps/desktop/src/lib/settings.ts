@@ -30,6 +30,15 @@ export interface Settings {
   "island.power": string;
   "island.downloads": string;
   "island.notifications": string;
+  "island.devices": string;
+  "island.wifi": string;
+  "island.screenshots": string;
+  "island.trackChange": string;
+  "island.lyrics": string;
+  "island.game": string;
+  "island.helper": string;
+  "weather.units": string;
+  "dock.weather": string;
   autostart: string;
   lang: string;
   "perf.mode": string;
@@ -113,6 +122,15 @@ const DEFAULTS: Settings = {
   "island.power": "1",
   "island.downloads": "1",
   "island.notifications": "0",
+  "island.devices": "1",
+  "island.wifi": "1",
+  "island.screenshots": "1",
+  "island.trackChange": "1",
+  "island.lyrics": "",
+  "island.game": "auto",
+  "island.helper": "0",
+  "weather.units": "auto",
+  "dock.weather": "1",
   autostart: "1",
   lang: "auto",
   "perf.mode": "auto",

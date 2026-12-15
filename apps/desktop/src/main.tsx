@@ -20,6 +20,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "./lib/agents";
 import { startPerfMode } from "./lib/perf";
 import { useDocumentLang } from "./lib/i18n";
+import { sendIslandData, takeIslandData } from "./lib/handoff";
 
 /**
  * One bundle serves every window. Each Tauri window loads `index.html?window=<name>`;
@@ -61,6 +62,8 @@ function App() {
 // Hidden or minimised windows (menu, Home…) stop animating pets.
 if (isTauri()) {
   startPerfMode();
+  if (windowName === "pet") sendIslandData();
+  if (windowName === "island") takeIslandData();
   const win = getCurrentWindow();
   const check = () =>
     void win

@@ -502,13 +502,7 @@ pub async fn dock_icon(key: String) -> Option<String> {
         return hit;
     }
     let k = key.clone();
-    let icon = tauri::async_runtime::spawn_blocking(move || {
-        platform::init_sta();
-        platform::icon(&k)
-    })
-    .await
-    .ok()
-    .flatten();
+    let icon = on_shell_thread(move || platform::icon(&k)).await.flatten();
     if let Ok(mut c) = cache.lock() {
         if c.len() > 400 {
             c.clear();
@@ -579,6 +573,42 @@ pub fn icon_of(key: &str) -> Option<String> {
     platform::icon(key)
 }
 
+/// A file's thumbnail as a PNG data URL, at most `size` px.
+pub async fn thumbnail_of(path: String, size: i32) -> Option<String> {
+    on_shell_thread(move || platform::thumbnail(&path, size.clamp(32, 512))).await.flatten()
+}
+
+type ShellJob = Box<dyn FnOnce() + Send>;
+static SHELL: OnceLock<Mutex<std::sync::mpsc::Sender<ShellJob>>> = OnceLock::new();
+
+/// Run shell picture work (icons, thumbnails) on one long-lived STA thread.
+///
+/// Explorer's thumbnail and icon handlers expect a single-threaded COM
+/// apartment. The blocking pool's threads may already be multithreaded
+/// (Core Audio, WinRT radios), and there those handlers fail at random.
+pub async fn on_shell_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let tx = SHELL.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<ShellJob>();
+        let _ = std::thread::Builder::new().name("cloudy-shell".into()).spawn(move || {
+            platform::init_sta();
+            while let Ok(job) = rx.recv() {
+                job();
+            }
+        });
+        Mutex::new(tx)
+    });
+    let (done_tx, done_rx) = reply_channel();
+    let job: ShellJob = Box::new(move || {
+        let _ = done_tx.send(f());
+    });
+    tx.lock().ok()?.send(job).ok()?;
+    tauri::async_runtime::spawn_blocking(move || done_rx.recv().ok()).await.ok().flatten()
+}
+
+fn reply_channel<T>() -> (std::sync::mpsc::SyncSender<T>, std::sync::mpsc::Receiver<T>) {
+    std::sync::mpsc::sync_channel(1)
+}
+
 /// Initialise COM (STA) on the calling thread, for `icon_of`.
 pub fn init_sta() {
     platform::init_sta()
@@ -609,7 +639,7 @@ mod platform {
     use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
     use windows::Win32::UI::Shell::{
         IShellItem, IShellItemImageFactory, IShellLinkW, SHCreateItemFromParsingName, ShellExecuteW, ShellLink,
-        SIGDN_NORMALDISPLAY, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+        SIGDN_NORMALDISPLAY, SIIGBF, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
@@ -827,10 +857,19 @@ mod platform {
 
     /// Icon as a PNG data URL, from any parsing name (exe, lnk, shell:AppsFolder\AUMID).
     pub fn icon(key: &str) -> Option<String> {
+        image(key, 64, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+    }
+
+    /// A file's picture as Explorer draws it (a photo, a video frame, a PDF page), or its icon.
+    pub fn thumbnail(path: &str, size: i32) -> Option<String> {
+        image(path, size, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).or_else(|| image(path, size, SIIGBF_BIGGERSIZEOK))
+    }
+
+    fn image(key: &str, size: i32, flags: SIIGBF) -> Option<String> {
         // SAFETY: COM + GDI calls; every handle is released.
         unsafe {
             let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(key), None).ok()?;
-            let hbm = item.GetImage(SIZE { cx: 64, cy: 64 }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+            let hbm = item.GetImage(SIZE { cx: size, cy: size }, flags).ok()?;
             let mut bm = BITMAP::default();
             GetObjectW(HGDIOBJ(hbm.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut BITMAP as _));
             let (w, h) = (bm.bmWidth.max(1), bm.bmHeight.max(1));
@@ -1036,6 +1075,10 @@ mod platform {
     pub fn app_name(_: &RawWin) -> String {
         String::new()
     }
+    pub fn thumbnail(_: &str, _: i32) -> Option<String> {
+        None
+    }
+
     pub fn icon(_: &str) -> Option<String> {
         None
     }

@@ -26,6 +26,9 @@ mod pet_window;
 mod sensors;
 mod net;
 mod audio_out;
+mod system;
+mod island_popups;
+mod handoff;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -93,6 +96,15 @@ pub fn run() {
             net::net_wifi_disconnect,
             audio_out::audio_outputs,
             audio_out::audio_output_set,
+            system::system_state,
+            system::system_keep_awake,
+            system::system_set_dark,
+            system::system_open_app,
+            system::system_copy_files,
+            island_popups::island_devices,
+            shelf::shelf_thumbnail,
+            handoff::storage_handoff_put,
+            handoff::storage_handoff_take,
             clipboard::clipboard_list,
             clipboard::clipboard_copy,
             clipboard::clipboard_delete,
@@ -225,13 +237,13 @@ pub fn run() {
             backup::start(app.handle());
             account::start(app.handle());
             updates::start(app.handle());
-            if let Some(island) = app.get_webview_window(island::ISLAND_LABEL) {
-                island::place_notch(&island)?;
-            }
+            let island = island::create(app.handle()).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            island::place_notch(&island)?;
             build_tray(app)?;
             dock::setup(app.handle());
             island_sense::start(app.handle().clone());
             sensors::start(app.handle());
+            island_popups::start(app.handle().clone());
             island_hud::start(app.handle().clone());
 
             // Start with Windows (release builds only, so dev builds never register).

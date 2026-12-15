@@ -1,17 +1,18 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { BatteryCharging, BatteryFull, BatteryMedium, Camera, Check, Cpu, MemoryStick, Download, Mic, Sun, Timer, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Check, Cpu, MemoryStick, Timer } from "lucide-react";
 import { LivePet, usePetController, type ClassicLook, type PetKind } from "@cloudy/pet-rig";
 import { AgentMark } from "../components/AgentCards";
-import { useDockStats, useIcon, useMinuteClock } from "../dock/useDock";
+import { useDockStats, useMinuteClock } from "../dock/useDock";
 import { useSettings } from "../lib/settings";
 import { AGENT_LABEL, type AgentSession, type AgentSnapshot, type PetFocus } from "../lib/agents";
 import { formatClock, useRemaining, type FocusState } from "../lib/focus";
 import type { MediaState } from "../lib/media";
-import type { Flash, Hud } from "./live";
+import type { Popup } from "./popups";
+import { PopupView } from "./PopupViews";
 
 export type Activity =
-  | { kind: "flash"; flash: Flash }
+  | { kind: "popup"; popup: Popup }
   | { kind: "needs-you"; focus: PetFocus }
   | { kind: "focus"; state: FocusState }
   | { kind: "working"; focus: PetFocus; session: AgentSession | null }
@@ -19,13 +20,13 @@ export type Activity =
   | { kind: "music"; media: MediaState }
   | { kind: "none" };
 
-/** What the collapsed pill shows, most urgent first. A volume HUD beats everything. */
-export function pickActivity(snapshot: AgentSnapshot, focus: FocusState, media: MediaState, flash: Flash | null = null): Activity {
-  if (flash?.kind === "hud") return { kind: "flash", flash };
+/** What the collapsed pill shows, most urgent first. An urgent popup (volume HUD, mic) beats everything. */
+export function pickActivity(snapshot: AgentSnapshot, focus: FocusState, media: MediaState, popup: Popup | null = null): Activity {
+  if (popup && popup.priority === 2) return { kind: "popup", popup };
   const session = (f: PetFocus) => snapshot.sessions.find((s) => s.id === f.sessionId && s.agent === f.agent) ?? null;
   const needs = snapshot.focus.find((f) => f.status === "needs-you");
   if (needs) return { kind: "needs-you", focus: needs };
-  if (flash) return { kind: "flash", flash };
+  if (popup) return { kind: "popup", popup };
   if (focus.running) return { kind: "focus", state: focus };
   const done = snapshot.focus.find((f) => f.status === "done");
   if (done) return { kind: "done", focus: done, session: session(done) };
@@ -88,10 +89,18 @@ export interface PillPet {
   classic: ClassicLook | string;
 }
 
-export function LiveActivity({ activity, pet }: { activity: Activity; pet: PillPet | null }) {
+export interface PopupState {
+  until: number | null;
+  left: number;
+  paused: boolean;
+  onShelf: (paths: string[]) => void;
+  dismiss: () => void;
+}
+
+export function LiveActivity({ activity, pet, popup }: { activity: Activity; pet: PillPet | null; popup: PopupState }) {
   switch (activity.kind) {
-    case "flash":
-      return <FlashRow flash={activity.flash} />;
+    case "popup":
+      return <PopupView popup={activity.popup} until={popup.until} left={popup.left} paused={popup.paused} ctx={{ onShelf: popup.onShelf, dismiss: popup.dismiss }} />;
     case "needs-you":
       return (
         <Row>
@@ -237,90 +246,6 @@ function IdleRow({ pet }: { pet: PillPet | null }) {
           </span>
         </span>
       )}
-    </Row>
-  );
-}
-
-function FlashRow({ flash }: { flash: Flash }) {
-  switch (flash.kind) {
-    case "hud":
-      return <HudRow hud={flash.hud} />;
-    case "toast":
-      return <ToastRow app={flash.app} title={flash.title} body={flash.body} />;
-    case "download":
-      return (
-        <Row>
-          <Download size={15} className="shrink-0 text-[var(--island-accent)]" aria-hidden />
-          <span className="flex min-w-0 flex-col leading-[1.05]">
-            <span className="truncate">{flash.name}</span>
-            <span className="text-[0.62rem] font-medium text-[var(--island-muted)]">Downloaded · point here to grab it</span>
-          </span>
-        </Row>
-      );
-    case "power": {
-      const { plugged, percent } = flash.power;
-      const Icon = plugged ? (percent === 100 ? BatteryFull : BatteryCharging) : BatteryMedium;
-      return (
-        <Row>
-          <Icon size={16} className={`shrink-0 ${plugged ? "text-[#3ccf7a]" : "text-[var(--island-muted)]"}`} aria-hidden />
-          <span className="truncate">{plugged ? (percent === 100 ? "Fully charged" : "Charging") : "On battery"}</span>
-          {percent !== null && <span className="ml-auto tabular-nums">{percent}%</span>}
-        </Row>
-      );
-    }
-    case "privacy":
-      return (
-        <Row>
-          {flash.device === "camera" ? (
-            <Camera size={15} className="shrink-0 text-[#3ccf7a]" aria-hidden />
-          ) : (
-            <Mic size={15} className="shrink-0 text-[#ff9f0a]" aria-hidden />
-          )}
-          <span className="truncate">
-            {flash.app} is using your {flash.device === "camera" ? "camera" : "microphone"}
-          </span>
-        </Row>
-      );
-  }
-}
-
-function HudRow({ hud }: { hud: Hud }) {
-  const muted = hud.kind === "volume" && hud.muted;
-  const Icon = hud.kind === "brightness" ? Sun : muted || hud.value === 0 ? VolumeX : hud.value < 0.5 ? Volume1 : Volume2;
-  const pct = Math.round(hud.value * 100);
-  return (
-    <Row>
-      <Icon size={16} className="shrink-0" aria-hidden />
-      <span
-        role="meter"
-        aria-label={hud.kind === "brightness" ? "Brightness" : "Volume"}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={muted ? 0 : pct}
-        className="relative h-[5px] flex-1 overflow-hidden rounded-full bg-fg/15"
-      >
-        <motion.span
-          className="absolute inset-y-0 left-0 rounded-full"
-          style={{ background: muted ? "color-mix(in srgb, var(--island-text) 35%, transparent)" : "var(--island-text)" }}
-          initial={false}
-          animate={{ width: `${pct}%` }}
-          transition={{ type: "spring", stiffness: 700, damping: 45 }}
-        />
-      </span>
-      <span className="w-9 shrink-0 text-right tabular-nums">{muted ? "Muted" : pct}</span>
-    </Row>
-  );
-}
-
-function ToastRow({ app, title, body }: { app: string; title: string; body: string }) {
-  const icon = useIcon(`shell:AppsFolder\\${app}`);
-  return (
-    <Row>
-      {icon ? <img src={icon} alt="" className="h-[18px] w-[18px] shrink-0" draggable={false} /> : <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--island-accent)]" />}
-      <span className="flex min-w-0 flex-col leading-[1.05]">
-        <span className="truncate">{title}</span>
-        {body && <span className="truncate text-[0.62rem] font-medium text-[var(--island-muted)]">{body}</span>}
-      </span>
     </Row>
   );
 }

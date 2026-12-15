@@ -29,22 +29,6 @@
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu"
       },
       {
-        "label": "island",
-        "url": "index.html?window=island",
-        "title": "Cloudy island",
-        "width": 480,
-        "height": 340,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "shadow": false,
-        "focus": false,
-        "visible": false,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu"
-      },
-      {
         "label": "splash",
         "url": "index.html?window=splash",
         "title": "Cloudy",

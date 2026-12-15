@@ -85,3 +85,12 @@ mod tests {
         assert!(super::valid(here.join("no-such-file-xyz").to_str().unwrap()).is_err());
     }
 }
+
+/// A file's picture for the shelf and the screenshot popup (PNG data URL).
+#[tauri::command]
+pub async fn shelf_thumbnail(path: String, size: i32) -> Option<String> {
+    if path.is_empty() || path.len() > 1024 || !std::path::Path::new(&path).is_file() {
+        return None;
+    }
+    crate::dock::apps::thumbnail_of(path, size).await
+}

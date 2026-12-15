@@ -91,6 +91,12 @@ pub async fn net_wifi_disconnect() -> Result<WifiState, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// The connected Wi-Fi network's name and signal, for change popups.
+pub fn current() -> Option<(String, u8)> {
+    let s = platform::state(false);
+    s.connected.filter(|n| !n.ssid.is_empty()).map(|n| (n.ssid, n.signal))
+}
+
 #[cfg(windows)]
 mod platform {
     use super::{dedupe, WifiNetwork, WifiState};
@@ -307,4 +313,5 @@ pub(crate) mod tests {
         let _ = super::platform::state(false);
     }
 }
+
 

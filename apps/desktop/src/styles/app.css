@@ -147,6 +147,20 @@ html[data-acrylic="on"] .menu-frame {
   .island-eq { animation: none; transform: scaleY(0.6); }
 }
 
+/* Island loading placeholder: a soft sweep instead of a spinner. */
+.island-shimmer {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--island-text, #fff) 8%, transparent) 30%, color-mix(in srgb, var(--island-text, #fff) 16%, transparent) 50%, color-mix(in srgb, var(--island-text, #fff) 8%, transparent) 70%);
+  background-size: 300% 100%;
+  animation: island-shimmer 1.4s linear infinite;
+}
+@keyframes island-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -50% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-shimmer { animation: none; }
+}
+
 /* Cut-in speed lines streak across the band. */
 .cutin-line {
   animation: cutin-streak 0.6s linear infinite;
