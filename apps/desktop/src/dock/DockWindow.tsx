@@ -15,7 +15,7 @@ import { useDockApps, useDockStats, useNetGlyph, useOverlayCursor, usePrefersRed
 import { AppIcon } from "./AppIcon";
 import { ICON as MAG_ICON, LIFT as MAG_LIFT, Magnifier, PEAK, BAR_PEAK, readLevel } from "./magnify";
 import { StartSlot } from "./StartSlot";
-import { Clock, MusicPill, NetGlyph, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint } from "./Widgets";
+import { Clock, MusicPill, NetGlyph, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint, WeatherChip } from "./Widgets";
 import { boxToPhys, frameTransform, layoutBox, logicalSize, sideId, sideOf, toLogical, toPhys, uprightTransform, type Side } from "./orient";
 
 /** Gap between the bar and the bottom of the screen (CSS px). */
@@ -726,6 +726,11 @@ export function DockWindow() {
                   </motion.div>
                 )}
               </AnimatePresence>
+              {settings["dock.weather"] !== "0" && (
+                <div className="ms-1 flex shrink-0">
+                  <WeatherChip units={settings["weather.units"]} onOpen={(x, y) => openMenu("weather", x, y)} />
+                </div>
+              )}
               <div className="ms-1 flex shrink-0">
                 <StatPills stats={stats} colorful={colorfulStats} onStats={(tab, x, y) => openMenu("stats", x, y, tab)} onVolume={(x, y) => openMenu("volume", x, y)} />
               </div>

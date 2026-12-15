@@ -246,4 +246,11 @@ export const he: Record<StringKey, string> = {
   "dock.magSubtle": "עדין",
   "dock.magNormal": "רגיל",
   "dock.magLarge": "גדול",
+  "dock.showWeather": "מזג אוויר בסרגל",
+  "weather.change": "שינוי מקום",
+  "weather.credit": "מזג אוויר מ-Open-Meteo",
+  "weather.units": "יחידות",
+  "weather.chip": "מזג אוויר: {temp}, {label}",
+  "weather.setup": "הגדרת מזג אוויר",
+  "weather.short": "מזג אוויר",
 };

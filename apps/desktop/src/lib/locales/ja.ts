@@ -246,4 +246,11 @@ export const ja: Record<StringKey, string> = {
   "dock.magSubtle": "控えめ",
   "dock.magNormal": "標準",
   "dock.magLarge": "大きく",
+  "dock.showWeather": "ドックに天気を表示",
+  "weather.change": "場所を変更",
+  "weather.credit": "天気: Open-Meteo",
+  "weather.units": "単位",
+  "weather.chip": "天気: {temp}、{label}",
+  "weather.setup": "天気を設定",
+  "weather.short": "天気",
 };

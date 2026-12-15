@@ -246,4 +246,11 @@ export const zh: Record<StringKey, string> = {
   "dock.magSubtle": "轻微",
   "dock.magNormal": "标准",
   "dock.magLarge": "大",
+  "dock.showWeather": "在程序坞显示天气",
+  "weather.change": "更改地点",
+  "weather.credit": "天气数据来自 Open-Meteo",
+  "weather.units": "单位",
+  "weather.chip": "天气：{temp}，{label}",
+  "weather.setup": "设置天气",
+  "weather.short": "天气",
 };

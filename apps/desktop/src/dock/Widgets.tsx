@@ -4,6 +4,8 @@ import { Cable, ChevronUp, Cpu, Gpu, MemoryStick, Pause, Play, Search, SkipBack,
 import { isRtl, useLang, useT } from "../lib/i18n";
 import { useLivePosition, type MediaCommand, type MediaState } from "../lib/media";
 import { useMinuteClock, type DockStats } from "./useDock";
+import { WeatherGlyph } from "../components/weather/WeatherGlyph";
+import { dayPart, describe, temp, unitFor, useWeather } from "../lib/weather";
 
 // ------------------------------------------------------------------ search
 
@@ -251,6 +253,41 @@ export function NetGlyph({ wifi, label, onOpen }: { wifi: { on: boolean; signal:
     </button>
   );
 }
+
+// ------------------------------------------------------------------ weather
+
+/** Weather on the bar: a little live icon and the temperature; opens the weather popover. */
+export const WeatherChip = memo(function WeatherChip({ units, onOpen }: { units: string; onOpen: OpenAt }) {
+  const t = useT();
+  const w = useWeather();
+  const [hover, setHover] = useState(false);
+  const f = w.forecast;
+  const info = f ? describe(f.current.code) : null;
+  const unit = unitFor(units);
+  const label = f && info ? t("weather.chip", { temp: `${temp(f.current.temp, unit)}°`, label: info.label }) : t("weather.setup");
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={label}
+      title={f ? `${f.place.name} · ${info!.label}` : t("weather.setup")}
+      data-own-menu
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      onClick={(e) => onOpen(...centre(e))}
+      className="dock-well flex h-9 shrink-0 items-center gap-1.5 ps-2 pe-2.5 outline-none transition-[filter,transform] duration-150 hover:brightness-[0.97] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
+    >
+      {w.status === "loading" && !f ? (
+        <span className="dock-skeleton inline-block h-5 w-10" />
+      ) : (
+        <>
+          <WeatherGlyph sky={info?.sky ?? "partly"} night={f ? dayPart(f) === "night" : false} size={22} animated={hover} />
+          <span className="dock-num text-[12px] font-semibold">{f ? `${temp(f.current.temp, unit)}°` : t("weather.short")}</span>
+        </>
+      )}
+    </button>
+  );
+});
 
 // ------------------------------------------------------------------- clock
 

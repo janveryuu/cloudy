@@ -246,4 +246,11 @@ export const ko: Record<StringKey, string> = {
   "dock.magSubtle": "약하게",
   "dock.magNormal": "보통",
   "dock.magLarge": "크게",
+  "dock.showWeather": "독에 날씨 표시",
+  "weather.change": "위치 변경",
+  "weather.credit": "날씨 제공: Open-Meteo",
+  "weather.units": "단위",
+  "weather.chip": "날씨: {temp}, {label}",
+  "weather.setup": "날씨 설정",
+  "weather.short": "날씨",
 };

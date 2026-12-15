@@ -246,4 +246,11 @@ export const ar: Record<StringKey, string> = {
   "dock.magSubtle": "خفيف",
   "dock.magNormal": "عادي",
   "dock.magLarge": "كبير",
+  "dock.showWeather": "الطقس على الشريط",
+  "weather.change": "تغيير المكان",
+  "weather.credit": "الطقس من Open-Meteo",
+  "weather.units": "الوحدات",
+  "weather.chip": "الطقس: {temp}، {label}",
+  "weather.setup": "إعداد الطقس",
+  "weather.short": "الطقس",
 };

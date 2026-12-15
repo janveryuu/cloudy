@@ -30,6 +30,7 @@ mod system;
 mod island_popups;
 mod handoff;
 mod lyrics;
+mod weather;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -107,6 +108,10 @@ pub fn run() {
             handoff::storage_handoff_put,
             handoff::storage_handoff_take,
             lyrics::lyrics_get,
+            weather::weather_get,
+            weather::weather_search,
+            weather::weather_set_place,
+            weather::weather_locate,
             clipboard::clipboard_list,
             clipboard::clipboard_copy,
             clipboard::clipboard_delete,

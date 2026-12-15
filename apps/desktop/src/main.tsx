@@ -14,6 +14,7 @@ import { LauncherWindow } from "./dock/LauncherWindow";
 import { DockMenuWindow } from "./dock/DockMenuWindow";
 import { MiniPlayerWindow } from "./dock/MiniPlayerWindow";
 import { GenieWindow } from "./dock/GenieWindow";
+import { WeatherLab } from "./windows/WeatherLab";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 import { setLoopsPaused } from "@cloudy/pet-rig";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -54,6 +55,8 @@ function App() {
       return <MiniPlayerWindow />;
     case "genie":
       return <GenieWindow />;
+    case "wxlab":
+      return import.meta.env.DEV ? <WeatherLab /> : null;
     default:
       return <PetLab />;
   }

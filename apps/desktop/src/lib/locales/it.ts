@@ -246,4 +246,11 @@ export const it: Record<StringKey, string> = {
   "dock.magSubtle": "Leggero",
   "dock.magNormal": "Normale",
   "dock.magLarge": "Grande",
+  "dock.showWeather": "Meteo nel dock",
+  "weather.change": "Cambia luogo",
+  "weather.credit": "Meteo di Open-Meteo",
+  "weather.units": "Unità",
+  "weather.chip": "Meteo: {temp}, {label}",
+  "weather.setup": "Imposta il meteo",
+  "weather.short": "Meteo",
 };

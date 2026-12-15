@@ -246,4 +246,11 @@ export const fil: Record<StringKey, string> = {
   "dock.magSubtle": "Bahagya",
   "dock.magNormal": "Karaniwan",
   "dock.magLarge": "Malaki",
+  "dock.showWeather": "Panahon sa dock",
+  "weather.change": "Palitan ang lugar",
+  "weather.credit": "Panahon mula sa Open-Meteo",
+  "weather.units": "Yunit",
+  "weather.chip": "Panahon: {temp}, {label}",
+  "weather.setup": "I-set up ang panahon",
+  "weather.short": "Panahon",
 };

@@ -10,6 +10,7 @@ import { MediaPage } from "../island/MediaPage";
 import { PermissionPage, usePermissions } from "../island/PermissionPage";
 import { MixerPage } from "../island/MixerPage";
 import { ControlsPage } from "../island/ControlsPage";
+import { WeatherPage } from "../island/WeatherPage";
 import { inQuietHours, POPUP_SIZE } from "../island/popups";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
@@ -24,7 +25,7 @@ import { useSettings } from "../lib/settings";
 import { resolveLook, skinVars } from "../island/skins";
 import { SettingsPage } from "../island/SettingsPage";
 import { useLiveGlass } from "../island/useLiveGlass";
-import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, Settings2, SlidersHorizontal, StickyNote, Timer, ToggleRight, type LucideIcon } from "lucide-react";
+import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, Settings2, SlidersHorizontal, StickyNote, Timer, ToggleRight, CloudSun, type LucideIcon } from "lucide-react";
 
 type Mode = "notch" | "floating";
 
@@ -41,7 +42,7 @@ const PAGE_W: Partial<Record<string, number>> = { media: 620 };
 const OPEN_W = 500;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, controls: 282, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, settings: 236, ask: 170 };
+const PAGE_H: Record<string, number> = { clock: 150, controls: 282, weather: 286, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, settings: 236, ask: 170 };
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
 const CLOSE_DELAY = 380;
@@ -51,10 +52,10 @@ const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9
 /** Tight follow while the notch is being stretched by hand. */
 const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
 
-const PAGES = ["clock", "media", "controls", "calendar", "focus", "agents", "notes", "clipboard", "shelf", "mixer", "settings"] as const;
+const PAGES = ["clock", "media", "weather", "controls", "calendar", "focus", "agents", "notes", "clipboard", "shelf", "mixer", "settings"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", controls: "Quick controls", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer", settings: "Island settings" };
-const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, controls: ToggleRight, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal, settings: Settings2 };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", controls: "Quick controls", weather: "Weather", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer", settings: "Island settings" };
+const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, controls: ToggleRight, weather: CloudSun, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal, settings: Settings2 };
 
 interface DragPayload {
   stretch: number;
@@ -471,6 +472,7 @@ export function IslandWindow() {
                       <PermissionPage request={asking} queued={permissions.length} />
                     ) : (
                       <>
+                    {current === "weather" && <WeatherPage units={settings["weather.units"]} />}
                     {current === "controls" && (
                       <ControlsPage
                         settings={settings}

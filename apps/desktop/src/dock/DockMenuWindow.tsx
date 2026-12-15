@@ -18,6 +18,7 @@ import { readLevel as magnifyLevel } from "./magnify";
 import { VolumePanel } from "./panels/VolumePanel";
 import { StatsPanel } from "./panels/StatsPanel";
 import { NetworkSection } from "./panels/NetworkSection";
+import { WeatherPanel } from "./panels/WeatherPanel";
 
 type T = (k: StringKey, v?: Record<string, string | number>) => string;
 type Kind = "bar" | "start" | "app" | "tray" | "more" | "add" | "calendar" | "volume" | "stats" | "weather";
@@ -148,6 +149,7 @@ export function DockMenuWindow() {
             {kind === "app" && !app && <p className="px-2 py-1.5 text-[12.5px]" style={{ opacity: 0.65 }}>{t("app.gone")}</p>}
             {kind === "tray" && <TrayMenu t={t} items={tray} close={close} />}
             {kind === "volume" && <VolumePanel t={t} />}
+            {kind === "weather" && <WeatherPanel t={t} />}
             {kind === "stats" && <StatsPanel t={t} initial={open?.appId === "gpu" || open?.appId === "ram" ? open.appId : "cpu"} />}
             {kind === "more" && (
               <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(TRAY_COLS, Math.max(overflow.length, 3))}, ${TRAY_CELL}px)` }}>
@@ -450,6 +452,7 @@ function BarMenu({
       <Choice numeric label={t("bar.maxApps")} value={String(maxApps) as (typeof MAX_APPS)[number]} onChange={(v) => set("dock.maxApps", v)} options={MAX_APPS.map((v) => ({ id: v, label: v === "0" ? t("bar.maxAll") : v }))} />
       <Sep />
       <SwitchRow label={t("dock.autohide")} on={settings["dock.autohide"] === "1"} onChange={flag("dock.autohide")} />
+      <SwitchRow label={t("dock.showWeather")} on={settings["dock.weather"] !== "0"} onChange={(v) => set("dock.weather", v ? "1" : "0")} />
       <Choice
         label={t("dock.magnify")}
         value={magnifyLevel(settings["dock.magnify"])}

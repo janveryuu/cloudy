@@ -10,6 +10,8 @@ import { formatClock, useRemaining, type FocusState } from "../lib/focus";
 import type { MediaState } from "../lib/media";
 import type { Popup } from "./popups";
 import { PopupView } from "./PopupViews";
+import { WeatherGlyph } from "../components/weather/WeatherGlyph";
+import { dayPart, describe, temp, unitFor, useWeather } from "../lib/weather";
 
 export type Activity =
   | { kind: "popup"; popup: Popup }
@@ -254,6 +256,9 @@ function IdleRow({ pet }: { pet: PillPet | null }) {
   // The full bar shows its own clock and stats; the icons-only dock leaves them to the island.
   const iconsOnly = settings["dock.layout"] === "mac" || (settings["dock.position"] ?? "bottom") !== "bottom";
   const showStats = settings["dock.enabled"] === "1" && iconsOnly && stats;
+  const w = useWeather();
+  const f = w.forecast;
+  const weather = f ? { sky: describe(f.current.code).sky, label: describe(f.current.code).label, night: dayPart(f) === "night", temp: `${temp(f.current.temp, unitFor(settings["weather.units"]))}°` } : null;
   return (
     <Row>
       {pet && (
@@ -264,8 +269,14 @@ function IdleRow({ pet }: { pet: PillPet | null }) {
       <span className="truncate tabular-nums">
         <span className="text-[var(--island-muted)]">{day}</span> {time}
       </span>
+      {weather && (
+        <span className={`${showStats ? "" : "ml-auto"} flex shrink-0 items-center gap-1 tabular-nums`} aria-label={`${weather.label}, ${weather.temp}`}>
+          <WeatherGlyph sky={weather.sky} night={weather.night} size={17} />
+          {weather.temp}
+        </span>
+      )}
       {showStats && (
-        <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums text-[var(--island-muted)]" aria-label={`CPU ${stats.cpu}%, memory ${stats.ram}%`}>
+        <span className={`${weather ? "" : "ml-auto"} flex shrink-0 items-center gap-2 tabular-nums text-[var(--island-muted)]`} aria-label={`CPU ${stats.cpu}%, memory ${stats.ram}%`}>
           <span className="flex items-center gap-0.5">
             <Cpu size={11} aria-hidden />
             {stats.cpu}%

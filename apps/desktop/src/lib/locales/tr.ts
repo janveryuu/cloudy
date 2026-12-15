@@ -246,4 +246,11 @@ export const tr: Record<StringKey, string> = {
   "dock.magSubtle": "Hafif",
   "dock.magNormal": "Normal",
   "dock.magLarge": "Büyük",
+  "dock.showWeather": "Dock'ta hava durumu",
+  "weather.change": "Yeri değiştir",
+  "weather.credit": "Hava durumu: Open-Meteo",
+  "weather.units": "Birimler",
+  "weather.chip": "Hava: {temp}, {label}",
+  "weather.setup": "Hava durumunu ayarla",
+  "weather.short": "Hava",
 };

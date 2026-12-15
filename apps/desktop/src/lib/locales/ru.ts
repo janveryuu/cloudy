@@ -246,4 +246,11 @@ export const ru: Record<StringKey, string> = {
   "dock.magSubtle": "Слабое",
   "dock.magNormal": "Обычное",
   "dock.magLarge": "Сильное",
+  "dock.showWeather": "Погода в доке",
+  "weather.change": "Сменить место",
+  "weather.credit": "Погода от Open-Meteo",
+  "weather.units": "Единицы",
+  "weather.chip": "Погода: {temp}, {label}",
+  "weather.setup": "Настроить погоду",
+  "weather.short": "Погода",
 };

@@ -264,6 +264,13 @@ const en = {
   "dock.magSubtle": "Subtle",
   "dock.magNormal": "Normal",
   "dock.magLarge": "Large",
+  "dock.showWeather": "Weather on the dock",
+  "weather.change": "Change place",
+  "weather.credit": "Weather by Open-Meteo",
+  "weather.units": "Units",
+  "weather.chip": "Weather: {temp}, {label}",
+  "weather.setup": "Set up weather",
+  "weather.short": "Weather",
 };
 
 export type StringKey = keyof typeof en;
