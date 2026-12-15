@@ -46,7 +46,7 @@ const PAGE_W: Partial<Record<string, number>> = { media: 620 };
 const OPEN_W = 500;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, controls: 282, weather: 286, game: 236, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, settings: 236, ask: 170 };
+const PAGE_H: Record<string, number> = { clock: 150, controls: 282, weather: 286, game: 236, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 204, mixer: 190, settings: 236, ask: 170 };
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
 const CLOSE_DELAY = 380;
@@ -434,10 +434,12 @@ export function IslandWindow() {
         },
         close: () => setOpen(false),
         show,
+        shelf: addToShelf,
+        clearShelf: shelf.clear,
         mock: (m: Partial<typeof realMedia> | null) => setMockMedia(m ? { ...realMedia, available: true, playing: true, sampledAt: Date.now(), ...m } : null),
       },
     });
-  }, [show, realMedia]);
+  }, [show, realMedia, addToShelf, shelf.clear]);
 
   return (
     <div className="relative h-full w-full select-none" style={{ width: WINDOW_W, ...skinVars(skin, material) }}>
@@ -537,7 +539,16 @@ export function IslandWindow() {
                     {current === "agents" && <AgentsPage snapshot={snapshot} />}
                     {current === "notes" && <NotesPage />}
                     {current === "clipboard" && <ClipboardPage />}
-                    {current === "shelf" && <ShelfPage shelf={shelf} dropping={dropping} />}
+                    {current === "shelf" && (
+                      <ShelfPage
+                        shelf={shelf}
+                        dropping={dropping}
+                        view={settings["island.shelfView"]}
+                        setView={(v) => setSetting("island.shelfView", v)}
+                        expire={settings["island.shelfExpire"]}
+                        setExpire={(v) => setSetting("island.shelfExpire", v)}
+                      />
+                    )}
                     {current === "mixer" && <MixerPage />}
                     {current === "settings" && (
                       <SettingsPage

@@ -19,6 +19,70 @@ pub fn shelf_check(paths: Vec<String>) -> Vec<bool> {
     paths.iter().take(64).map(|p| valid(p).is_ok()).collect()
 }
 
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileInfo {
+    pub exists: bool,
+    pub dir: bool,
+    /// Bytes (folders: 0).
+    pub size: u64,
+}
+
+/// Size and kind of each shelf path (for the tile labels).
+#[tauri::command(async)]
+pub fn shelf_info(paths: Vec<String>) -> Vec<FileInfo> {
+    paths
+        .iter()
+        .take(64)
+        .map(|p| match std::fs::metadata(p) {
+            Ok(m) if Path::new(p).is_absolute() => FileInfo { exists: true, dir: m.is_dir(), size: if m.is_dir() { 0 } else { m.len() } },
+            _ => FileInfo { exists: false, dir: false, size: 0 },
+        })
+        .collect()
+}
+
+/// A name for a new zip that doesn't clash: "Shelf 2026-12-16.zip", then " (2)"...
+pub fn zip_name(dir: &Path, stem: &str) -> std::path::PathBuf {
+    let first = dir.join(format!("{stem}.zip"));
+    if !first.exists() {
+        return first;
+    }
+    (2..1000).map(|n| dir.join(format!("{stem} ({n}).zip"))).find(|p| !p.exists()).unwrap_or(first)
+}
+
+/// Zip shelf items into one file beside the first, with Windows' own tar.
+#[tauri::command(async)]
+pub fn shelf_zip(paths: Vec<String>) -> Result<String, String> {
+    let paths: Vec<&Path> = paths.iter().take(64).map(|p| Path::new(p.as_str())).filter(|p| p.is_absolute() && p.exists()).collect();
+    let first = paths.first().ok_or("Those files were moved or deleted.")?;
+    let dir = first.parent().ok_or("That file has no folder.")?;
+    let stem = if paths.len() == 1 {
+        first.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Shelf".into())
+    } else {
+        format!("Shelf {}", chrono::Local::now().format("%Y-%m-%d"))
+    };
+    let out = zip_name(dir, &stem);
+    // tar -a picks zip from the extension; -C keeps paths relative to each item's folder.
+    let mut cmd = std::process::Command::new("tar.exe");
+    cmd.arg("-a").arg("-c").arg("-f").arg(&out);
+    for p in &paths {
+        let (Some(parent), Some(name)) = (p.parent(), p.file_name()) else { continue };
+        cmd.arg("-C").arg(parent).arg(name);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let ok = cmd.status().map(|s| s.success()).unwrap_or(false);
+    if ok && out.exists() {
+        Ok(out.to_string_lossy().into_owned())
+    } else {
+        let _ = std::fs::remove_file(&out);
+        Err("Couldn't make the zip. Is the folder read-only?".into())
+    }
+}
+
 #[tauri::command(async)]
 pub fn shelf_open(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -75,6 +139,15 @@ mod platform {
     pub fn drag(_: isize, _: &[String]) {}
 }
 
+/// A file's picture for the shelf and the screenshot popup (PNG data URL).
+#[tauri::command]
+pub async fn shelf_thumbnail(path: String, size: i32) -> Option<String> {
+    if path.is_empty() || path.len() > 1024 || !std::path::Path::new(&path).is_file() {
+        return None;
+    }
+    crate::dock::apps::thumbnail_of(path, size).await
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -84,13 +157,20 @@ mod tests {
         assert!(super::valid("relative/file.txt").is_err());
         assert!(super::valid(here.join("no-such-file-xyz").to_str().unwrap()).is_err());
     }
-}
-
-/// A file's picture for the shelf and the screenshot popup (PNG data URL).
-#[tauri::command]
-pub async fn shelf_thumbnail(path: String, size: i32) -> Option<String> {
-    if path.is_empty() || path.len() > 1024 || !std::path::Path::new(&path).is_file() {
-        return None;
+    #[test]
+    fn zip_names_never_clash() {
+        let dir = std::env::temp_dir().join(format!("cloudy-zip-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::zip_name(&dir, "Shelf"), dir.join("Shelf.zip"));
+        std::fs::write(dir.join("Shelf.zip"), b"x").unwrap();
+        assert_eq!(super::zip_name(&dir, "Shelf"), dir.join("Shelf (2).zip"));
+        let a = dir.join("a.txt");
+        std::fs::write(&a, b"hello").unwrap();
+        let out = super::shelf_zip(vec![a.to_string_lossy().into_owned()]).unwrap();
+        assert!(out.ends_with("a.zip") && std::fs::metadata(&out).unwrap().len() > 0);
+        let info = super::shelf_info(vec![a.to_string_lossy().into_owned(), "C:/nope/x".into()]);
+        assert_eq!(info[0].size, 5);
+        assert!(!info[1].exists);
+        let _ = std::fs::remove_dir_all(&dir);
     }
-    crate::dock::apps::thumbnail_of(path, size).await
 }

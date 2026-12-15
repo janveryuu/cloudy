@@ -39,6 +39,8 @@ export interface Settings {
   "island.helper": string;
   "weather.units": string;
   "dock.weather": string;
+  "island.shelfExpire": string;
+  "island.shelfView": string;
   autostart: string;
   lang: string;
   "perf.mode": string;
@@ -131,6 +133,8 @@ const DEFAULTS: Settings = {
   "island.helper": "0",
   "weather.units": "auto",
   "dock.weather": "1",
+  "island.shelfExpire": "never",
+  "island.shelfView": "grid",
   autostart: "1",
   lang: "auto",
   "perf.mode": "auto",

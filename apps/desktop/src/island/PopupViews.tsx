@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { motion } from "motion/react";
 import {
@@ -482,25 +482,35 @@ export function dragOut(e: ReactPointerEvent, paths: string[]) {
   el.addEventListener("pointerup", stop);
 }
 
-const thumbCache = new Map<string, string | null>();
+/** Pictures only: a miss is never remembered, so a slow first look gets another go. */
+const thumbCache = new Map<string, string>();
 
-/** A file's picture (cached); undefined while loading. */
+/** A file's picture (cached); undefined while loading, null when it has none. */
 export function useThumbnail(path: string, size: number): string | null | undefined {
   const key = `${size}:${path}`;
-  const [thumb, setThumb] = useState<string | null | undefined>(() => thumbCache.get(key));
-  const alive = useRef(true);
+  const [state, setState] = useState<{ key: string; value: string | null } | null>(null);
   useEffect(() => {
-    alive.current = true;
-    if (thumbCache.has(key)) return;
-    void invoke<string | null>("shelf_thumbnail", { path, size })
-      .catch(() => null)
-      .then((v) => {
-        thumbCache.set(key, v);
-        if (alive.current) setThumb(v);
-      });
+    if (!path || thumbCache.has(key)) return;
+    let alive = true;
+    let tries = 0;
+    const load = () =>
+      void invoke<string | null>("shelf_thumbnail", { path, size })
+        .catch(() => null)
+        .then((v) => {
+          if (!alive) return;
+          if (v) {
+            thumbCache.set(key, v);
+            setState({ key, value: v });
+          } else if (++tries < 2) {
+            window.setTimeout(load, 1200);
+          } else {
+            setState({ key, value: null });
+          }
+        });
+    load();
     return () => {
-      alive.current = false;
+      alive = false;
     };
   }, [key, path, size]);
-  return thumbCache.get(key) ?? thumb;
+  return thumbCache.get(key) ?? (state?.key === key ? state.value : undefined);
 }

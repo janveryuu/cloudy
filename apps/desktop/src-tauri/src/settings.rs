@@ -41,6 +41,8 @@ pub const KEYS: &[(&str, &str)] = &[
     ("island.helper", "0"),
     ("weather.units", "auto"),
     ("dock.weather", "1"),
+    ("island.shelfExpire", "never"),
+    ("island.shelfView", "grid"),
     ("autostart", "1"),
     ("lang", "auto"),
     ("perf.mode", "auto"),
@@ -186,6 +188,8 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "island.lyrics" => Some(&["", "0", "1"]),
         "island.game" => Some(&["auto", "on", "off"]),
         "weather.units" => Some(&["auto", "c", "f"]),
+        "island.shelfExpire" => Some(&["never", "1d", "7d"]),
+        "island.shelfView" => Some(&["grid", "pile"]),
         "island.color" => Some(&[
             "auto", "dock", "onyx", "obsidian", "graphite", "porcelain", "oat", "midnight", "cobalt", "amethyst", "teal", "lagoon", "rose",
             "tangerine", "plum", "sage",

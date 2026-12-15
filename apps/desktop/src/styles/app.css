@@ -202,3 +202,11 @@ html[data-acrylic="on"] .menu-frame {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--island-text) 25%, transparent) transparent;
 }
+
+/* Wheel-scrolled strips: no bar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

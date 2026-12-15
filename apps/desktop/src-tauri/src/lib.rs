@@ -107,6 +107,8 @@ pub fn run() {
             system::system_copy_files,
             island_popups::island_devices,
             shelf::shelf_thumbnail,
+            shelf::shelf_info,
+            shelf::shelf_zip,
             handoff::storage_handoff_put,
             handoff::storage_handoff_take,
             lyrics::lyrics_get,

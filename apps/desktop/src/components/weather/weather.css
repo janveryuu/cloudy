@@ -107,10 +107,3 @@
   }
 }
 
-/* Wheel-scrolled strips: no bar. */
-.no-scrollbar {
-  scrollbar-width: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
