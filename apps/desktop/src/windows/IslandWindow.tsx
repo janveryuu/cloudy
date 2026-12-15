@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
-import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { AgentsPage } from "../island/AgentsPage";
 import { ClockPage } from "../island/ClockPage";
@@ -18,10 +17,11 @@ import { LiveActivity, pickActivity } from "../island/LiveActivity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
 import { useMedia } from "../lib/media";
-import { useSettings, type IslandColor } from "../lib/settings";
-import { ISLAND_MATERIALS, ISLAND_SKINS, resolveLook, skinVars } from "../island/skins";
+import { useSettings } from "../lib/settings";
+import { resolveLook, skinVars } from "../island/skins";
+import { SettingsPage } from "../island/SettingsPage";
 import { useLiveGlass } from "../island/useLiveGlass";
-import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
+import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, Settings2, SlidersHorizontal, StickyNote, Timer, type LucideIcon } from "lucide-react";
 
 type Mode = "notch" | "floating";
 
@@ -34,7 +34,7 @@ const SIZE = {
 const OPEN_W = 460;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, ask: 170 };
+const PAGE_H: Record<string, number> = { clock: 150, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, settings: 236, ask: 170 };
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
 const CLOSE_DELAY = 380;
@@ -44,10 +44,10 @@ const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9
 /** Tight follow while the notch is being stretched by hand. */
 const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
 
-const PAGES = ["clock", "calendar", "media", "focus", "agents", "notes", "clipboard", "shelf", "mixer"] as const;
+const PAGES = ["clock", "calendar", "media", "focus", "agents", "notes", "clipboard", "shelf", "mixer", "settings"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer" };
-const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer", settings: "Island settings" };
+const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal, settings: Settings2 };
 
 interface DragPayload {
   stretch: number;
@@ -82,7 +82,6 @@ export function IslandWindow() {
   const [dir, setDir] = useState(1);
   const shapeRef = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; y: number } | null>(null);
-  const menuOpen = useRef(false);
   const wheelLock = useRef(0);
   const askingRef = useRef(false);
   const hoverOpen = useRef<() => void>(() => undefined);
@@ -155,7 +154,7 @@ export function IslandWindow() {
     let openTimer = 0;
     let closeTimer = 0;
     const un = getCurrentWebviewWindow().listen<CursorPayload>("overlay://cursor", ({ payload }) => {
-      if (hidden || dragging || menuOpen.current) return;
+      if (hidden || dragging) return;
       if (payload.inside) {
         window.clearTimeout(closeTimer);
         closeTimer = 0;
@@ -255,6 +254,12 @@ export function IslandWindow() {
 
   const onWheel = (e: WheelEvent) => {
     if (!open) return;
+    // A list that can still scroll this way takes the wheel; at its end the wheel moves on.
+    const box = (e.target as HTMLElement).closest<HTMLElement>("[data-scroll]");
+    if (box && (e.deltaY > 0 ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : box.scrollTop > 0)) {
+      wheelLock.current = e.timeStamp + 320;
+      return;
+    }
     const now = e.timeStamp;
     if (now < wheelLock.current || Math.abs(e.deltaY) < 8) return;
     wheelLock.current = now + 320;
@@ -266,62 +271,20 @@ export function IslandWindow() {
     setPage((p) => (p + step + PAGES.length) % PAGES.length);
   };
 
-  const onContextMenu = async (e: MouseEvent) => {
+  // Right-click: open the island on its own settings page.
+  const onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
-    menuOpen.current = true;
-    try {
-      const menu = await Menu.new({
-        items: [
-          {
-            id: "hide",
-            text: "Hide for now",
-            // The top edge swallows it: hiding always tucks it into the notch.
-            action: () => {
-              setOpen(false);
-              setHidden(true);
-              if (mode === "floating") void dock();
-            },
-          },
-          ...(mode === "floating"
-            ? [{ id: "dock", text: "Back to the notch", action: () => void dock() }]
-            : []),
-          {
-            text: "Look",
-            items: [
-              ...[
-                { id: "auto", label: "Auto (light or dark)" },
-                { id: "dock", label: "Match the dock" },
-              ].map((c) => ({
-                id: `color-${c.id}`,
-                text: c.label,
-                checked: settings["island.color"] === c.id,
-                action: () => setSetting("island.color", c.id as IslandColor),
-              })),
-              { item: "Separator" as const },
-              ...ISLAND_SKINS.map((c) => ({
-                id: `color-${c.id}`,
-                text: c.label,
-                checked: settings["island.color"] === c.id,
-                action: () => setSetting("island.color", c.id),
-              })),
-              { item: "Separator" as const },
-              ...ISLAND_MATERIALS.map((m) => ({
-                id: `material-${m.id}`,
-                text: m.label,
-                checked: settings["island.material"] === m.id,
-                action: () => setSetting("island.material", m.id),
-              })),
-            ],
-          },
-          { id: "settings", text: "Settings", action: () => void invoke("open_window", { label: "lab" }) },
-          { item: "Separator" as const },
-          { id: "quit", text: "Quit Cloudy", action: () => void invoke("app_quit") },
-        ],
-      });
-      await menu.popup();
-    } finally {
-      menuOpen.current = false;
-    }
+    setHidden(false);
+    setDir(1);
+    setPage(PAGES.indexOf("settings"));
+    setOpen(true);
+  };
+
+  const hideIsland = () => {
+    setOpen(false);
+    setHidden(true);
+    // The top edge swallows it: hiding always tucks it into the notch.
+    if (mode === "floating") void dock();
   };
 
   const dock = async () => {
@@ -409,6 +372,17 @@ export function IslandWindow() {
                     {current === "clipboard" && <ClipboardPage />}
                     {current === "shelf" && <ShelfPage shelf={shelf} dropping={dropping} />}
                     {current === "mixer" && <MixerPage />}
+                    {current === "settings" && (
+                      <SettingsPage
+                        settings={settings}
+                        set={setSetting}
+                        floating={mode === "floating"}
+                        onHide={hideIsland}
+                        onDock={() => void dock()}
+                        onAllSettings={() => void invoke("open_window", { label: "lab" })}
+                        onQuit={() => void invoke("app_quit")}
+                      />
+                    )}
                       </>
                     )}
                   </motion.div>
