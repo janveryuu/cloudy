@@ -11,6 +11,8 @@ import { PermissionPage, usePermissions } from "../island/PermissionPage";
 import { MixerPage } from "../island/MixerPage";
 import { ControlsPage } from "../island/ControlsPage";
 import { WeatherPage } from "../island/WeatherPage";
+import { GameHud, GamePage } from "../island/GamePage";
+import { useGameMode } from "../lib/gamemode";
 import { inQuietHours, POPUP_SIZE } from "../island/popups";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
@@ -25,7 +27,7 @@ import { useSettings } from "../lib/settings";
 import { resolveLook, skinVars } from "../island/skins";
 import { SettingsPage } from "../island/SettingsPage";
 import { useLiveGlass } from "../island/useLiveGlass";
-import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, Settings2, SlidersHorizontal, StickyNote, Timer, ToggleRight, CloudSun, type LucideIcon } from "lucide-react";
+import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, Settings2, SlidersHorizontal, StickyNote, Timer, ToggleRight, CloudSun, Gamepad2, type LucideIcon } from "lucide-react";
 
 type Mode = "notch" | "floating";
 
@@ -34,6 +36,8 @@ const SIZE = {
   bump: { w: 72, h: 7 },
   idle: { w: 180, h: 32 },
   live: { w: 250, h: 34 },
+  /** Game mode HUD. */
+  hud: { w: 380, h: 34 },
   /** Now playing with a lyric line. */
   lyric: { w: 420, h: 36 },
 };
@@ -42,7 +46,7 @@ const PAGE_W: Partial<Record<string, number>> = { media: 620 };
 const OPEN_W = 500;
 const SHELF_H = 30;
 /** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, controls: 282, weather: 286, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, settings: 236, ask: 170 };
+const PAGE_H: Record<string, number> = { clock: 150, controls: 282, weather: 286, game: 236, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 170, mixer: 190, settings: 236, ask: 170 };
 const FLOAT_TOP = 10;
 const OPEN_DELAY = 90;
 const CLOSE_DELAY = 380;
@@ -52,10 +56,10 @@ const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9
 /** Tight follow while the notch is being stretched by hand. */
 const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
 
-const PAGES = ["clock", "media", "weather", "controls", "calendar", "focus", "agents", "notes", "clipboard", "shelf", "mixer", "settings"] as const;
+const PAGES = ["clock", "media", "weather", "controls", "calendar", "focus", "agents", "game", "notes", "clipboard", "shelf", "mixer", "settings"] as const;
 type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", controls: "Quick controls", weather: "Weather", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer", settings: "Island settings" };
-const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, controls: ToggleRight, weather: CloudSun, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal, settings: Settings2 };
+const PAGE_LABEL: Record<Page, string> = { clock: "Clock", controls: "Quick controls", weather: "Weather", game: "Game mode", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer", settings: "Island settings" };
+const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, controls: ToggleRight, weather: CloudSun, game: Gamepad2, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal, settings: Settings2 };
 
 interface DragPayload {
   stretch: number;
@@ -98,7 +102,10 @@ export function IslandWindow() {
   const hoverOpen = useRef<() => void>(() => undefined);
 
   const quietHour = useHour();
-  const gameActive = false;
+  const game = useGameMode();
+  const gameActive = game.active;
+  /** Mid-game, pointing at the island must never open it (Ctrl+Alt+G does). */
+  const gameRef = useRef(false);
   // Do not disturb, quiet hours or a game: only urgent popups (the rest wait for a digest).
   const quiet =
     settings["dock.dnd"] === "1" || gameActive || inQuietHours(settings["quiet.enabled"] === "1", Number(settings["quiet.from"]), Number(settings["quiet.to"]), quietHour);
@@ -136,7 +143,20 @@ export function IslandWindow() {
   const wide = current === "media" && media.available && !!media.title && !asking;
   const pageH = current === "media" && !wide ? 150 : current === "media" ? 300 : PAGE_H[current]!;
   const openSize = { w: wide ? PAGE_W.media! : OPEN_W, h: (asking ? PAGE_H.ask! : pageH) + (asking ? 0 : SHELF_H) };
-  const base = hidden ? SIZE.bump : open ? openSize : popup ? POPUP_SIZE[popup.size] : activity.kind === "none" ? SIZE.idle : showLyricPill ? SIZE.lyric : SIZE.live;
+  const showHud = gameActive && !(popup && popup.priority === 2);
+  const base = hidden
+    ? SIZE.bump
+    : open
+      ? openSize
+      : showHud
+        ? SIZE.hud
+        : popup
+          ? POPUP_SIZE[popup.size]
+          : activity.kind === "none"
+            ? SIZE.idle
+            : showLyricPill
+              ? SIZE.lyric
+              : SIZE.live;
   // While the notch is pulled by hand it thins and lengthens like taffy.
   const stretch = !hidden && mode === "notch" ? pull.stretch : 0;
   const size = { w: base.w - stretch * 0.4, h: base.h + stretch };
@@ -193,6 +213,7 @@ export function IslandWindow() {
           pausePopup(true);
           return;
         }
+        if (gameRef.current) return;
         if (!openTimer) openTimer = window.setTimeout(() => hoverOpen.current(), OPEN_DELAY);
       } else {
         pausePopup(false);
@@ -242,7 +263,19 @@ export function IslandWindow() {
   const { dismiss, show } = live;
   useEffect(() => {
     readingRef.current = reading && !open;
+    gameRef.current = gameActive && !game.manual;
   });
+
+  // Ctrl+Alt+G: the game panel, open or shut.
+  useEffect(() => {
+    const un = getCurrentWebviewWindow().listen("gamemode://hotkey", () => {
+      setHidden(false);
+      setDir(1);
+      setPage(PAGES.indexOf("game"));
+      setOpen((o) => !o);
+    });
+    return () => void un.then((f) => f());
+  }, []);
   useEffect(() => {
     hoverOpen.current = () => {
       if (popup?.body.kind === "download") {
@@ -472,6 +505,9 @@ export function IslandWindow() {
                       <PermissionPage request={asking} queued={permissions.length} />
                     ) : (
                       <>
+                    {current === "game" && (
+                      <GamePage game={game} fpsHistory={game.fpsHistory} mode={(settings["island.game"] as "auto" | "on" | "off") || "auto"} setMode={(m) => setSetting("island.game", m)} />
+                    )}
                     {current === "weather" && <WeatherPage units={settings["weather.units"]} />}
                     {current === "controls" && (
                       <ControlsPage
@@ -548,14 +584,14 @@ export function IslandWindow() {
             </motion.div>
           ) : (
             <motion.div
-              key={popup ? `popup-${popup.id}` : `pill-${activity.kind}`}
+              key={showHud ? "hud" : popup ? `popup-${popup.id}` : `pill-${activity.kind}`}
               className="absolute inset-0"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
               transition={{ duration: 0.2, delay: 0.08 }}
             >
-              <LiveActivity activity={activity} pet={pet} lyric={showLyricPill ? (lyricLine ?? "") : null} popup={{ until: live.until, left: live.left, paused: live.paused, onShelf: toShelf, dismiss }} />
+              {showHud ? <GameHud game={game} /> : <LiveActivity activity={activity} pet={pet} lyric={showLyricPill ? (lyricLine ?? "") : null} popup={{ until: live.until, left: live.left, paused: live.paused, onShelf: toShelf, dismiss }} />}
             </motion.div>
           )}
         </AnimatePresence>

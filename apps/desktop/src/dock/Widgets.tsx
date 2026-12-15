@@ -196,7 +196,7 @@ export const StatPills = memo(function StatPills({
       <button
         type="button"
         aria-haspopup="dialog"
-        aria-label={stats?.muted ? `${t("stats.volumeOpen")} · ${t("stats.off")}` : `${t("stats.volumeOpen")} · ${vol}%`}
+        aria-label={stats?.muted ? `${t("stats.volumeOpen")} Â· ${t("stats.off")}` : `${t("stats.volumeOpen")} Â· ${vol}%`}
         title={t("stats.volumeHint")}
         className="dock-well flex h-9 items-center gap-1.5 px-2.5 outline-none transition-[filter,transform] duration-150 hover:brightness-[0.97] active:scale-[0.97] focus-visible:shadow-[0_0_0_2px_var(--d-accent)]"
         onClick={(e) => onVolume(...centre(e))}
@@ -211,7 +211,7 @@ export const StatPills = memo(function StatPills({
         }}
       >
         <VolIcon size={14} strokeWidth={2.1} aria-hidden style={{ color: stats?.muted ? "#e5484d" : "var(--d-muted)" }} />
-        <span className="dock-num inline-block min-w-[3ch] text-end text-[12px] font-semibold">{stats ? (stats.muted ? t("stats.off") : `${vol}%`) : "—"}</span>
+        <span className="dock-num inline-block min-w-[3ch] text-end text-[12px] font-semibold">{stats ? (stats.muted ? t("stats.off") : `${vol}%`) : "â€”"}</span>
       </button>
     </div>
   );
@@ -264,13 +264,13 @@ export const WeatherChip = memo(function WeatherChip({ units, onOpen }: { units:
   const f = w.forecast;
   const info = f ? describe(f.current.code) : null;
   const unit = unitFor(units);
-  const label = f && info ? t("weather.chip", { temp: `${temp(f.current.temp, unit)}°`, label: info.label }) : t("weather.setup");
+  const label = f && info ? t("weather.chip", { temp: `${temp(f.current.temp, unit)}Â°`, label: info.label }) : t("weather.setup");
   return (
     <button
       type="button"
       aria-haspopup="dialog"
       aria-label={label}
-      title={f ? `${f.place.name} · ${info!.label}` : t("weather.setup")}
+      title={f ? `${f.place.name} Â· ${info!.label}` : t("weather.setup")}
       data-own-menu
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
@@ -282,7 +282,7 @@ export const WeatherChip = memo(function WeatherChip({ units, onOpen }: { units:
       ) : (
         <>
           <WeatherGlyph sky={info?.sky ?? "partly"} night={f ? dayPart(f) === "night" : false} size={22} animated={hover} />
-          <span className="dock-num text-[12px] font-semibold">{f ? `${temp(f.current.temp, unit)}°` : t("weather.short")}</span>
+          <span className="dock-num text-[12px] font-semibold">{f ? `${temp(f.current.temp, unit)}Â°` : t("weather.short")}</span>
         </>
       )}
     </button>

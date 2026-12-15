@@ -98,6 +98,18 @@ static BASIC: Mutex<Basic> = Mutex::new(Basic { cpu: 0, ram: 0, gpu: None });
 static HIST: Mutex<(VecDeque<u8>, VecDeque<u8>, VecDeque<u8>)> = Mutex::new((VecDeque::new(), VecDeque::new(), VecDeque::new()));
 /// CPU temperature reported by the helper (°C), with when it arrived.
 static CPU_TEMP: Mutex<Option<(f32, Instant)>> = Mutex::new(None);
+/// 3D engine use per process (pid to %), from the last sample.
+static GPU_PIDS: Mutex<Option<HashMap<u32, f64>>> = Mutex::new(None);
+
+/// How hard one process works the GPU right now (0..=100), for game detection.
+pub fn gpu_of(pid: u32) -> f64 {
+    GPU_PIDS.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&pid).copied())).unwrap_or(0.0)
+}
+
+/// "pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D" is process 1234.
+pub fn pid_of_instance(name: &str) -> Option<u32> {
+    name.strip_prefix("pid_")?.split('_').next()?.parse().ok()
+}
 
 /// A panel shows the full figures: call when it opens and every few seconds
 /// while open; `on: false` when it closes.
@@ -112,13 +124,8 @@ pub fn sensors_watch(id: String, on: bool) -> Option<Snapshot> {
     LAST.lock().ok().and_then(|s| s.clone())
 }
 
-#[allow(dead_code)] // read by game mode
-pub fn basic() -> Basic {
-    BASIC.lock().map(|b| *b).unwrap_or_default()
-}
 
 /// The helper's CPU temperature, dropped once it goes stale.
-#[allow(dead_code)] // fed by the sensors helper
 pub fn set_cpu_temp(t: Option<f32>) {
     if let Ok(mut c) = CPU_TEMP.lock() {
         *c = t.filter(|v| v.is_finite() && (1.0..130.0).contains(v)).map(|v| (v, Instant::now()));
@@ -191,6 +198,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             if !nvml_tried {
                 nvml_tried = true;
                 nvml = platform::Nvml::load();
+            }
+            if let Some(r) = crate::helper::read_any() {
+                set_cpu_temp(r.cpu_temp.map(|t| t as f32));
             }
             let snap = s.full(b, nvml.as_ref(), full, cpu_temp());
             if let Ok(mut l) = LAST.lock() {
@@ -430,6 +440,15 @@ mod platform {
             let gpu = self.gpu_q.as_ref().and_then(|q| {
                 q.collect();
                 let items = q.array("gpu");
+                let mut per: HashMap<u32, f64> = HashMap::new();
+                for (name, v) in &items {
+                    if let Some(pid) = super::pid_of_instance(name) {
+                        *per.entry(pid).or_insert(0.0) += v;
+                    }
+                }
+                if let Ok(mut g) = super::GPU_PIDS.lock() {
+                    *g = Some(per);
+                }
                 (!items.is_empty()).then(|| items.iter().map(|(_, v)| v).sum::<f64>().clamp(0.0, 100.0).round() as u8)
             });
             Basic { cpu: self.cpu(), ram: mem().0, gpu }
@@ -680,6 +699,12 @@ mod tests {
         assert_eq!(cpu, ["b", "d", "a"]);
         let mem: Vec<_> = top_by(&apps, 2, |a| a.mem_mb as f32).into_iter().map(|a| a.name).collect();
         assert_eq!(mem, ["a", "c"]);
+    }
+
+    #[test]
+    fn gpu_engine_instances_name_their_process() {
+        assert_eq!(super::pid_of_instance("pid_1234_luid_0x00000000_0x0000D1F2_phys_0_eng_0_engtype_3D"), Some(1234));
+        assert_eq!(super::pid_of_instance("_Total"), None);
     }
 
     #[test]

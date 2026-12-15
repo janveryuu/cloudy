@@ -31,6 +31,8 @@ mod island_popups;
 mod handoff;
 mod lyrics;
 mod weather;
+mod helper;
+mod gamemode;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -112,6 +114,10 @@ pub fn run() {
             weather::weather_search,
             weather::weather_set_place,
             weather::weather_locate,
+            helper::helper_status,
+            helper::helper_install,
+            helper::helper_remove,
+            gamemode::gamemode_state,
             clipboard::clipboard_list,
             clipboard::clipboard_copy,
             clipboard::clipboard_delete,
@@ -249,7 +255,9 @@ pub fn run() {
             build_tray(app)?;
             dock::setup(app.handle());
             island_sense::start(app.handle().clone());
+            helper::init(app.handle());
             sensors::start(app.handle());
+            gamemode::start(app.handle().clone());
             island_popups::start(app.handle().clone());
             island_hud::start(app.handle().clone());
 

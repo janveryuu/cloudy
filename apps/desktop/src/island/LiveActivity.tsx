@@ -258,7 +258,7 @@ function IdleRow({ pet }: { pet: PillPet | null }) {
   const showStats = settings["dock.enabled"] === "1" && iconsOnly && stats;
   const w = useWeather();
   const f = w.forecast;
-  const weather = f ? { sky: describe(f.current.code).sky, label: describe(f.current.code).label, night: dayPart(f) === "night", temp: `${temp(f.current.temp, unitFor(settings["weather.units"]))}°` } : null;
+  const weather = f ? { sky: describe(f.current.code).sky, label: describe(f.current.code).label, night: dayPart(f) === "night", temp: `${temp(f.current.temp, unitFor(settings["weather.units"]))}Â°` } : null;
   return (
     <Row>
       {pet && (
