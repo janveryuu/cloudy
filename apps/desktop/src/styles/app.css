@@ -147,6 +147,19 @@ html[data-acrylic="on"] .menu-frame {
   .island-eq { animation: none; transform: scaleY(0.6); }
 }
 
+/* Island resting status ring: a slow, soft breath. */
+.island-ring {
+  box-shadow: 0 0 6px rgb(48 209 88 / 0.45);
+  animation: island-ring 3.6s ease-in-out infinite;
+}
+@keyframes island-ring {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.72; transform: scale(0.9); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-ring { animation: none; }
+}
+
 /* Island loading placeholder: a soft sweep instead of a spinner. */
 .island-shimmer {
   background: linear-gradient(100deg, color-mix(in srgb, var(--island-text, #fff) 8%, transparent) 30%, color-mix(in srgb, var(--island-text, #fff) 16%, transparent) 50%, color-mix(in srgb, var(--island-text, #fff) 8%, transparent) 70%);

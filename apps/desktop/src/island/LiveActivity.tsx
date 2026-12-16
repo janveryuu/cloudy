@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Cpu, MemoryStick, Timer } from "lucide-react";
+import { Check, Music2, Timer } from "lucide-react";
 import { LivePet, usePetController, type ClassicLook, type PetKind } from "@cloudy/pet-rig";
 import { AgentMark } from "../components/AgentCards";
-import { useDockStats, useMinuteClock } from "../dock/useDock";
+import { useMinuteClock } from "../dock/useDock";
 import { useSettings } from "../lib/settings";
 import { AGENT_LABEL, type AgentSession, type AgentSnapshot, type PetFocus } from "../lib/agents";
 import { formatClock, useRemaining, type FocusState } from "../lib/focus";
@@ -118,46 +118,52 @@ export function LiveActivity({ activity, pet, popup, lyric = null }: { activity:
     case "working":
       return <WorkingRow focus={activity.focus} session={activity.session} pet={pet} />;
     case "music":
-      return lyric !== null ? (
-        <LyricRow media={activity.media} line={lyric} />
-      ) : (
-        <Row>
-          {activity.media.artwork ? (
-            <img src={activity.media.artwork} alt="" className="h-5 w-5 shrink-0 rounded-[5px] object-cover" draggable={false} />
-          ) : null}
-          <span className="truncate">{activity.media.title}</span>
-          <WorkingBars />
-        </Row>
-      );
+      return <MusicRow media={activity.media} line={lyric} />;
     default:
-      return <IdleRow pet={pet} />;
+      return <IdleRow />;
   }
 }
 
-/** Now playing with lyrics: the art, and the line being sung rolling up as the song goes. */
-function LyricRow({ media, line }: { media: MediaState; line: string }) {
+/**
+ * Now playing: the album art on the left and, beside it, the line being sung
+ * rolling up as the song goes. Without synced lyrics: the title and artist.
+ */
+function MusicRow({ media, line }: { media: MediaState; line: string | null }) {
+  const fallback = [media.title, media.artist].filter(Boolean).join(" \u00b7 ");
+  const text = line || fallback;
   return (
-    <div className="flex h-full w-full items-center gap-2.5 px-3 text-[0.8rem] font-bold text-[var(--island-text)]">
+    <div className="flex h-full w-full items-center gap-2.5 pl-2 pr-3.5 text-[0.8rem] font-bold text-[var(--island-text)]">
       {media.artwork ? (
-        <img src={media.artwork} alt="" className="h-6 w-6 shrink-0 rounded-[6px] object-cover" draggable={false} />
+        <motion.img
+          key={media.artwork}
+          src={media.artwork}
+          alt=""
+          className="h-[26px] w-[26px] shrink-0 rounded-[7px] object-cover shadow-[0_1px_4px_rgba(0,0,0,0.35)]"
+          draggable={false}
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: "spring", stiffness: 520, damping: 26 }}
+        />
       ) : (
-        <span className="h-6 w-6 shrink-0 rounded-[6px] bg-fg/15" />
+        <span className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[7px] bg-fg/15 text-[var(--island-muted)]" aria-hidden>
+          <Music2 size={13} strokeWidth={2.4} />
+        </span>
       )}
-      <span className="relative h-full min-w-0 flex-1 overflow-hidden">
+      <span className="relative h-full min-w-0 flex-1 overflow-hidden" aria-live="off" aria-label={line ? `${line} (${fallback})` : fallback}>
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
-            key={line || media.title}
+            key={text}
             className="absolute inset-0 flex items-center"
             initial={{ y: 16, opacity: 0, filter: "blur(3px)" }}
             animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
             exit={{ y: -16, opacity: 0, filter: "blur(3px)" }}
             transition={{ type: "spring", stiffness: 420, damping: 34 }}
           >
-            <span className="truncate">{line || <span className="text-[var(--island-muted)]">{media.title}</span>}</span>
+            <span className={`truncate ${line ? "" : "font-semibold text-[var(--island-muted)]"}`}>{text}</span>
           </motion.span>
         </AnimatePresence>
       </span>
-      <WorkingBars />
+      <WorkingBars className="shrink-0" />
     </div>
   );
 }
@@ -243,51 +249,52 @@ function PeekPet({ pet, focus, paused = false }: { pet: PillPet; focus: PetFocus
   );
 }
 
+/** "9:18" / "19:18": hours and minutes in the user's clock style, without AM/PM. */
+export function restingTime(d: Date, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" })
+    .formatToParts(d)
+    .filter((p) => p.type === "hour" || p.type === "minute" || (p.type === "literal" && /[:.]/.test(p.value)))
+    .map((p) => p.value)
+    .join("");
+}
+
 /**
- * Nothing live: the clock (and, with the Cloudy dock on, CPU and memory),
- * which the macOS-style dock leaves to the island.
+ * Nothing live: a calm three-slot pill. A green status ring on the left, the
+ * time in the middle, the weather on the right. Nothing else, so it never
+ * crowds or truncates.
  */
-function IdleRow({ pet }: { pet: PillPet | null }) {
+function IdleRow() {
   const [settings] = useSettings();
-  const stats = useDockStats();
   const now = useMinuteClock();
-  const day = now.toLocaleDateString(undefined, { weekday: "short" });
-  const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  // The full bar shows its own clock and stats; the icons-only dock leaves them to the island.
-  const iconsOnly = settings["dock.layout"] === "mac" || (settings["dock.position"] ?? "bottom") !== "bottom";
-  const showStats = settings["dock.enabled"] === "1" && iconsOnly && stats;
   const w = useWeather();
   const f = w.forecast;
-  const weather = f ? { sky: describe(f.current.code).sky, label: describe(f.current.code).label, night: dayPart(f) === "night", temp: `${temp(f.current.temp, unitFor(settings["weather.units"]))}°` } : null;
+  const weather = f
+    ? { sky: describe(f.current.code).sky, label: describe(f.current.code).label, night: dayPart(f) === "night", temp: `${temp(f.current.temp, unitFor(settings["weather.units"]))}\u00b0` }
+    : null;
+  const time = restingTime(now);
   return (
-    <Row>
-      {pet && (
-        <span className="relative -ml-1 h-6 w-6 shrink-0 opacity-90">
-          <PeekPet pet={pet} focus={null} paused />
-        </span>
-      )}
-      <span className="truncate tabular-nums">
-        <span className="text-[var(--island-muted)]">{day}</span> {time}
+    <div className="grid h-full w-full grid-cols-[1fr_auto_1fr] items-center px-3 text-[0.82rem] font-bold text-[var(--island-text)]">
+      <span className="flex items-center justify-start">
+        <span className="island-ring h-[13px] w-[13px] rounded-full border-[2.5px] border-[#30d158]" role="img" aria-label="All quiet" />
       </span>
-      {weather && (
-        <span className={`${showStats ? "" : "ml-auto"} flex shrink-0 items-center gap-1 tabular-nums`} aria-label={`${weather.label}, ${weather.temp}`}>
-          <WeatherGlyph sky={weather.sky} night={weather.night} size={17} />
-          {weather.temp}
-        </span>
-      )}
-      {showStats && (
-        <span className={`${weather ? "" : "ml-auto"} flex shrink-0 items-center gap-2 tabular-nums text-[var(--island-muted)]`} aria-label={`CPU ${stats.cpu}%, memory ${stats.ram}%`}>
-          <span className="flex items-center gap-0.5">
-            <Cpu size={11} aria-hidden />
-            {stats.cpu}%
-          </span>
-          <span className="flex items-center gap-0.5">
-            <MemoryStick size={11} aria-hidden />
-            {stats.ram}%
-          </span>
-        </span>
-      )}
-    </Row>
+      <time className="whitespace-nowrap tabular-nums tracking-[0.01em]" dateTime={now.toISOString()} aria-label={now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}>
+        {time}
+      </time>
+      <span className="flex items-center justify-end gap-1 tabular-nums">
+        {weather && (
+          <motion.span
+            className="flex items-center gap-1"
+            aria-label={`${weather.label}, ${weather.temp}`}
+            initial={{ opacity: 0, x: 4 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.25 }}
+          >
+            <WeatherGlyph sky={weather.sky} night={weather.night} size={15} />
+            <span>{weather.temp}</span>
+          </motion.span>
+        )}
+      </span>
+    </div>
   );
 }
 
