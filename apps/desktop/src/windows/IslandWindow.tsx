@@ -691,14 +691,16 @@ export function IslandWindow() {
  * layers are sized to the shape's height, so satin's sheen lines up exactly.
  */
 function NotchShoulders({ on, r, height, glass }: { on: boolean; r: number; height: number; glass: boolean }) {
-  const fill = glass ? "var(--island-sheen), var(--island), var(--island-veil)" : "var(--island-sheen), var(--island)";
+  // Images only (colours as flat gradients), so the size below never fights a shorthand.
+  const flat = (v: string) => `linear-gradient(${v}, ${v})`;
+  const fill = ["var(--island-sheen)", flat("var(--island)"), ...(glass ? [flat("var(--island-veil)")] : [])].join(", ");
   const side = (left: boolean) => (
     <motion.span
       aria-hidden
       className="pointer-events-none absolute top-0"
       style={{
         [left ? "right" : "left"]: "100%",
-        background: fill,
+        backgroundImage: fill,
         backgroundSize: `100% ${height}px`,
         WebkitMaskImage: `radial-gradient(circle at ${left ? "0" : "100%"} 100%, transparent ${r - 0.5}px, #000 ${r}px)`,
         maskImage: `radial-gradient(circle at ${left ? "0" : "100%"} 100%, transparent ${r - 0.5}px, #000 ${r}px)`,
