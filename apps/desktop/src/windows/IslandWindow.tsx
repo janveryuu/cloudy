@@ -15,6 +15,7 @@ import { GameHud, GamePage } from "../island/GamePage";
 import { useGameMode } from "../lib/gamemode";
 import { PEEK_IDLE, peekStep, type PeekState } from "../island/dragPeek";
 import { inQuietHours, POPUP_SIZE } from "../island/popups";
+import { notchBottom, shoulderRadius } from "../island/notch";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
 import { ShelfPage, useShelf } from "../island/ShelfPage";
@@ -35,12 +36,15 @@ type Mode = "notch" | "floating";
 const WINDOW_W = 680;
 const SIZE = {
   bump: { w: 72, h: 7 },
-  idle: { w: 180, h: 32 },
+  /** Resting: status ring, time, weather. */
+  idle: { w: 196, h: 34 },
   live: { w: 250, h: 34 },
+  /** Now playing: album art and the title. */
+  music: { w: 300, h: 36 },
   /** Game mode HUD. */
   hud: { w: 380, h: 34 },
-  /** Now playing with a lyric line. */
-  lyric: { w: 420, h: 36 },
+  /** Now playing with a lyric line beside the art. */
+  lyric: { w: 430, h: 36 },
 };
 /** Pages wider than the rest. */
 const PAGE_W: Partial<Record<string, number>> = { media: 620 };
@@ -115,7 +119,10 @@ export function IslandWindow() {
   const live = useIslandLive(quiet);
   const shelf = useShelf();
   const [dropping, setDropping] = useState(false);
-  const activity = pickActivity(snapshot, focus, media, live.popup);
+  const [dropCount, setDropCount] = useState(0);
+  // Dev builds only: scripted checks can quiet the agents to see the resting pill.
+  const [devQuiet, setDevQuiet] = useState(false);
+  const activity = pickActivity(import.meta.env.DEV && devQuiet ? { ...snapshot, focus: [], sessions: [] } : snapshot, focus, media, live.popup);
   const lyricsOn = settings["island.lyrics"] === "1";
   const { lyrics, status: lyricsStatus } = useLyrics(media, lyricsOn);
   const lyricIndex = useLyricIndex(activity.kind === "music" ? lyrics?.synced : null, media);
@@ -159,17 +166,18 @@ export function IslandWindow() {
             ? SIZE.idle
             : showLyricPill
               ? SIZE.lyric
-              : SIZE.live;
+              : activity.kind === "music"
+                ? SIZE.music
+                : SIZE.live;
   // While the notch is pulled by hand it thins and lengthens like taffy.
   const stretch = !hidden && mode === "notch" ? pull.stretch : 0;
   const size = { w: base.w - stretch * 0.4, h: base.h + stretch };
   const notch = (mode === "notch" && !(dragging && pull.floating)) || (dragging && pull.home);
-  const radius = hidden
-    ? "0 0 6px 6px"
-    : notch
-      ? open
-        ? "0 0 30px 30px"
-        : `0 0 ${18 + stretch * 0.35}px ${18 + stretch * 0.35}px`
+  const bottom = notchBottom(size.h, open, hidden);
+  const radius = notch
+    ? `0 0 ${bottom}px ${bottom}px`
+    : hidden
+      ? "0 0 6px 6px"
       : open || reading
         ? popup?.size === "large" && !open
           ? "30px"
@@ -253,6 +261,8 @@ export function IslandWindow() {
       peekRef.current = next;
       if (action === "open") {
         window.clearTimeout(endTimer);
+        // Make sure every part of the island takes the drop (WebView2 may have rebuilt its windows).
+        void invoke("island_drop_arm").catch(() => undefined);
         setHidden(false);
         setDir(1);
         setPage(PAGES.indexOf("shelf"));
@@ -272,23 +282,37 @@ export function IslandWindow() {
     };
   }, []);
 
-  // Files dragged onto the island open the shelf; dropping keeps them there.
+  // Files dragged onto the island (from File Explorer or any app) open the
+  // shelf; dropping keeps them there. Two sources say so: the core's own drop
+  // target ("island://drop", which survives WebView2 rebuilding its windows)
+  // and the webview's built-in one. The shelf ignores a path it already has.
   const addToShelf = shelf.add;
   useEffect(() => {
-    const un = getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
-      if (payload.type === "enter") {
+    const onDrop = (kind: string, paths: string[]) => {
+      if (kind === "enter") {
+        setDropCount(paths.length);
         setDropping(true);
         setHidden(false);
-        setOpen(true);
+        setDir(1);
         setPage(PAGES.indexOf("shelf"));
-      } else if (payload.type === "drop") {
+        setOpen(true);
+      } else if (kind === "drop") {
         setDropping(false);
-        addToShelf(payload.paths);
-      } else if (payload.type === "leave") {
+        setDropCount(0);
+        if (paths.length) addToShelf(paths);
+      } else if (kind === "leave") {
         setDropping(false);
+        setDropCount(0);
       }
-    });
-    return () => void un.then((f) => f());
+    };
+    const win = getCurrentWebviewWindow();
+    const unCore = win.listen<{ kind: string; paths: string[] }>("island://drop", ({ payload }) => onDrop(payload.kind, payload.paths));
+    const unWeb = win.onDragDropEvent(({ payload }) => onDrop(payload.type, "paths" in payload ? payload.paths : []));
+    void invoke("island_drop_arm").catch(() => undefined);
+    return () => {
+      void unCore.then((f) => f());
+      void unWeb.then((f) => f());
+    };
   }, [addToShelf]);
 
   // Opening the island over a "downloaded" popup puts the file on the shelf, ready to drag.
@@ -465,6 +489,7 @@ export function IslandWindow() {
           setOpen(true);
         },
         close: () => setOpen(false),
+        quiet: setDevQuiet,
         show,
         shelf: addToShelf,
         clearShelf: shelf.clear,
@@ -479,7 +504,7 @@ export function IslandWindow() {
         ref={shapeRef}
         role="region"
         aria-label="Cloudy island"
-        className="absolute overflow-hidden text-[var(--island-text)]"
+        className="absolute text-[var(--island-text)]"
         initial={false}
         animate={{
           width: size.w,
@@ -487,7 +512,7 @@ export function IslandWindow() {
           left: (WINDOW_W - size.w) / 2 + (stretch ? pull.lean : 0),
           top: notch ? 0 : FLOAT_TOP,
           borderRadius: radius,
-          boxShadow: notch && !open ? "0 0 0 0 rgba(0,0,0,0)" : "0 18px 40px -14px rgba(0,0,0,0.55)",
+          boxShadow: hidden ? "0 0 0 0 rgba(0,0,0,0)" : notch && !open ? "0 6px 14px -8px rgba(0,0,0,0.5)" : "0 18px 40px -14px rgba(0,0,0,0.55)",
         }}
         transition={dragging && !pull.floating ? STRETCH : SPRING}
         onUpdate={scheduleShape}
@@ -513,7 +538,14 @@ export function IslandWindow() {
             <span className="absolute inset-0" style={{ background: "var(--island-sheen), var(--island)" }} />
           </span>
         )}
-        <span aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--island-ring)]" />
+        <NotchShoulders on={notch} r={shoulderRadius(size.h, open, hidden)} height={size.h} glass={glass} />
+        <span
+          aria-hidden
+          className={`pointer-events-none absolute inset-0 z-10 rounded-[inherit] ${
+            notch ? "shadow-[inset_0_-1px_0_0_var(--island-ring)]" : "shadow-[inset_0_0_0_1px_var(--island-ring)]"
+          }`}
+        />
+        <div className="absolute inset-0 overflow-hidden rounded-[inherit]">
         <AnimatePresence initial={false} mode="popLayout">
           {hidden ? null : open ? (
             <motion.div
@@ -575,6 +607,7 @@ export function IslandWindow() {
                       <ShelfPage
                         shelf={shelf}
                         dropping={dropping}
+                        dropCount={dropCount}
                         view={settings["island.shelfView"]}
                         setView={(v) => setSetting("island.shelfView", v)}
                         expire={settings["island.shelfExpire"]}
@@ -638,6 +671,7 @@ export function IslandWindow() {
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
       </motion.div>
       {!hidden && live.privacy && (
         <PrivacyDots
@@ -647,6 +681,38 @@ export function IslandWindow() {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * The two concave fillets where the notch flows out of the top edge, so it
+ * reads as a cut-out of the screen and not a box hanging from it. Each is a
+ * square in the island's colour with a quarter circle bitten out; the colour
+ * layers are sized to the shape's height, so satin's sheen lines up exactly.
+ */
+function NotchShoulders({ on, r, height, glass }: { on: boolean; r: number; height: number; glass: boolean }) {
+  const fill = glass ? "var(--island-sheen), var(--island), var(--island-veil)" : "var(--island-sheen), var(--island)";
+  const side = (left: boolean) => (
+    <motion.span
+      aria-hidden
+      className="pointer-events-none absolute top-0"
+      style={{
+        [left ? "right" : "left"]: "100%",
+        background: fill,
+        backgroundSize: `100% ${height}px`,
+        WebkitMaskImage: `radial-gradient(circle at ${left ? "0" : "100%"} 100%, transparent ${r - 0.5}px, #000 ${r}px)`,
+        maskImage: `radial-gradient(circle at ${left ? "0" : "100%"} 100%, transparent ${r - 0.5}px, #000 ${r}px)`,
+      }}
+      initial={false}
+      animate={{ width: on ? r : 0, height: on ? r : 0, opacity: on ? 1 : 0 }}
+      transition={SPRING}
+    />
+  );
+  return (
+    <>
+      {side(true)}
+      {side(false)}
+    </>
   );
 }
 

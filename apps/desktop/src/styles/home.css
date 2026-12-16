@@ -249,8 +249,8 @@ html[data-window="home"] body {
  * Home isn't the active window, and always in Battery saver. One-shot
  * feedback animations keep playing.
  */
-html[data-idle="on"] :is(.home-skeleton, .farm-skeleton, .farm-crop.is-ripe, .farm-tag.is-ready, .farm-ripple, .farm-leaf, .farm-leaf-late, .farm-trot, .island-eq),
-html[data-saver="on"] :is(.home-skeleton, .farm-skeleton, .farm-crop.is-ripe, .farm-tag.is-ready, .farm-ripple, .farm-leaf, .farm-leaf-late) {
+html[data-idle="on"] :is(.home-skeleton, .farm-skeleton, .farm-crop.is-ripe, .farm-tag.is-ready, .farm-ripple, .farm-leaf, .farm-leaf-late, .farm-trot, .island-eq, .island-ring),
+html[data-saver="on"] :is(.home-skeleton, .farm-skeleton, .farm-crop.is-ripe, .farm-tag.is-ready, .farm-ripple, .farm-leaf, .farm-leaf-late, .island-ring) {
   animation-play-state: paused !important;
 }
 

@@ -6,6 +6,7 @@ mod farm;
 mod focus;
 mod game;
 mod island;
+mod island_drop;
 mod island_hud;
 mod island_sense;
 mod shelf;
@@ -83,6 +84,7 @@ pub fn run() {
             shelf::shelf_open,
             shelf::shelf_reveal,
             shelf::shelf_drag_out,
+            island_drop::island_drop_arm,
             island::open_window,
             island::app_quit,
             island::menu_open,
@@ -256,6 +258,7 @@ pub fn run() {
             updates::start(app.handle());
             let island = island::create(app.handle()).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             island::place_notch(&island)?;
+            island_drop::spawn_watch(app.handle().clone());
             build_tray(app)?;
             dock::setup(app.handle());
             island_sense::start(app.handle().clone());

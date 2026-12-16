@@ -70,6 +70,12 @@ export function metaLine(name: string, info: Info | undefined): string {
   return `${ext} · ${size}`;
 }
 
+/** "Let go to keep it here", "Let go to add 3 files". */
+export function dropLabel(count: number): string {
+  if (count > 1) return `Let go to add ${count} files`;
+  return "Let go to keep it here";
+}
+
 /** Paths only; the files themselves are never copied or moved. */
 export function useShelf() {
   const [items, setItems] = useState<ShelfItem[]>(load);
@@ -102,6 +108,8 @@ export function useShelf() {
 interface Props {
   shelf: ReturnType<typeof useShelf>;
   dropping: boolean;
+  /** Files in the drag hovering over the island (0 = not known yet). */
+  dropCount?: number;
   view: string;
   setView: (v: "grid" | "pile") => void;
   expire: string;
@@ -113,7 +121,7 @@ interface Props {
  * them into any app. Select several (Ctrl / Shift, Ctrl+A), then open, show,
  * copy, zip or remove them together; drag a selection out in one go.
  */
-export function ShelfPage({ shelf, dropping, view, setView, expire, setExpire }: Props) {
+export function ShelfPage({ shelf, dropping, dropCount = 0, view, setView, expire, setExpire }: Props) {
   const { items, add, remove, clear, prune } = shelf;
   const [selected, setSelected] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -246,13 +254,34 @@ export function ShelfPage({ shelf, dropping, view, setView, expire, setExpire }:
         }`}
         onClick={(e) => e.target === e.currentTarget && setSelected([])}
       >
+        <AnimatePresence>
+          {dropping && items.length > 0 && (
+            <motion.div
+              key="drop-cover"
+              className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[16px] bg-[color-mix(in_srgb,var(--island-solid)_72%,transparent)] text-[0.82rem] font-bold text-[var(--island-text)] backdrop-blur-[2px]"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              role="status"
+            >
+              <span className="flex items-center gap-2">
+                <motion.span animate={{ y: [0, 5, 0] }} transition={{ repeat: Infinity, duration: 0.9 }}>
+                  <ArrowDownToLine size={18} className="text-[var(--island-accent)]" aria-hidden />
+                </motion.span>
+                {dropLabel(dropCount)}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {items.length === 0 ? (
           <div className="grid flex-1 place-items-center rounded-[16px] border border-dashed border-fg/25 text-center text-[0.8rem] text-[var(--island-muted)]">
             <span className="flex flex-col items-center gap-1.5">
               <motion.span animate={dropping ? { y: [0, 6, 0] } : { y: 0 }} transition={{ repeat: dropping ? Infinity : 0, duration: 0.9 }}>
                 {dropping ? <ArrowDownToLine size={22} className="text-[var(--island-accent)]" aria-hidden /> : <Inbox size={20} aria-hidden />}
               </motion.span>
-              {dropping ? "Let go to keep it here" : "Drop files here to keep them handy"}
+              {dropping ? dropLabel(dropCount) : "Drag files here from File Explorer"}
+              {!dropping && <span className="text-[0.68rem] opacity-80">They stay where they are; the shelf just remembers them.</span>}
             </span>
           </div>
         ) : view === "pile" ? (

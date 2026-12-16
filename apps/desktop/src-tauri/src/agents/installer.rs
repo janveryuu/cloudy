@@ -627,6 +627,11 @@ fn agent_name_label(agent: Agent) -> &'static str {
 /// On startup: re-point any connected agent whose entry no longer names the
 /// current hook helper (for example after the install folder moved).
 pub fn repair<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    // Only the real Cloudy owns the agents' hooks: a side-by-side test build
+    // (another identifier) must never point them at itself.
+    if app.config().identifier != "app.cloudy.desktop" {
+        return;
+    }
     let Ok(exe) = provision_hook_exe(app) else { return };
     let want = exe.to_string_lossy().replace('\\', "/");
     for agent in [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Antigravity] {
