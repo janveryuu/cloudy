@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import { Fragment, createElement, type ReactElement, type ReactNode } from "react";
 
 /**
  * Paints a pet scene (the same React elements the SVG version renders) onto a
@@ -19,6 +19,68 @@ export interface PaintProps {
 }
 export function Paint(_: PaintProps): ReactElement | null {
   return null;
+}
+
+/**
+ * Part of an image, which can also bend: cut in slices, each pushed sideways.
+ * Copying a source rectangle is far cheaper than clipping the whole image.
+ */
+export interface BendProps {
+  href: string;
+  /** Where the whole image would land. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Only this part of the image, 0..1. */
+  part?: readonly [number, number, number, number];
+  /** "y": rows shift left and right (cloth, tails). "x": columns shift up and down (ripples). */
+  axis?: "x" | "y";
+  /** Shift in pet units at 0..1 along the axis. SVG shows the part straight. */
+  at?: (q: number) => number;
+  /** One image pixel per art pixel: hard edges when enlarged. */
+  fine?: boolean;
+}
+export function Bend({ href, x, y, width, height, part, fine }: BendProps): ReactElement {
+  const [u0, v0, u1, v1] = part ?? [0, 0, 1, 1];
+  const [w, h] = [(u1 - u0) * width, (v1 - v0) * height];
+  const image = createElement("image", { href, x: -u0 * width, y: -v0 * height, width, height, preserveAspectRatio: "none", style: fine ? { imageRendering: "pixelated" } : undefined });
+  return createElement("svg", { x: x + u0 * width, y: y + v0 * height, width: w, height: h, viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none" }, image);
+}
+
+function paintBend(ctx: Ctx2D, p: BendProps, env: Env) {
+  const img = imageOf(p.href);
+  if (!img) return;
+  const [iw, ih] = [img.naturalWidth, img.naturalHeight];
+  const [u0, v0, u1, v1] = p.part ?? [0, 0, 1, 1];
+  ctx.imageSmoothingEnabled = !p.fine || (p.width * env.scale) / iw < 1.6;
+  // Item art is stored near its drawn size, so plain filtering is enough.
+  ctx.imageSmoothingQuality = "low";
+  const { at } = p;
+  if (!at) {
+    ctx.drawImage(img, u0 * iw, v0 * ih, (u1 - u0) * iw, (v1 - v0) * ih, p.x + u0 * p.width, p.y + v0 * p.height, (u1 - u0) * p.width, (v1 - v0) * p.height);
+    return;
+  }
+  const rows = p.axis === "y";
+  // Whole art pixels per slice; neighbours that move together are drawn as one.
+  const total = Math.max(1, Math.round(rows ? ih * (v1 - v0) : iw * (u1 - u0)));
+  const step = Math.max(2, Math.ceil(total / 40));
+  const first = rows ? v0 * ih : u0 * iw;
+  const seam = 0.6 / env.scale;
+  const same = 0.35 / env.scale;
+  let from = 0;
+  let shift = at(rows ? v0 : u0);
+  for (let k = step; from < total; k += step) {
+    const done = k >= total;
+    const next = done ? 0 : at((first + k + step / 2) / (rows ? ih : iw));
+    if (!done && Math.abs(next - shift) < same) continue;
+    const to = done ? total : k;
+    const [a, n] = [first + from, to - from];
+    if (rows) ctx.drawImage(img, u0 * iw, a, (u1 - u0) * iw, n, p.x + u0 * p.width + shift, p.y + (a / ih) * p.height, (u1 - u0) * p.width, (n / ih) * p.height + (done ? 0 : seam));
+    else ctx.drawImage(img, a, v0 * ih, n, (v1 - v0) * ih, p.x + (a / iw) * p.width, p.y + v0 * p.height + shift, (n / iw) * p.width + (done ? 0 : seam), (v1 - v0) * p.height);
+    from = to;
+    shift = next;
+  }
 }
 
 export interface PaintFrame {
@@ -124,6 +186,12 @@ function walk(ctx: Ctx2D, node: ReactNode, env: Env, style: Style): void {
     ctx.restore();
     return;
   }
+  if (type === Bend) {
+    ctx.save();
+    paintBend(ctx, el.props as unknown as BendProps, env);
+    ctx.restore();
+    return;
+  }
   // memo() wraps the component.
   if (type && typeof type === "object" && "type" in type) type = (type as { type: unknown }).type;
   if (typeof type === "function") return walk(ctx, (type as (p: Props) => ReactNode)(el.props), env, style);
@@ -196,9 +264,11 @@ function drawElement(ctx: Ctx2D, type: string, p: Props, env: Env, inherited: St
     case "image": {
       const img = imageOf(p.href as string);
       if (!img) break;
-      const pixelated = (p.style as { imageRendering?: string } | undefined)?.imageRendering === "pixelated";
+      let pixelated = (p.style as { imageRendering?: string } | undefined)?.imageRendering === "pixelated";
+      // Item art is drawn at many sizes: below 1.6 screen pixels per art pixel, hard edges would drop rows.
+      if (pixelated && p["data-fine"] && (num(p.width) * env.scale) / img.naturalWidth < 1.6) pixelated = false;
       ctx.imageSmoothingEnabled = !pixelated;
-      if (!pixelated) ctx.imageSmoothingQuality = "medium";
+      if (!pixelated) ctx.imageSmoothingQuality = p["data-fine"] ? "low" : "medium";
       ctx.drawImage(img, num(p.x), num(p.y), num(p.width), num(p.height));
       break;
     }

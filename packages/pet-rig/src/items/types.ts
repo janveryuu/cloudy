@@ -10,6 +10,8 @@ export interface ItemArt {
   pivot: [number, number];
   /** Local offset from the anchor, pet units. */
   offset?: [number, number];
+  /** One image pixel per art pixel: draw with hard edges when enlarged. */
+  grid?: boolean;
   /** Friends: stand on the ground or hover beside the pet. */
   mode?: "ground" | "hover";
   /** Effects: where the jet plumes attach on the host image. */

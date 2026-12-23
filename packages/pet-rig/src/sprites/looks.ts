@@ -87,6 +87,8 @@ export interface LookRig {
   hatHides?: string[];
   /** Parts drawn only while a hat hides others (the head under the curl). */
   hatShows?: string[];
+  /** Ears and the like that lie over a hat; it is drawn just before them. */
+  overHat?: string[];
   /** Top centre of the head and its width, in cells (hats). */
   head: [number, number, number];
   /** Right paw, in cells (held items). */
@@ -109,7 +111,7 @@ const flick = (t: number, every: number) => {
 export const RIGS: Record<PetLook, LookRig> = {
   // Claude: orange bun with a cream curl and four little feet.
   tangerine: {
-    order: ["curl", "cap", "foot1", "foot2", "foot3", "foot4", "armL", "armR", "body", "face"],
+    order: ["curl", "foot1", "foot2", "foot3", "foot4", "armL", "armR", "body", "cap", "face"],
     pivots: {
       curl: [52, 26],
       armL: [10, 50],
@@ -221,6 +223,7 @@ export const RIGS: Record<PetLook, LookRig> = {
   // Codex: sky-blue bunny with long floppy ears.
   bunny: {
     order: ["footL", "footR", "body", "earL", "earR", "pawL", "pawR", "face"],
+    overHat: ["earL", "earR"],
     pivots: {
       earL: [22, 12],
       earR: [75, 6],
@@ -381,6 +384,7 @@ export const RIGS: Record<PetLook, LookRig> = {
   pup: {
     order: ["tail", "body", "head", "earL", "earR", "face", "pawL", "pawR"],
     parent: { earL: "head", earR: "head", face: "head" },
+    overHat: ["earL", "earR"],
     pivots: {
       head: [47, 72],
       earL: [24, 20],

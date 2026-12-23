@@ -702,12 +702,8 @@
       "placement": {
         "width": 6.6,
         "pivot": [
-          0.84,
-          0.6
-        ],
-        "offset": [
-          1,
-          0
+          0.3,
+          0.62
         ]
       },
       "proposedCatalog": {
