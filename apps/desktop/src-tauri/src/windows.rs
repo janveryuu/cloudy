@@ -20,7 +20,7 @@ struct Spec {
 }
 
 const SPECS: &[Spec] = &[
-    Spec { label: "menu", title: "Cloudy menu", size: (320.0, 500.0), min: None, overlay: true, center: false, focus: true },
+    Spec { label: "menu", title: "Cloudy menu", size: (320.0, 600.0), min: None, overlay: true, center: false, focus: true },
     Spec { label: "cutin", title: "Cloudy reminder", size: (1280.0, 720.0), min: None, overlay: true, center: false, focus: false },
     Spec { label: "home", title: "Cloudy", size: (1240.0, 800.0), min: Some((960.0, 640.0)), overlay: false, center: true, focus: true },
 ];

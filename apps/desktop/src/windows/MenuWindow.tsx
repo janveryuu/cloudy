@@ -1,42 +1,24 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import {
-  Bell,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Coins,
-  EyeOff,
-  Languages,
-  Flame,
-  FlaskConical,
-  House,
-  Palette,
-  PanelBottom,
-  Plug,
-  Power,
-  PawPrint,
-  ShoppingBag,
-  Sprout,
-  Timer,
-} from "lucide-react";
+import { Check, ChevronLeft } from "lucide-react";
 import { CloudyPet, PetEngine, type PetKind } from "@cloudy/pet-rig";
 import { useSettings, petName } from "../lib/settings";
 import { AgentsView, Switch } from "../components/AgentsView";
-import { useGame, type GameState } from "../lib/game";
+import { useGame } from "../lib/game";
+import { Hero } from "../menu/Hero";
+import { MenuHome, type MenuView } from "../menu/MenuHome";
 import { AUTO_THEME, themeMeta, useTheme, useAutoPair, type ThemeChoice, type ThemeId } from "../lib/theme";
 import { isTauri } from "../lib/agents";
 import { ThemeGrid } from "../components/ThemePicker";
 import { ClassicPicker } from "../components/ClassicPicker";
-import { UpdateBanner } from "../components/UpdateBanner";
 import { RemindersView } from "../components/RemindersView";
 import { isHeldOpen } from "../lib/menuHold";
 import { LANGS, useT, type StringKey } from "../lib/i18n";
 import { DOCK_THEMES, MATTE_COUNT } from "../dock/themes";
 
-type View = "home" | "theme" | "reminders" | "agents" | "pet" | "lang" | "dock";
+type View = "home" | MenuView;
 
 const VIEW_TITLE: Record<Exclude<View, "home">, StringKey> = {
   theme: "menu.theme",
@@ -78,7 +60,7 @@ export function MenuWindow() {
   return (
     <div className="menu-frame h-full w-full p-2">
       <div className="theme-panel flex h-full flex-col overflow-hidden rounded-[18px] text-ink">
-        <Header game={game} />
+        {view === "home" && <Hero game={game} />}
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <AnimatePresence initial={false} mode="popLayout">
             <motion.div
@@ -93,13 +75,13 @@ export function MenuWindow() {
                 <button
                   type="button"
                   onClick={() => setView("home")}
-                  className="mb-1 flex h-9 w-full items-center gap-1.5 rounded-[10px] px-2 text-[0.88rem] font-bold hover:bg-surface-2"
+                  className="sticky top-0 z-10 mb-1 mt-2 flex h-9 w-full items-center gap-1.5 rounded-[10px] px-2 text-[0.88rem] font-bold hover:bg-surface-2"
                 >
                   <ChevronLeft size={17} aria-hidden />
                   {t(VIEW_TITLE[view])}
                 </button>
               )}
-              {view === "home" && <Home game={game} go={setView} />}
+              {view === "home" && <MenuHome game={game} go={setView} />}
               {view === "theme" && <ThemeView value={theme} onChange={setTheme} />}
               {view === "reminders" && <RemindersView />}
               {view === "agents" && <AgentsView />}
@@ -111,161 +93,6 @@ export function MenuWindow() {
         </div>
       </div>
     </div>
-  );
-}
-
-function Header({ game }: { game: GameState | null }) {
-  const [settings] = useSettings();
-  const t = useT();
-  const pct = game && game.xpForLevel > 0 ? (game.xpIntoLevel / game.xpForLevel) * 100 : 100;
-  return (
-    <div className="border-b border-line px-4 pb-3 pt-3.5">
-      <div className="flex items-center gap-3">
-        <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-accent-soft">
-          <CloudyPet pose={AVATAR_POSE} size={38} portrait kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-[1rem] font-extrabold leading-tight">{petName(settings)}</p>
-          <p className="text-[0.78rem] text-muted">{game ? t("level", { n: game.level }) : t("loading")}</p>
-        </div>
-        <span className="flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-1 text-[0.8rem] font-bold tabular-nums">
-          <Coins size={14} className="text-[#d99a00]" aria-hidden />
-          {game?.coins.toLocaleString() ?? "—"}
-        </span>
-      </div>
-      {game && game.streakDays > 0 && (
-        <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-[0.72rem] font-semibold">
-          <Flame size={12} className="text-[#e8590c]" aria-hidden />
-          {t("streak", { n: game.streakDays })}{game.streakBonusPct > 0 && ` +${game.streakBonusPct}%`}
-        </p>
-      )}
-      <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label={t("level.progress")} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-        <motion.div className="bg-accent-grad h-full rounded-full" initial={false} animate={{ width: `${pct}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
-      </div>
-      {game && (
-        <div className="mt-1 flex justify-between text-[0.7rem] text-muted tabular-nums">
-          <span>
-            {t("xp.progress", { a: game.xpIntoLevel, b: game.xpForLevel || t("xp.max") })}
-          </span>
-          {game.xpForLevel > 0 && (
-            <span>
-              {t("xp.toNext", { n: game.xpForLevel - game.xpIntoLevel, level: game.level + 1 })}
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Home({ game, go }: { game: GameState | null; go: (v: View) => void }) {
-  const [claiming, setClaiming] = useState<string | null>(null);
-  const t = useT();
-  const claim = (id: string) => {
-    setClaiming(id);
-    invoke("game_claim", { questId: id })
-      .catch(() => undefined)
-      .finally(() => setClaiming(null));
-  };
-  return (
-    <>
-      <UpdateBanner />
-      {game && (
-        <section className="px-2 pb-1 pt-2.5" aria-labelledby="tasks-h">
-          <h2 id="tasks-h" className="mb-1.5 text-[0.76rem] font-bold text-muted">{t("tasks.today")}</h2>
-          <ul className="flex flex-col gap-1.5">
-            {game.quests.map((q) => {
-              const done = q.progress >= q.goal;
-              return (
-                <li key={q.id} className="rounded-[10px] bg-surface-2 px-2.5 py-2">
-                  <div className="flex items-center gap-2 text-[0.8rem]">
-                    <span className={`min-w-0 flex-1 truncate ${q.claimed ? "text-muted line-through" : "font-semibold"}`}>{q.label}</span>
-                    {done && !q.claimed ? (
-                      <button
-                        type="button"
-                        disabled={claiming === q.id}
-                        onClick={() => claim(q.id)}
-                        className="bg-accent-grad h-6 rounded-full px-2.5 text-[0.7rem] font-bold text-on-accent transition-transform active:scale-95 disabled:opacity-60"
-                      >
-                        {claiming === q.id ? "…" : t("tasks.claim")}
-                      </button>
-                    ) : (
-                      <span className="text-[0.72rem] tabular-nums text-muted">
-                        {q.claimed ? <Check size={14} className="text-accent" aria-label={t("tasks.claimed")} /> : `${q.progress}/${q.goal}`}
-                      </span>
-                    )}
-                  </div>
-                  {!q.claimed && (
-                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface">
-                      <div className="bg-accent-grad h-full rounded-full transition-[width] duration-500" style={{ width: `${(q.progress / q.goal) * 100}%` }} />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      <section className="px-1 pt-2.5" aria-labelledby="open-h">
-        <h2 id="open-h" className="mb-1.5 px-1 text-[0.76rem] font-bold text-muted">{t("menu.open")}</h2>
-        <div className="grid grid-cols-4 gap-1.5">
-          <OpenTile icon={<House size={19} />} label={t("menu.home")} onClick={() => openSection(null)} />
-          <OpenTile icon={<ShoppingBag size={19} />} label={t("menu.openStore")} onClick={() => openSection("store")} />
-          <OpenTile icon={<Sprout size={19} />} label={t("menu.farm")} onClick={() => openSection("farm")} />
-          <OpenTile icon={<FlaskConical size={19} />} label={t("menu.lab")} onClick={() => openSection("lab")} />
-        </div>
-      </section>
-      <ul className="mt-1.5">
-        <MenuItem icon={<Timer size={17} />} label={t("menu.focus")} onClick={() => void invoke("focus_command", { command: { type: "start" } })} />
-        <MenuItem icon={<PawPrint size={17} />} label={t("menu.pet")} chevron onClick={() => go("pet")} />
-        <MenuItem icon={<Plug size={17} />} label={t("menu.agents")} chevron onClick={() => go("agents")} />
-        <MenuItem icon={<Bell size={17} />} label={t("menu.reminders")} chevron onClick={() => go("reminders")} />
-        <MenuItem icon={<PanelBottom size={17} />} label={t("menu.dock")} chevron onClick={() => go("dock")} />
-        <MenuItem icon={<Palette size={17} />} label={t("menu.theme")} chevron onClick={() => go("theme")} />
-        <MenuItem icon={<Languages size={17} />} label={t("lang.label")} chevron onClick={() => go("lang")} />
-        <MenuItem icon={<EyeOff size={17} />} label={t("menu.hidePet")} onClick={() => void invoke("pet_hide").catch(() => undefined)} />
-        <MenuItem icon={<Power size={17} />} label={t("menu.quit")} onClick={() => void invoke("app_quit").catch(() => undefined)} />
-      </ul>
-    </>
-  );
-}
-
-/** Open Cloudy Home, optionally on one page, and tuck the menu away. */
-function openSection(section: "store" | "farm" | "lab" | null) {
-  void getCurrentWindow().hide();
-  void invoke("home_open", { section }).catch(() => undefined);
-}
-
-function OpenTile({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex h-[62px] min-w-0 flex-col items-center justify-center gap-1 rounded-[12px] bg-surface-2 px-1 text-[0.72rem] font-bold transition-[background-color,transform] hover:bg-accent-soft active:scale-[0.96]"
-    >
-      <span className="text-accent" aria-hidden>
-        {icon}
-      </span>
-      <span className="w-full truncate text-center">{label}</span>
-    </button>
-  );
-}
-
-function MenuItem({ icon, label, onClick, chevron }: { icon: ReactNode; label: string; onClick: () => void; chevron?: boolean }) {
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onClick}
-        className="flex h-10 w-full items-center gap-3 rounded-[10px] px-2.5 text-[0.88rem] font-semibold transition-[background-color,transform] hover:bg-surface-2 active:scale-[0.985]"
-      >
-        <span className="text-muted" aria-hidden>
-          {icon}
-        </span>
-        {label}
-        {chevron && <ChevronRight size={16} className="ms-auto text-muted" aria-hidden />}
-      </button>
-    </li>
   );
 }
 

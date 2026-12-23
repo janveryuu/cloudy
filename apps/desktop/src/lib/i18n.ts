@@ -19,6 +19,14 @@ import { he } from "./locales/he";
  * key (a missing one is a type error). Placeholders look like {name}.
  */
 const en = {
+  "splash.waking": "Cloudy is waking up",
+  "menu.dnd": "Do not disturb",
+  "menu.focusShort": "Focus",
+  "menu.on": "On",
+  "menu.off": "Off",
+  "menu.ready": "{n} ready",
+  "menu.working": "{n} working",
+  "menu.canBuy": "{n} to buy",
   "lang.label": "Language",
   "lang.auto": "Same as Windows",
   "loading": "Loading…",
