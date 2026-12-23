@@ -51,7 +51,8 @@ export function Hero({ game }: { game: GameState | null }) {
           <span className="min-w-0">
             <span className="block truncate text-[1.08rem] font-extrabold leading-tight tracking-[-0.01em]">{petName(settings)}</span>
             <span className="block truncate text-[0.74rem] font-semibold">
-              {game ? (game.xpForLevel > 0 ? t("xp.progress", { a: game.xpIntoLevel, b: game.xpForLevel }) : t("xp.max")) : t("loading")}
+              {/* Isolated, or right-to-left text swaps the two numbers. */}
+              {game ? (game.xpForLevel > 0 ? <bdi dir="ltr">{t("xp.progress", { a: game.xpIntoLevel, b: game.xpForLevel })}</bdi> : t("xp.max")) : t("loading")}
             </span>
           </span>
         </div>

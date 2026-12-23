@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { SCENE_H, SCENE_W, SunsetScene } from "../splash/SunsetScene";
@@ -38,7 +38,21 @@ export function SplashWindow() {
     };
   }, []);
 
+  // Text waits for its own font (briefly), so it never swaps mid-splash.
+  const [fontReady, setFontReady] = useState(false);
   useEffect(() => {
+    let alive = true;
+    const show = () => alive && setFontReady(true);
+    const cap = window.setTimeout(show, 600);
+    document.fonts.load('800 17px "Nunito Variable"').then(show, show);
+    return () => {
+      alive = false;
+      window.clearTimeout(cap);
+    };
+  }, []);
+
+  // Layout effect: the first frame is painted before the card is ever shown.
+  useLayoutEffect(() => {
     const el = canvas.current;
     if (!el) return;
     const dpr = window.devicePixelRatio || 1;
@@ -46,6 +60,7 @@ export function SplashWindow() {
     el.height = Math.round(SCENE_H * dpr);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scene = new SunsetScene(el, reduced);
+    scene.draw(0);
     const start = performance.now();
     let raf = 0;
     let last = 0;
@@ -76,7 +91,7 @@ export function SplashWindow() {
         }}
       >
         <canvas ref={canvas} aria-hidden className="block" style={{ width: SCENE_W, height: SCENE_H }} />
-        <div className="absolute inset-x-0 bottom-5 flex flex-col items-center gap-2">
+        <div className="absolute inset-x-0 bottom-5 flex flex-col items-center gap-2 transition-opacity duration-200" style={{ opacity: fontReady ? 1 : 0 }}>
           <p className="text-[1.05rem] font-extrabold tracking-[-0.01em] text-[#5a2348]">{t("splash.waking")}</p>
           <div className="h-1.5 w-40 overflow-hidden rounded-full bg-[#5a2348]/20" role="progressbar" aria-label={t("splash.waking")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
             <div className="h-full rounded-full bg-[#e2553f] transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />

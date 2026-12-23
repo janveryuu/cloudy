@@ -126,7 +126,7 @@ function Place({ icon, label, hint, onClick }: { icon: GlyphName; label: string;
       <span className="transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:scale-105">
         <IconTile name={icon} size={36} />
       </span>
-      <span className="mt-1 w-full truncate text-center text-[0.72rem] font-bold leading-tight">{label}</span>
+      <span className={`mt-1 w-full text-center text-[0.72rem] font-bold leading-tight ${hint ? "truncate" : "line-clamp-2"}`}>{label}</span>
       {hint && <span className="w-full truncate text-center text-[0.63rem] font-bold leading-tight text-accent">{hint}</span>}
     </button>
   );

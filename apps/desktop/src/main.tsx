@@ -28,8 +28,8 @@ import { sendIslandData, takeIslandData } from "./lib/handoff";
  * One bundle serves every window. Each Tauri window loads `index.html?window=<name>`;
  * the browser dev server defaults to the pet lab.
  */
-const windowName = new URLSearchParams(location.search).get("window") ?? "lab";
-document.documentElement.dataset.window = windowName;
+// Set on <html> by public/window-name.js, before the styles load.
+const windowName = document.documentElement.dataset.window ?? "lab";
 
 function App() {
   useDocumentLang();
