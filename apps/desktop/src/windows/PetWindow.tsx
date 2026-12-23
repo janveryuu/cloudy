@@ -249,7 +249,12 @@ export function PetWindow() {
 
   // Restore the spot the user last dropped the pet, if it is still on a screen.
   useEffect(() => {
-    void restorePosition();
+    const b = bodyOf(mainKind, classic);
+    const h = (PET_SIZE * VB.h) / VB.w;
+    // How far the body's centre sits above the window's bottom edge (CSS px).
+    void restorePosition(4 + h - (((b.y0 + b.y1) / 2 - VB.y) / VB.h) * h);
+    // Once, at launch: switching pets later must not move the window.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const onPointerDown = (e: ReactPointerEvent) => {
@@ -354,7 +359,7 @@ function savePosition(x: number, y: number) {
   }
 }
 
-async function restorePosition() {
+async function restorePosition(lift: number) {
   let saved: { x: number; y: number } | null;
   try {
     const raw = localStorage.getItem(POS_KEY);
@@ -365,17 +370,11 @@ async function restorePosition() {
   if (!saved || !Number.isFinite(saved.x) || !Number.isFinite(saved.y)) return;
   const monitors = await availableMonitors();
   const size = await getCurrentWindow().outerSize();
-  // The pet sits in the middle of its window; that point must be on a screen.
+  // The pet stands at the bottom middle of its window; its centre must be on a screen.
   const cx = saved.x + size.width / 2;
-  const cy = saved.y + size.height / 2;
   const onScreen = monitors.some((m) => {
-    const margin = 60 * m.scaleFactor;
-    return (
-      cx >= m.position.x + margin &&
-      cx <= m.position.x + m.size.width - margin &&
-      cy >= m.position.y + margin &&
-      cy <= m.position.y + m.size.height - margin / 2
-    );
+    const cy = saved.y + size.height - lift * m.scaleFactor;
+    return cx >= m.position.x && cx <= m.position.x + m.size.width && cy >= m.position.y && cy <= m.position.y + m.size.height;
   });
   if (onScreen) await getCurrentWindow().setPosition(new PhysicalPosition(saved.x, saved.y));
 }

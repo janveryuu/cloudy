@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { CloudyPet, usePetEngine, type AgentStatus, type Effort, type LabAction, type PetKind } from "@cloudy/pet-rig";
+import { CloudyPet, lookFor, usePetEngine, type AgentStatus, type Effort, type LabAction, type PetKind } from "@cloudy/pet-rig";
+import { dragLimits } from "../lib/petBounds";
 
 interface PetStageProps {
   agentStatus: AgentStatus;
@@ -36,6 +37,7 @@ export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captu
     offX: number;
     offY: number;
     lastX: number;
+    lastY: number;
     lastT: number;
     moved: boolean;
   } | null>(null);
@@ -82,6 +84,7 @@ export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captu
       offX: e.clientX - pr.left + sr.left,
       offY: e.clientY - pr.top + sr.top,
       lastX: e.clientX,
+      lastY: e.clientY,
       lastT: performance.now(),
       moved: false,
     };
@@ -105,13 +108,15 @@ export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captu
     const pet = petRef.current;
     if (!stage || !pet) return;
     const sr = stage.getBoundingClientRect();
-    const x = clamp(e.clientX - d.offX, 0, sr.width - pet.offsetWidth);
-    const y = clamp(e.clientY - d.offY, 0, sr.height - pet.offsetHeight);
+    const lim = dragLimits(lookFor(kind ?? "cloudy", classic), { w: pet.offsetWidth, h: pet.offsetHeight }, { w: sr.width, h: sr.height });
+    const x = clamp(e.clientX - d.offX, lim.minX, lim.maxX);
+    const y = clamp(e.clientY - d.offY, lim.minY, lim.maxY);
     setPos({ x, y });
     const now = performance.now();
     const dt = Math.max(1, now - d.lastT) / 1000;
-    engine.dragMove((e.clientX - d.lastX) / dt);
+    engine.dragMove((e.clientX - d.lastX) / dt, (e.clientY - d.lastY) / dt);
     d.lastX = e.clientX;
+    d.lastY = e.clientY;
     d.lastT = now;
   };
 

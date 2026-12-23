@@ -308,7 +308,13 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
         return;
     };
     let grab = (cursor.0 - origin.x as f64, cursor.1 - origin.y as f64);
-    let size = window.outer_size().ok();
+    // The pet's visible body inside its (mostly empty) window: always the first hitbox.
+    let body = app
+        .state::<OverlayState>()
+        .hitboxes
+        .lock()
+        .ok()
+        .and_then(|all| all.get(PET_LABEL).and_then(|b| b.first().copied()));
     thread::spawn(move || {
         let mut pos = (origin.x, origin.y);
         let mut last = (cursor, Instant::now());
@@ -335,21 +341,14 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
             }
             thread::sleep(Duration::from_millis(4));
         }
-        // Keep at least part of the pet on some screen.
-        if let (Some(size), Ok(monitors)) = (size, window.available_monitors()) {
-            let (w, h) = (size.width as i32, size.height as i32);
-            let visible = monitors.iter().any(|m| pet_on_monitor(pos, (w, h), m));
-            if !visible {
-                if let Ok(Some(m)) = window.primary_monitor() {
-                    let a = m.work_area();
-                    // Put the pet (the middle of the window) back inside the work area.
-                    let margin = (PET_MARGIN * m.scale_factor()) as i32;
-                    pos = (
-                        pos.0.clamp(a.position.x - w / 2 + margin, a.position.x + a.size.width as i32 - w / 2 - margin),
-                        pos.1.clamp(a.position.y - h / 2 + margin, a.position.y + a.size.height as i32 - h),
-                    );
-                    move_window(&window, pos.0, pos.1);
-                }
+        // Keep the whole pet on the screen it was dropped on, right up to every edge.
+        if let (Some(b), Ok(monitors)) = (body, window.available_monitors()) {
+            let body = Area::of_hitbox(&b, scale);
+            let screens: Vec<Area> = monitors.iter().map(Area::of_monitor).collect();
+            let settled = settle(pos, body, &screens);
+            if settled != pos {
+                pos = settled;
+                move_window(&window, pos.0, pos.1);
             }
         }
         DRAGGING.store(false, Ordering::SeqCst);
@@ -357,16 +356,43 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
     });
 }
 
-/// How much of the pet must stay on screen, in CSS px from its centre.
-const PET_MARGIN: f64 = 60.0;
+/// A rectangle in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Area {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
 
-/// True when the pet itself (the centre of its window) sits on this monitor.
-fn pet_on_monitor(pos: (i32, i32), size: (i32, i32), m: &tauri::Monitor) -> bool {
-    let margin = (PET_MARGIN * m.scale_factor()) as i32;
-    let (cx, cy) = (pos.0 + size.0 / 2, pos.1 + size.1 / 2);
-    let (mx, my) = (m.position().x, m.position().y);
-    let (mw, mh) = (m.size().width as i32, m.size().height as i32);
-    cx >= mx + margin && cx <= mx + mw - margin && cy >= my + margin && cy <= my + mh - margin / 2
+impl Area {
+    fn of_monitor(m: &tauri::Monitor) -> Self {
+        Self { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32 }
+    }
+
+    fn of_hitbox(b: &Hitbox, scale: f64) -> Self {
+        let px = |v: f64| (v * scale).round() as i32;
+        Self { x: px(b.x), y: px(b.y), w: px(b.width), h: px(b.height) }
+    }
+
+    /// Squared distance from a point to the nearest point of this rectangle (0 inside).
+    fn distance(&self, x: i32, y: i32) -> i64 {
+        let dx = (self.x - x).max(x - (self.x + self.w)).max(0) as i64;
+        let dy = (self.y - y).max(y - (self.y + self.h)).max(0) as i64;
+        dx * dx + dy * dy
+    }
+}
+
+/// Where the pet's window ends up after a drop at `pos`: the nearest spot that
+/// keeps its visible `body` (relative to the window) on the closest screen.
+fn settle(pos: (i32, i32), body: Area, screens: &[Area]) -> (i32, i32) {
+    let (cx, cy) = (pos.0 + body.x + body.w / 2, pos.1 + body.y + body.h / 2);
+    let Some(s) = screens.iter().min_by_key(|s| s.distance(cx, cy)) else { return pos };
+    let fit = |v: i32, lo: i32, hi: i32| v.max(lo).min(hi.max(lo));
+    (
+        fit(pos.0, s.x - body.x, s.x + s.w - body.x - body.w),
+        fit(pos.1, s.y - body.y, s.y + s.h - body.y - body.h),
+    )
 }
 
 #[cfg(windows)]
@@ -505,4 +531,38 @@ fn bottom_dock_top(mon_x: i32, mon_bottom: i32, mon_width: i32, band: i32) -> Op
 #[cfg(not(windows))]
 fn bottom_dock_top(_: i32, _: i32, _: i32, _: i32) -> Option<i32> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: Area = Area { x: 0, y: 0, w: 1920, h: 1080 };
+    const BODY: Area = Area { x: 270, y: 145, w: 120, h: 95 };
+
+    #[test]
+    fn the_pet_can_rest_against_every_edge() {
+        // Window pushed far past each edge: the body itself stops at the edge.
+        assert_eq!(settle((600, -900), BODY, &[SCREEN]), (600, -145));
+        assert_eq!(settle((600, 5000), BODY, &[SCREEN]), (600, 1080 - 145 - 95));
+        assert_eq!(settle((-900, 300), BODY, &[SCREEN]), (-270, 300));
+        assert_eq!(settle((5000, 300), BODY, &[SCREEN]), (1920 - 270 - 120, 300));
+    }
+
+    #[test]
+    fn a_drop_inside_the_screen_stays_put() {
+        assert_eq!(settle((600, -145), BODY, &[SCREEN]), (600, -145));
+        assert_eq!(settle((600, 400), BODY, &[SCREEN]), (600, 400));
+    }
+
+    #[test]
+    fn a_drop_on_a_second_screen_stays_on_it() {
+        let left = Area { x: -1280, y: 200, w: 1280, h: 720 };
+        assert_eq!(settle((-900, -300), BODY, &[SCREEN, left]), (-900, 200 - 145));
+    }
+
+    #[test]
+    fn no_screens_changes_nothing() {
+        assert_eq!(settle((5, 6), BODY, &[]), (5, 6));
+    }
 }
