@@ -85,6 +85,8 @@ export interface LookRig {
   hover?: boolean;
   /** Parts hidden under a hat. */
   hatHides?: string[];
+  /** Parts drawn only while a hat hides others (the head under the curl). */
+  hatShows?: string[];
   /** Top centre of the head and its width, in cells (hats). */
   head: [number, number, number];
   /** Right paw, in cells (held items). */
@@ -107,7 +109,7 @@ const flick = (t: number, every: number) => {
 export const RIGS: Record<PetLook, LookRig> = {
   // Claude: orange bun with a cream curl and four little feet.
   tangerine: {
-    order: ["curl", "foot1", "foot2", "foot3", "foot4", "armL", "armR", "body", "face"],
+    order: ["curl", "cap", "foot1", "foot2", "foot3", "foot4", "armL", "armR", "body", "face"],
     pivots: {
       curl: [52, 26],
       armL: [10, 50],
@@ -119,6 +121,7 @@ export const RIGS: Record<PetLook, LookRig> = {
       root: [47, 72],
     },
     hatHides: ["curl"],
+    hatShows: ["cap"],
     head: [47, 22, 62],
     hand: [92, 48],
     back: [47, 44, 70],

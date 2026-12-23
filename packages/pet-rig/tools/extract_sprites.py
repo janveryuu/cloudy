@@ -41,6 +41,8 @@ FOLD = [(40, 8), (54, 8), (66, 12), (80, 13), (82, 26), (86, 34), (84, 41), (78,
 LOOKS = {
     "tangerine": dict(
         s=4, colors=40, px=2, cx=47.5,
+        # The crown of the head, shown only when a hat hides the curl.
+        cap=[(38, 16), (44, 14), (56, 14), (62, 16), (66, 18), (72, 22), (72, 30), (38, 30)],
         parts=[
             ("eyeL", R(27, 31, 40, 50), dict(feature=True)),
             ("eyeR", R(55, 31, 68, 50), dict(feature=True)),
@@ -332,6 +334,10 @@ def build(name, cfg):
 
     # Colours for drawn expressions.
     valid = g >= 0
+    cap = None
+    if "cap" in cfg:
+        cap = np.full_like(g, -1)
+        inside = poly_mask(g.shape, cfg["cap"])
     lums = np.array([lum(c) for c in pal])
     counts = np.bincount(g[valid], minlength=len(pal))
     dark = [k for k in np.argsort(-counts) if lums[k] < 70]
@@ -345,6 +351,15 @@ def build(name, cfg):
         ring[max(0, ys.min() - 3): ys.max() + 4, max(0, xs.min() - 3): xs.max() + 4] = True
     sk = layers[u][ring & (layers[u] >= 0)]
     skin = hexc(pal[np.bincount(sk[lums[sk] > 120] if (lums[sk] > 120).any() else sk).argmax()])
+
+    if cap is not None:
+        # Skin with an ink rim along the top, like the rest of the outline.
+        rgb = lambda c: np.abs(np.asarray(pal, int) - [int(c[i: i + 2], 16) for i in (1, 3, 5)]).sum(1).argmin()  # noqa: E731
+        cap[inside] = rgb(skin)
+        for i in np.where(inside.any(0))[0]:
+            top = np.where(inside[:, i])[0].min()
+            cap[top: top + cfg["px"], i] = rgb(ink)
+        layers["cap"] = cap
 
     u_ = min(MAX_W / w, MAX_H / h)
     out = dict(

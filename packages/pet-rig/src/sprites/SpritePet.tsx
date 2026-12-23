@@ -47,6 +47,12 @@ function center(s: SpriteSheet, part: string): [number, number] {
   return p ? [p.x + p.w / 2, p.y + p.h / 2] : [s.w / 2, s.h / 2];
 }
 
+/** The pet's visible body as fractions of its drawing box (the box has empty headroom). */
+export function bodyFrame(look: PetLook): { x0: number; x1: number; y0: number; y1: number } {
+  const b = anchorsOf(look).box;
+  return { x0: (b.x + 26) / 52, x1: (b.x + b.w + 26) / 52, y0: (b.y + 30) / 46, y1: (b.y + b.h + 30) / 46 };
+}
+
 export function motionOf(pose: Pose): Motion {
   const typing = pose.typing;
   return {
@@ -76,8 +82,10 @@ interface SpritePetProps {
   faceLayer?: ReactNode;
 }
 
+const NONE: string[] = [];
+
 /** A sprite pet: reference art cut into parts, each moved by the pet's own rig. */
-export function SpritePet({ look, pose, hide = [], headLayer, faceLayer }: SpritePetProps) {
+export function SpritePet({ look, pose, hide = NONE, headLayer, faceLayer }: SpritePetProps) {
   const s = sheetOf(look);
   const rig = RIGS[look];
   const xf = rig.motion(motionOf(pose));
@@ -103,6 +111,7 @@ export function SpritePet({ look, pose, hide = [], headLayer, faceLayer }: Sprit
         </g>
       );
     }
+    if (hide.length === 0 && rig.hatShows?.includes(name)) return null;
     const part = s.parts[name];
     const children = order.filter((c) => parent[c] === name);
     if (!part && children.length === 0) return null;

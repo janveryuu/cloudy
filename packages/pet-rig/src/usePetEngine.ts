@@ -1,8 +1,9 @@
-import { createElement, memo, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { PetEngine, type Pose } from "./engine";
-import type { AgentStatus, Effort, PetAction } from "./types";
-import { frameBudget, useLoopsPaused, type FrameBudget } from "./loops";
-import { CloudyPet, type CloudyPetProps } from "./CloudyPet";
+import { gapFor } from "./frameGap";
+import { PetCanvas, type PetCanvasProps } from "./stage/PetCanvas";
+import type { AgentStatus, Effort } from "./types";
+import { frameBudget, useLoopsPaused } from "./loops";
 
 export interface UsePetEngineOptions {
   agentStatus: AgentStatus;
@@ -40,19 +41,6 @@ export function usePetController({ agentStatus, effort, reducedMotion }: Omit<Us
   }, [engine, reducedMotion]);
 
   return engine;
-}
-
-// Direct interaction and short celebrations get every frame.
-const INTERACTIVE = new Set<PetAction>(["drag", "pat", "done", "cheer", "type"]);
-
-/** How long to wait between redraws for this pose. */
-function gapFor(pose: Pose, b: FrameBudget): number {
-  if (INTERACTIVE.has(pose.action)) return b.activeMs;
-  // Sparks and dust drift slowly: the working rate keeps them smooth.
-  if (pose.particles.length > 0) return Math.min(b.workMs, b.calmMs);
-  if (pose.action === "sleep") return b.sleepMs;
-  if (pose.action === "idle") return b.calmMs;
-  return b.workMs;
 }
 
 /** Ticks the engine on requestAnimationFrame and returns the pose to draw. */
@@ -107,10 +95,7 @@ export function usePetEngine({ paused = false, ...opts }: UsePetEngineOptions) {
   return { pose, engine };
 }
 
-export type LivePetProps = Omit<CloudyPetProps, "pose"> & { engine: PetEngine; paused?: boolean };
+export type LivePetProps = PetCanvasProps;
 
 /** A pet that animates itself; its parent doesn't re-render per frame. */
-export const LivePet = memo(function LivePet({ engine, paused, ...rest }: LivePetProps) {
-  const pose = usePoseLoop(engine, paused);
-  return createElement(CloudyPet, { ...rest, pose });
-});
+export const LivePet = PetCanvas;
