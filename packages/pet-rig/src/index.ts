@@ -5,6 +5,8 @@ export * from "./spring";
 export * from "./effort";
 export * from "./brain";
 export * from "./engine";
+export { Paint, imageOf, onImagesReady, paintScene, type PaintFrame } from "./stage/painter";
+export { PetScene, frameOf, type SceneProps } from "./PetScene";
 export { CloudyPet, type CloudyPetProps } from "./CloudyPet";
 export {
   CLASSIC_LOOKS,

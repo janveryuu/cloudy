@@ -1,39 +1,88 @@
-import { useEffect } from "react";
-import { motion } from "motion/react";
-import { CloudyPet, usePetEngine } from "@cloudy/pet-rig";
-import { useSettings, petName } from "../lib/settings";
-import { useTheme } from "../lib/theme";
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { SCENE_H, SCENE_W, SunsetScene } from "../splash/SunsetScene";
+import { isTauri } from "../lib/agents";
+import { useT } from "../lib/i18n";
 
-/** Brief launch splash: the pet hops in and waves while windows warm up. */
+interface Boot {
+  done: number;
+  total: number;
+  leaving: boolean;
+}
+
+/**
+ * Launch splash: Cloudy hops through a sunset while the windows really start.
+ * It is always Cloudy, whichever pet you chose. The core closes it when every
+ * window reports ready (boot.rs).
+ */
 export function SplashWindow() {
-  useTheme();
-  const [settings] = useSettings();
-  const { pose, engine } = usePetEngine({ agentStatus: "idle", effort: "medium" });
+  const t = useT();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [boot, setBoot] = useState<Boot>({ done: 0, total: 1, leaving: false });
+  const leaving = useRef(false);
 
   useEffect(() => {
-    const t = window.setTimeout(() => engine.perform("cheer"), 250);
-    return () => window.clearTimeout(t);
-  }, [engine]);
+    if (!isTauri()) return;
+    let alive = true;
+    const on = (b: Boot) => {
+      if (!alive) return;
+      leaving.current ||= b.leaving;
+      setBoot(b);
+    };
+    const un = listen<Boot>("boot://progress", ({ payload }) => on(payload));
+    void un.then(() => invoke<Boot>("boot_state").then(on).catch(() => undefined));
+    return () => {
+      alive = false;
+      void un.then((f) => f());
+    };
+  }, []);
 
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const dpr = window.devicePixelRatio || 1;
+    el.width = Math.round(SCENE_W * dpr);
+    el.height = Math.round(SCENE_H * dpr);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const scene = new SunsetScene(el, reduced);
+    const start = performance.now();
+    let raf = 0;
+    let last = 0;
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      if (now - last < 15) return;
+      last = now;
+      const s = (now - start) / 1000;
+      if (leaving.current) scene.leave(s);
+      scene.draw(s);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const pct = Math.max(8, (boot.done / Math.max(1, boot.total)) * 100);
   return (
-    <div className="grid h-full w-full place-items-center p-3">
-      <motion.div
-        className="theme-panel flex w-full flex-col items-center rounded-[22px] px-6 pb-6 pt-4 text-ink"
-        initial={{ opacity: 0, scale: 0.92, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 380, damping: 28 }}
+    <div className="grid h-full w-full place-items-center">
+      <div
+        className="relative overflow-hidden rounded-[28px] transition-[opacity,transform] duration-300 ease-out"
+        style={{
+          width: SCENE_W,
+          height: SCENE_H,
+          boxShadow: "0 18px 34px -14px rgb(60 20 50 / 0.55)",
+          opacity: boot.leaving ? 0 : 1,
+          transform: boot.leaving ? "scale(1.04)" : "none",
+          transitionDelay: boot.leaving ? "420ms" : "0ms",
+        }}
       >
-        <CloudyPet pose={pose} size={180} kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} />
-        <p className="mt-1 text-[1.5rem] font-black tracking-[-0.02em]">{petName(settings)}</p>
-        <div className="mt-3 h-1.5 w-36 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Starting up">
-          <motion.div
-            className="bg-accent-grad h-full rounded-full"
-            initial={{ width: "8%" }}
-            animate={{ width: "100%" }}
-            transition={{ duration: 1.4, ease: [0.4, 0, 0.2, 1] }}
-          />
+        <canvas ref={canvas} aria-hidden className="block" style={{ width: SCENE_W, height: SCENE_H }} />
+        <div className="absolute inset-x-0 bottom-5 flex flex-col items-center gap-2">
+          <p className="text-[1.05rem] font-extrabold tracking-[-0.01em] text-[#5a2348]">{t("splash.waking")}</p>
+          <div className="h-1.5 w-40 overflow-hidden rounded-full bg-[#5a2348]/20" role="progressbar" aria-label={t("splash.waking")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+            <div className="h-full rounded-full bg-[#e2553f] transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
+          </div>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

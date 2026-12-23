@@ -17,6 +17,7 @@ import { GenieWindow } from "./dock/GenieWindow";
 import { WeatherLab } from "./windows/WeatherLab";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 import { setLoopsPaused } from "@cloudy/pet-rig";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "./lib/agents";
 import { startPerfMode } from "./lib/perf";
@@ -97,4 +98,6 @@ if (root) {
       </MotionConfig>
     </StrictMode>,
   );
+  // Tell the splash this window's page is up (after its first frame is laid out).
+  if (isTauri()) window.setTimeout(() => void invoke("boot_ready").catch(() => undefined), 60);
 }

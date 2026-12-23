@@ -1,6 +1,14 @@
 import type { StringKey } from "../i18n";
 
 export const ko: Record<StringKey, string> = {
+  "splash.waking": "Cloudy가 일어나는 중",
+  "menu.dnd": "방해 금지",
+  "menu.focusShort": "집중",
+  "menu.on": "켬",
+  "menu.off": "끔",
+  "menu.ready": "{n}개 준비됨",
+  "menu.working": "{n}개 작업 중",
+  "menu.canBuy": "{n}개 구매 가능",
   "lang.label": "언어",
   "lang.auto": "Windows와 같게",
   "loading": "불러오는 중…",

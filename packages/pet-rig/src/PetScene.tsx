@@ -33,6 +33,8 @@ export interface SceneProps {
   uid: string;
   /** The action before the current one (for "on release" reactions). */
   prev: PetAction | null;
+  /** Draw the ground shadow (default yes). */
+  shadow?: boolean;
 }
 
 /** The part of the scene to frame, in pet units: [x, y, w, h]. */
@@ -52,7 +54,7 @@ export function petLabel({ kind = "cloudy", classic }: Pick<SceneProps, "kind" |
  * Everything one frame shows, as SVG elements. Pure and free of hooks: the
  * canvas painter (stage/painter.ts) walks the same tree that React renders.
  */
-export function PetScene({ pose, equipped = [], kind = "cloudy", classic, reaction = null, uid, prev: history }: SceneProps): ReactElement {
+export function PetScene({ pose, equipped = [], kind = "cloudy", classic, reaction = null, uid, prev: history, shadow = true }: SceneProps): ReactElement {
   const look = lookFor(kind, classic);
   const rig = RIGS[look];
   const anchors = anchorsOf(look);
@@ -95,14 +97,16 @@ export function PetScene({ pose, equipped = [], kind = "cloudy", classic, reacti
       </defs>
 
       {/* Ground shadow */}
-      <ellipse
-        cx={0}
-        cy={8.7}
-        rx={10 * shadowScale}
-        ry={1.6 * shadowScale}
-        fill={C.shadow}
-        opacity={0.16 * shadowScale}
-      />
+      {shadow && (
+        <ellipse
+          cx={0}
+          cy={8.7}
+          rx={10 * shadowScale}
+          ry={1.6 * shadowScale}
+          fill={C.shadow}
+          opacity={0.16 * shadowScale}
+        />
+      )}
 
       <AuraLayer id={wear.aura} a={anchors} ctx={ctxFor(wear.aura)} uid={uid} lift={pose.bob + hover} />
 

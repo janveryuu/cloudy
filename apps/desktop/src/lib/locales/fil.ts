@@ -1,6 +1,14 @@
 import type { StringKey } from "../i18n";
 
 export const fil: Record<StringKey, string> = {
+  "splash.waking": "Gumigising na si Cloudy",
+  "menu.dnd": "Huwag istorbohin",
+  "menu.focusShort": "Focus",
+  "menu.on": "Naka-on",
+  "menu.off": "Naka-off",
+  "menu.ready": "{n} handa na",
+  "menu.working": "{n} gumagana",
+  "menu.canBuy": "{n} mabibili",
   "lang.label": "Wika",
   "lang.auto": "Kapareho ng Windows",
   "loading": "Naglo-load…",

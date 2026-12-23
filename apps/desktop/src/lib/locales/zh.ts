@@ -1,6 +1,14 @@
 import type { StringKey } from "../i18n";
 
 export const zh: Record<StringKey, string> = {
+  "splash.waking": "Cloudy 正在醒来",
+  "menu.dnd": "勿扰",
+  "menu.focusShort": "专注",
+  "menu.on": "开",
+  "menu.off": "关",
+  "menu.ready": "{n} 个可收",
+  "menu.working": "{n} 个工作中",
+  "menu.canBuy": "{n} 件可买",
   "lang.label": "语言",
   "lang.auto": "跟随 Windows",
   "loading": "正在加载…",

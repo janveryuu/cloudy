@@ -1,6 +1,14 @@
 import type { StringKey } from "../i18n";
 
 export const pt: Record<StringKey, string> = {
+  "splash.waking": "Cloudy está acordando",
+  "menu.dnd": "Não perturbe",
+  "menu.focusShort": "Foco",
+  "menu.on": "Ligado",
+  "menu.off": "Desligado",
+  "menu.ready": "{n} prontos",
+  "menu.working": "{n} trabalhando",
+  "menu.canBuy": "{n} para comprar",
   "lang.label": "Idioma",
   "lang.auto": "Igual ao Windows",
   "loading": "Carregando…",

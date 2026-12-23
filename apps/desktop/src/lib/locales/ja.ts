@@ -1,6 +1,14 @@
 import type { StringKey } from "../i18n";
 
 export const ja: Record<StringKey, string> = {
+  "splash.waking": "Cloudyが起きています",
+  "menu.dnd": "おやすみモード",
+  "menu.focusShort": "集中",
+  "menu.on": "オン",
+  "menu.off": "オフ",
+  "menu.ready": "{n}個 収穫可",
+  "menu.working": "{n}件 作業中",
+  "menu.canBuy": "{n}個 購入可",
   "lang.label": "言語",
   "lang.auto": "Windows と同じ",
   "loading": "読み込み中…",

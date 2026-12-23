@@ -2,6 +2,7 @@ mod account;
 mod activity;
 mod agents;
 mod backup;
+mod boot;
 mod farm;
 mod focus;
 mod game;
@@ -63,7 +64,10 @@ pub fn run() {
         .manage(account::AccountState::default())
         .manage(updates::UpdateState::default())
         .manage(OverlayState::default())
+        .manage(boot::Boot::default())
         .invoke_handler(tauri::generate_handler![
+            boot::boot_ready,
+            boot::boot_state,
             pet_window::set_hitboxes,
             pet_window::pet_drag_start,
             agents::agents_snapshot,
@@ -281,7 +285,7 @@ pub fn run() {
             // when the user keeps it on) or straight to the companions.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(1600));
+                boot::wait(&handle);
                 let onboarded = settings::get(&handle, "onboarded") == "1";
                 let crashed = onboarded && diagnostics::has_crash(&handle);
                 let home = !onboarded || crashed || settings::get(&handle, "home.onLaunch") == "1";
@@ -289,9 +293,7 @@ pub fn run() {
                 if !opened {
                     companions::launch(&handle);
                 }
-                if let Some(s) = handle.get_webview_window("splash") {
-                    let _ = s.destroy();
-                }
+                boot::close(&handle);
             });
             Ok(())
         })
