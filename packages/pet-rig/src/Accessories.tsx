@@ -1,10 +1,16 @@
 import catalogJson from "./catalog.json";
 import { ITEM_ART } from "./items/art";
 import { fitItem, heldScale, type Placed } from "./items/fit";
+import { AURAS } from "./items/auras/effects";
+import { Brush, type AuraFrame } from "./items/auras/brush";
+import { Friend } from "./items/friends/Friend";
+import type { FriendPose } from "./items/friends/brain";
 import { ItemSprite } from "./items/ItemSprite";
 import { MOTIONS, type Ctx } from "./items/motion";
-import type { PetLook } from "./sprites/looks";
-import { sheetOf, type Anchors } from "./sprites/SpritePet";
+import { lookFor, type ClassicLook, type PetLook } from "./sprites/looks";
+import { anchorsOf, sheetOf, type Anchors } from "./sprites/SpritePet";
+import { Paint } from "./stage/painter";
+import type { PetKind } from "./types";
 
 /**
  * Store items: pixel-art cutouts from assets/store/premium, built into
@@ -56,8 +62,8 @@ const GROUND = 8.4;
 export function friendSpot(id: string, a: Anchors): { x: number; y: number; w: number } | null {
   const art = ITEM_ART[id];
   if (!art) return null;
-  const w = art.width;
-  const x = Math.max(-26 + w / 2 + 0.5, a.box.x - w * 0.42);
+  const w = art.width * 1.2;
+  const x = Math.max(-30 + w / 2, a.box.x - w * 0.46);
   const y = art.mode === "hover" ? a.box.y + a.box.h * 0.32 : GROUND;
   return { x, y, w };
 }
@@ -173,33 +179,54 @@ export function HandsLayer({ id, x, y, ctx, uid, look }: { id: string | undefine
   return <ItemSprite art={art} motion={MOTIONS[id]} ctx={ctx} uid={`${uid}-hands`} x={x + ox * k} y={y + oy * k} w={art.width * k} k={k} />;
 }
 
-/** Companion beside the pet, on the ground or hovering. */
-export function FriendLayer({ id, a, ctx, uid, lag = 0 }: LayerProps & { lag?: number }) {
+/** The friend this pet has, and the room it gets (for the engine). */
+export function friendFor({ equipped, kind, classic }: { equipped?: readonly string[]; kind?: PetKind; classic?: ClassicLook | string | null }): { id: string; home: number; reach: number; half: number } | null {
+  const id = equipped?.find((e) => slotOf(e) === "friend");
+  if (!id) return null;
+  const a = anchorsOf(lookFor(kind ?? "cloudy", classic));
+  const spot = friendSpot(id, a);
+  return spot && { id, home: spot.x, reach: a.box.w / 2, half: spot.w / 2 };
+}
+
+/** Companion beside the pet: walks, plays, naps, and passes behind it. */
+export function FriendLayer({ id, a, uid, pose, behind }: Omit<LayerProps, "ctx"> & { pose: FriendPose | null; behind: boolean }) {
   const spot = id ? friendSpot(id, a) : null;
   const art = id ? ITEM_ART[id] : undefined;
-  if (!id || !art || !spot) return null;
+  if (!id || !art || !spot || (pose?.behind ?? false) !== behind) return null;
+  const x = pose?.x ?? spot.x;
+  const y = spot.y + (pose?.y ?? 0);
   const ground = art.mode !== "hover";
   return (
-    <g transform={lag ? `translate(${Math.round(lag * 1000) / 1000} 0)` : undefined}>
-      <ellipse cx={spot.x} cy={GROUND + 0.4} rx={spot.w * 0.32} ry={0.5} fill="#1C2747" opacity={ground ? 0.12 : 0.06} />
-      <ItemSprite art={art} motion={MOTIONS[id]} ctx={ctx} uid={`${uid}-friend`} x={spot.x} y={spot.y} w={spot.w} />
+    <g>
+      {!pose && <ellipse cx={x} cy={GROUND + 0.4} rx={spot.w * 0.32} ry={0.5} fill="#1C2747" opacity={ground ? 0.12 : 0.06} />}
+      {pose ? <Friend id={id} x={x} y={y} w={spot.w} pose={pose} shade={ground ? 0.14 : 0.07} ground={GROUND + 0.4} /> : <ItemSprite art={art} ctx={null} uid={`${uid}-friend`} x={x} y={y} w={spot.w} />}
     </g>
   );
 }
 
-/** Aura framing the body, drawn behind the pet and its friend. */
-export function AuraLayer({ id, a, ctx, uid, lift = 0 }: LayerProps & { lift?: number }) {
+/** Aura round the pet, painted in two halves: behind it and in front. */
+export function AuraLayer({ id, a, ctx, uid, pose, front }: LayerProps & { pose: { time: number; flow: number; energy: number }; front: boolean }) {
   const art = id ? ITEM_ART[id] : undefined;
-  if (!id || !art) return null;
+  const aura = id ? AURAS[id] : undefined;
+  if (!id || !art || !aura) return null;
+  const paint = (g: CanvasRenderingContext2D) => {
+    const frame: AuraFrame = {
+      // Held still, at a good moment, when motion is reduced.
+      t: ctx ? pose.time : 1.3,
+      s: ctx ? pose.flow : 9,
+      e: ctx ? pose.energy : 0.3,
+      p: ctx?.p ?? null,
+      cx: 0,
+      cy: a.box.y + a.box.h / 2,
+      rx: Math.min(19, a.box.w / 2 + 6),
+      ry: Math.min(15, a.box.h / 2 + 4),
+      ground: GROUND + 0.4,
+    };
+    aura[front ? "front" : "back"](new Brush(g), frame);
+  };
   const fit = Math.max(0.82, Math.min(1, (a.box.w + 13) / 39));
   const [ox, oy] = art.offset ?? [0, 0];
-  const cx = 0 + ox;
-  const cy = a.box.y + a.box.h / 2 + oy + lift;
-  return (
-    <g aria-hidden>
-      <ItemSprite art={art} motion={MOTIONS[id]} ctx={ctx} uid={`${uid}-aura`} x={cx} y={cy} w={art.width * fit} />
-    </g>
-  );
+  return <Paint paint={paint}>{front ? null : <ItemSprite art={art} ctx={null} uid={`${uid}-aura`} x={ox} y={a.box.y + a.box.h / 2 + oy} w={art.width * fit} />}</Paint>;
 }
 
 /** Standalone image of one item for Store cards, fitted to a square box. */

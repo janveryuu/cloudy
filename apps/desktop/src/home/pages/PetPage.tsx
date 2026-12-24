@@ -62,7 +62,7 @@ export function PetPage() {
           <div className="relative grid h-[260px] w-full place-items-center">
             <span className="absolute inset-10 rounded-full bg-accent-soft blur-3xl" aria-hidden />
             <div className="relative -my-8">
-              <LivePet engine={engine} size={280} kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} equipped={shop.equipped} />
+              <LivePet engine={engine} size={196} kind={settings["pet.main"]} title={petName(settings)} classic={settings["pet.classic"]} equipped={shop.equipped} />
             </div>
           </div>
           <div className="mt-2 grid w-full grid-cols-3 gap-2">

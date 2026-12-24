@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Coins, Lock, Sparkles } from "lucide-react";
-import { CATALOG, CloudyPet, ItemPreview, usePetEngine, type CatalogItem, type Slot } from "@cloudy/pet-rig";
+import { Check, Coins, Lock, Sparkles, Wand2 } from "lucide-react";
+import { CATALOG, ItemPreview, LiveItem, LivePet, usePetController, type CatalogItem, type PetKind, type Slot } from "@cloudy/pet-rig";
 import { useGame } from "../lib/game";
 import { useShop } from "../lib/shop";
 import { useTheme } from "../lib/theme";
@@ -37,7 +37,22 @@ export function StoreWindow() {
   const [burst, setBurst] = useState<{ color: string; n: number } | null>(null);
   // Selecting an item plays its reaction once on the try-on pet; a new pick replaces it.
   const [reaction, setReaction] = useState<{ id: string; since: number } | null>(null);
-  const { pose, engine } = usePetEngine({ agentStatus: "idle", effort: "medium" });
+  const engine = usePetController({ agentStatus: "idle", effort: "high" });
+  const stage = useRef<HTMLDivElement>(null);
+  // As big as fits with room for its friend and aura on both sides.
+  const [petSize, setPetSize] = useState(210);
+  useEffect(() => {
+    const box = stage.current;
+    if (!box) return;
+    const watch = new ResizeObserver(([entry]) => entry && setPetSize(Math.round(Math.max(180, Math.min(300, entry.contentRect.width / 1.24)))));
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
+  /** The item shows what it does; auras and hats also want a cheering pet. */
+  const react = (item: CatalogItem) => {
+    if (item.slot === "aura") engine.perform("cheer");
+    setReaction({ id: item.id, since: engine.now });
+  };
 
   // Try-on: show the selected item over whatever is equipped in its slot.
   const preview = useMemo(() => {
@@ -90,7 +105,7 @@ export function StoreWindow() {
   })();
 
   return (
-    <div className="grid h-full grid-cols-[280px_1fr] bg-bg text-ink">
+    <div className="grid h-full grid-cols-[clamp(280px,34%,380px)_1fr] bg-bg text-ink">
       {/* Try-on panel */}
       <aside className="flex flex-col border-r border-line bg-surface p-5">
         <div className="flex items-center justify-between">
@@ -104,7 +119,18 @@ export function StoreWindow() {
           </span>
         </div>
 
-        <div className="relative my-4 grid flex-1 place-items-center rounded-[16px] bg-surface-2">
+        <div
+          ref={stage}
+          // The pet and its friend watch the pointer; stroking the pet pats it.
+          onPointerMove={(e) => {
+            const r = stage.current?.getBoundingClientRect();
+            if (!r) return;
+            const [dx, dy] = [e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)];
+            engine.look(dx / 400, dy / 400);
+            if (Math.abs(dx) < 70 && Math.abs(dy) < 60) engine.stroke(e.movementX);
+          }}
+          className="item-stage relative my-4 grid min-h-[260px] flex-1 place-items-center overflow-hidden rounded-[16px] bg-surface-2"
+        >
           <AnimatePresence>
             {burst && (
               <motion.span
@@ -119,7 +145,19 @@ export function StoreWindow() {
               />
             )}
           </AnimatePresence>
-          <div className="pointer-events-none -my-10 scale-[1.35]"><CloudyPet pose={pose} size={240} equipped={preview} reaction={reaction} kind={settings["pet.main"]} classic={settings["pet.classic"]} /></div>
+          <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+            <LivePet engine={engine} size={petSize} equipped={preview} reaction={reaction} kind={settings["pet.main"]} classic={settings["pet.classic"]} title={petName(settings)} />
+          </div>
+          {selected && (
+            <button
+              type="button"
+              onClick={() => react(selected)}
+              className="absolute bottom-3 flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[0.82rem] font-bold text-ink shadow-[var(--shadow)] transition-transform hover:-translate-y-0.5 active:scale-[0.96]"
+            >
+              <Wand2 size={15} aria-hidden />
+              See it react
+            </button>
+          )}
         </div>
 
         {selected ? (
@@ -190,11 +228,14 @@ export function StoreWindow() {
                       owned={owned(item.id)}
                       equipped={equipped(item.id)}
                       locked={!owned(item.id) && (item.reward || level < item.minLevel)}
+                      kind={settings["pet.main"]}
+                      classic={settings["pet.classic"]}
                       onClick={() => {
                         setError(null);
                         const next = selected?.id === item.id ? null : item;
                         setSelected(next);
-                        setReaction(next ? { id: next.id, since: pose.time } : null);
+                        if (next) react(next);
+                        else setReaction(null);
                       }}
                     />
                   ))}
@@ -226,6 +267,8 @@ function ItemCard({
   owned,
   equipped,
   locked,
+  kind,
+  classic,
   onClick,
 }: {
   item: CatalogItem;
@@ -233,15 +276,25 @@ function ItemCard({
   owned: boolean;
   equipped: boolean;
   locked: boolean;
+  kind: PetKind;
+  classic: string;
   onClick: () => void;
 }) {
+  // Pointing at a card (or tabbing to it) brings its item to life.
+  const [live, setLive] = useState(false);
+  const [still] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
+  const playing = live && !still;
   const r = CATALOG.rarities[item.rarity];
   return (
     <button
       type="button"
       onClick={onClick}
+      onPointerEnter={() => setLive(true)}
+      onPointerLeave={() => setLive(false)}
+      onFocus={(e) => setLive(e.currentTarget.matches(":focus-visible"))}
+      onBlur={() => setLive(false)}
       aria-pressed={selected}
-      className={`group relative flex flex-col items-center rounded-[14px] border bg-surface p-3 text-center transition-[border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 active:scale-[0.98] ${
+      className={`group relative hover:z-10 flex flex-col items-center rounded-[14px] border bg-surface p-3 text-center transition-[border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 active:scale-[0.98] ${
         selected ? "border-accent shadow-[var(--shadow)]" : "border-line"
       }`}
     >
@@ -252,7 +305,12 @@ function ItemCard({
         </span>
       )}
       <div className={`item-stage grid h-16 place-items-center rounded-[12px] ${locked ? "opacity-60 saturate-[0.35]" : ""}`}>
-        <ItemPreview id={item.id} size={56} />
+        <span className="relative block h-14 w-14">
+          <span className={playing ? "opacity-0" : ""}>
+            <ItemPreview id={item.id} size={56} />
+          </span>
+          {playing && <LiveItem id={item.id} size={56} kind={kind} classic={classic} />}
+        </span>
       </div>
       <p className="mt-1.5 w-full truncate text-[0.8rem] font-bold">{item.name}</p>
       <p className="mt-0.5 flex items-center gap-1 text-[0.74rem] tabular-nums text-muted">

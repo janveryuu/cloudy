@@ -13,12 +13,14 @@ import { Fragment, createElement, type ReactElement, type ReactNode } from "reac
 type Props = Record<string, unknown> & { children?: ReactNode };
 type Ctx2D = CanvasRenderingContext2D;
 
-/** A node the painter draws itself; SVG ignores it. */
+/** A node the painter draws itself; SVG shows its children, if any. */
 export interface PaintProps {
   paint: (ctx: Ctx2D, frame: PaintFrame) => void;
+  /** What SVG shows instead. */
+  children?: ReactElement | null;
 }
-export function Paint(_: PaintProps): ReactElement | null {
-  return null;
+export function Paint({ children }: PaintProps): ReactElement | null {
+  return children ?? null;
 }
 
 /**
@@ -81,6 +83,80 @@ function paintBend(ctx: Ctx2D, p: BendProps, env: Env) {
     from = to;
     shift = next;
   }
+}
+
+/** A piece of a sheet: `s` is the source rectangle in pixels. */
+export interface CropProps {
+  href: string;
+  s: readonly [number, number, number, number];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Sideways shift at 0..1 down the piece, pet units (canvas only). */
+  bend?: (q: number) => number;
+}
+export function Crop({ href, s: [sx, sy, sw, sh], x, y, width, height }: CropProps): ReactElement {
+  // The sheet's own size is unknown here; one unit per pixel needs none.
+  return createElement("svg", { x, y, width, height, viewBox: `${sx} ${sy} ${sw} ${sh}`, preserveAspectRatio: "none" }, createElement("image", { href, x: 0, y: 0 }));
+}
+
+function paintCrop(ctx: Ctx2D, p: CropProps) {
+  const img = imageOf(p.href);
+  if (!img || p.height <= 0) return;
+  const [sx, sy, sw, sh] = p.s;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "medium";
+  if (!p.bend) return ctx.drawImage(img, sx, sy, sw, sh, p.x, p.y, p.width, p.height);
+  const n = 12;
+  for (let i = 0; i < n; i++) {
+    const a = i / n;
+    // Slices overlap a little, so no seam shows.
+    const hh = Math.min(1 - a, 1.25 / n);
+    ctx.drawImage(img, sx, sy + a * sh, sw, hh * sh, p.x + p.bend(a + 0.5 / n), p.y + a * p.height, p.width, hh * p.height);
+  }
+}
+
+/** A soft round light. */
+export interface GlowProps {
+  x: number;
+  y: number;
+  r: number;
+  /** Upright radius, for a flattened glow. */
+  ry?: number;
+  c: string;
+  o: number;
+}
+export function Glow({ x, y, r, c, o }: GlowProps): ReactElement {
+  return createElement("circle", { cx: x, cy: y, r: r * 0.6, fill: c, opacity: o * 0.4 });
+}
+
+const glows = new Map<string, HTMLCanvasElement>();
+/** A blurred dot, drawn once per colour. */
+export function glowOf(color: string): HTMLCanvasElement {
+  let c = glows.get(color);
+  if (!c) {
+    c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    if (g) {
+      const ramp = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      for (const [at, a] of [[0, 1], [0.25, 0.62], [0.55, 0.2], [1, 0]] as const) ramp.addColorStop(at, withAlpha(color, Math.max(0.001, a * 0.999)));
+      g.fillStyle = ramp;
+      g.fillRect(0, 0, 64, 64);
+    }
+    glows.set(color, c);
+  }
+  return c;
+}
+export function paintGlow(ctx: Ctx2D, { x, y, r, ry = r, c, o }: GlowProps) {
+  if (o <= 0.01 || r <= 0) return;
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * Math.min(1, o);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "low";
+  ctx.drawImage(glowOf(c), x - r, y - ry, r * 2, ry * 2);
+  ctx.globalAlpha = a;
 }
 
 export interface PaintFrame {
@@ -189,6 +265,13 @@ function walk(ctx: Ctx2D, node: ReactNode, env: Env, style: Style): void {
   if (type === Bend) {
     ctx.save();
     paintBend(ctx, el.props as unknown as BendProps, env);
+    ctx.restore();
+    return;
+  }
+  if (type === Crop || type === Glow) {
+    ctx.save();
+    if (type === Crop) paintCrop(ctx, el.props as unknown as CropProps);
+    else paintGlow(ctx, el.props as unknown as GlowProps);
     ctx.restore();
     return;
   }

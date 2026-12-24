@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import catalog from "../catalog.json";
 import manifest from "../../../../assets/store/premium/manifest.json";
 import { ITEM_ART } from "./art";
+import { AURAS } from "./auras/effects";
+import { FRIEND_KINDS } from "./friends/brain";
+import { MOVES } from "./friends/moves";
+import { FRIEND_ART } from "./friends/parts";
 import { MOTIONS, reactionOf, triggerOf, type Ctx } from "./motion";
 
 const items = catalog.items as { id: string; slot: string; price: number; minLevel: number; set?: string; reward?: boolean }[];
@@ -55,7 +59,10 @@ describe("store art and motion", () => {
   it("has art and a motion brief for every item", () => {
     for (const i of items) {
       expect(ITEM_ART[i.id], i.id).toBeDefined();
-      expect(MOTIONS[i.id], i.id).toBeDefined();
+      // Friends have minds of their own, auras are painted.
+      if (i.slot === "friend") expect(FRIEND_KINDS[i.id] && MOVES[i.id] && FRIEND_ART[i.id], i.id).toBeDefined();
+      else expect(MOTIONS[i.id], i.id).toBeDefined();
+      if (i.slot === "aura") expect(AURAS[i.id], i.id).toBeDefined();
     }
     expect(ITEM_ART.fx_jet_exhaust?.nozzles?.length).toBe(2);
   });

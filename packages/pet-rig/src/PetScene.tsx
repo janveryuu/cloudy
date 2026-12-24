@@ -5,7 +5,7 @@ import { effortProfile } from "./effort";
 import { AuraLayer, FriendLayer, HandsLayer, WornLayer, hidesTuft, slotOf, type Slot } from "./Accessories";
 import { reactionOf, triggerOf, MOTIONS, type Ctx } from "./items/motion";
 import type { PetAction } from "./types";
-import { LOOK_NAME, RIGS, lookFor, type ClassicLook } from "./sprites/looks";
+import { LOOK_NAME, RIGS, lookFor, type ClassicLook, type PetLook } from "./sprites/looks";
 import { SpritePet, anchorsOf } from "./sprites/SpritePet";
 
 /**
@@ -113,7 +113,10 @@ export function PetScene({ pose, equipped = [], kind = "cloudy", classic, reacti
         />
       )}
 
-      <AuraLayer id={wear.aura} a={anchors} ctx={ctxFor(wear.aura)} uid={uid} lift={pose.bob + hover} />
+      <AuraLayer id={wear.aura} a={anchors} ctx={ctxFor(wear.aura)} uid={uid} pose={pose} front={false} />
+      {wear.aura === "aura_moon" && !pose.reducedMotion && <Shadows look={look} pose={pose} y={pose.bob + hover} burst={ctxFor(wear.aura)?.p ?? null} />}
+
+      <FriendLayer id={wear.friend} a={anchors} uid={uid} pose={pose.reducedMotion ? null : pose.friend} behind />
 
       {/* Effort aura */}
       {pose.auraStrength > 0.01 && (
@@ -161,12 +164,29 @@ export function PetScene({ pose, equipped = [], kind = "cloudy", classic, reacti
         <StatusProp pose={pose} uid={uid} />
       </g>
 
-      <FriendLayer id={wear.friend} a={anchors} ctx={ctxFor(wear.friend)} uid={uid} lag={pose.reducedMotion ? 0 : -dv * 1.5} />
+      <FriendLayer id={wear.friend} a={anchors} uid={uid} pose={pose.reducedMotion ? null : pose.friend} behind={false} />
+      <AuraLayer id={wear.aura} a={anchors} ctx={ctxFor(wear.aura)} uid={uid} pose={pose} front />
 
       {pose.agentStatus === "needs-you" && <Bell angle={pose.bell} />}
 
       {pose.particles.map((p) => (
         <ParticleView key={p.id} p={p} />
+      ))}
+    </>
+  );
+}
+
+/** Moonlight aura: the pet's shadows step out to either side, then slip back. */
+function Shadows({ look, pose, y, burst }: { look: PetLook; pose: Pose; y: number; burst: number | null }) {
+  const q = burst ?? ((pose.flow % 7) / 7) / 0.4;
+  if (q <= 0 || q >= 1) return null;
+  const out = Math.min(1, Math.sin(Math.PI * q) * 1.5);
+  return (
+    <>
+      {[-1, 1].map((side) => (
+        <g key={side} transform={`translate(${f3(side * 10.5 * out)} ${f3(y - 1.2 * out)})`} opacity={f3(0.5 * out)}>
+          <SpritePet look={look} pose={pose} />
+        </g>
       ))}
     </>
   );

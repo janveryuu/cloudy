@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { PetEngine, type Pose } from "../engine";
 import { gapFor } from "../frameGap";
 import { frameBudget, useLoopsPaused } from "../loops";
+import { friendFor, slotOf } from "../Accessories";
 import { PetScene, frameOf, petLabel, type SceneProps } from "../PetScene";
 import type { PetAction } from "../types";
 import { onImagesReady, paintScene } from "./painter";
@@ -53,9 +54,11 @@ export const PetCanvas = memo(function PetCanvas({ engine, paused = false, size 
       canvas.style.top = `${-pad.top}px`;
     };
 
+    engine.setFriend(friendFor(live.current.scene));
     let pose: Pose = engine.tick(0);
     let history: { now: PetAction; prev: PetAction | null } = { now: pose.action, prev: null };
     let label = "";
+    let shown: SceneProps["reaction"] = null;
     const draw = () => {
       fit();
       const { scene: s, portrait: tight, title: name } = live.current;
@@ -82,10 +85,16 @@ export const PetCanvas = memo(function PetCanvas({ engine, paused = false, size 
       let last = performance.now();
       let lastDraw = 0;
       const frame = (now: number) => {
+        const { scene: s } = live.current;
+        engine.setFriend(friendFor(s));
+        if (s.reaction !== shown) {
+          shown = s.reaction;
+          if (shown && slotOf(shown.id) === "friend") engine.friendShow();
+        }
         pose = engine.tick(Math.min(0.1, Math.max(0, now - last) / 1000));
         last = now;
         // A resting pet looks the same at a lower rate; a key strike draws at once.
-        const gap = gapFor(pose, frameBudget());
+        const gap = gapFor(pose, frameBudget(), !!pose.friend || !!s.equipped?.some((id) => slotOf(id) === "aura"));
         if (engine.takeUrgent() || now - lastDraw >= gap) {
           lastDraw = now;
           draw();

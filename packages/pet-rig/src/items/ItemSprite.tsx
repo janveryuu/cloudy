@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Bend } from "../stage/painter";
+import { Bend, Glow } from "../stage/painter";
 import type { Ctx, Fx, ItemMotion, Spark } from "./motion";
 import type { ItemArt } from "./types";
 
@@ -98,7 +98,8 @@ export function ItemSprite({ art, x, y, w, h: tall, clip, piece, k = 1, motion, 
   );
 }
 
-function SparkMark({ s, at, k }: { s: Spark; at: [number, number]; k: number }) {
+/** One mark of a motion brief. */
+export function SparkMark({ s, at, k }: { s: Spark; at: [number, number]; k: number }) {
   if (s.o <= 0.01) return null;
   const x = at[0] + (s.dx ?? 0) * k;
   const y = at[1] + (s.dy ?? 0) * k;
@@ -110,7 +111,9 @@ function SparkMark({ s, at, k }: { s: Spark; at: [number, number]; k: number }) 
     case "tick":
       return <rect transform={t} x={-0.15} y={-0.6} width={0.3} height={1.2} fill={s.c} opacity={s.o} />;
     case "glow":
-      return <circle transform={t} r={0.8} fill={s.c} opacity={s.o * 0.55} />;
+      return <Glow x={x} y={y} r={z * 1.5} c={s.c} o={s.o} />;
+    case "ring":
+      return <circle transform={t} r={0.7} fill={s.c} fillOpacity={0.25} stroke={s.c} strokeWidth={0.28} opacity={s.o} />;
     case "note":
       return (
         <g transform={t} opacity={s.o} fill={s.c}>
