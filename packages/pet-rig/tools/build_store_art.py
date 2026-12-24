@@ -11,8 +11,10 @@ Writes:
 Run from the repo root:  python packages/pet-rig/tools/build_store_art.py
 """
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -22,9 +24,45 @@ PX_PER_UNIT = 12
 MIN_LONG, MAX_LONG = 128, 480
 
 
-def build_one(entry):
+# Worn items share the pets' pixel size, so they look drawn by the same hand.
+# Small friends and held items keep their finer pixels: faces need them.
+GRID_UNIT = 0.27
+GRID_SLOTS = {"head", "face", "back"}
+
+
+def on_grid(img, entry):
+    """Resample to one image pixel per art pixel, with hard edges."""
+    w = max(44, round(entry["placement"]["width"] / GRID_UNIT))
+    h = max(1, round(w * img.height / img.width))
+    small = np.asarray(img.resize((w, h), Image.Resampling.BOX)).copy()
+    solid = small[..., 3] > 110
+    # Colours come from the opaque part only, or edges pick up a pale fringe.
+    rgba = np.asarray(img).astype(float)
+    rgba[..., :3] *= rgba[..., 3:] / 255
+    pre = [np.asarray(Image.fromarray(rgba[..., c]).resize((w, h), Image.Resampling.BOX)) for c in range(4)]
+    for c in range(3):
+        small[..., c] = np.clip(pre[c] * 255 / np.maximum(pre[3], 1), 0, 255)
+    small[..., 3] = np.where(solid, 255, 0)
+    small[~solid] = 0
+    return Image.fromarray(small)
+
+
+def mask_rows(img, cols=48):
+    """Coarse outline of the item, one string of 0 and 1 per row (fit.test.ts)."""
+    a = np.asarray(img.resize((cols, max(1, round(cols * img.height / img.width))), Image.Resampling.BOX))[..., 3] > 110
+    return ["".join("1" if v else "0" for v in row) for row in a]
+
+
+def build_one(entry, masks):
     img = Image.open(SRC / entry["image"]).convert("RGBA")
     w, h = img.size
+    if entry.get("slot") in GRID_SLOTS | {"hands"}:
+        masks[entry["id"]] = mask_rows(img)
+    if entry.get("slot") in GRID_SLOTS:
+        small = on_grid(img, entry)
+        path = OUT / f"{entry['id']}.webp"
+        small.save(path, "WEBP", lossless=True, method=6)
+        return small.size, path.stat().st_size
     long_side = max(w, h)
     want = entry["placement"]["width"] * PX_PER_UNIT * long_side / w
     target = max(MIN_LONG, min(MAX_LONG, round(want)))
@@ -47,8 +85,11 @@ def main():
     ]
     table = []
     total = 0
-    for i, e in enumerate(entries):
-        _, nbytes = build_one(e)
+    masks = {}
+    # Encoding is the slow part and runs outside Python's lock.
+    with ThreadPoolExecutor(6) as pool:
+        built = list(pool.map(lambda e: build_one(e, masks), entries))
+    for i, (e, (_, nbytes)) in enumerate(zip(entries, built)):
         total += nbytes
         var = f"a{i}"
         lines.append(f'import {var} from "./{e["id"]}.webp";')
@@ -58,6 +99,8 @@ def main():
             "width": p["width"],
             "pivot": p["pivot"],
         }
+        if e.get("slot") in GRID_SLOTS:
+            art["grid"] = True
         if "offset" in p:
             art["offset"] = p["offset"]
         if "mode" in p:
@@ -67,6 +110,7 @@ def main():
         table.append(f'  {e["id"]}: {{ src: {var}, ...{json.dumps(art, separators=(",", ":"))} }},')
     lines += ["", "export const ITEM_ART: Record<string, ItemArt> = {", *table, "};", ""]
     (OUT / "art.ts").write_text("\n".join(lines), encoding="utf-8")
+    (OUT / "masks.json").write_text(json.dumps(dict(sorted(masks.items())), separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"{len(entries)} images, {total / 1024:.0f} KiB")
 
 

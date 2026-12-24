@@ -77,6 +77,8 @@ interface SpritePetProps {
   pose: Pose;
   /** Parts to hide (e.g. a curl under a hat). */
   hide?: readonly string[];
+  /** Hats: under the ears of pets that have them, else like headLayer. */
+  hatLayer?: ReactNode;
   /** Accessories in pet units (placed on anchorsOf(look)); they ride the head. */
   headLayer?: ReactNode;
   faceLayer?: ReactNode;
@@ -85,7 +87,7 @@ interface SpritePetProps {
 const NONE: string[] = [];
 
 /** A sprite pet: reference art cut into parts, each moved by the pet's own rig. */
-export function SpritePet({ look, pose, hide = NONE, headLayer, faceLayer }: SpritePetProps) {
+export function SpritePet({ look, pose, hide = NONE, hatLayer, headLayer, faceLayer }: SpritePetProps) {
   const s = sheetOf(look);
   const rig = RIGS[look];
   const xf = rig.motion(motionOf(pose));
@@ -93,6 +95,7 @@ export function SpritePet({ look, pose, hide = NONE, headLayer, faceLayer }: Spr
   const parent = rig.parent ?? {};
   const accessories = (
     <>
+      {!rig.overHat && hatLayer}
       {faceLayer}
       {headLayer}
     </>
@@ -100,7 +103,7 @@ export function SpritePet({ look, pose, hide = NONE, headLayer, faceLayer }: Spr
   // Accessories ride the face's parent so a moving head carries its hat.
   const faceHost = parent.face;
 
-  const draw = (name: string): ReactNode => {
+  const draw = (name: string, under = false): ReactNode => {
     if (name === "face") {
       return (
         <g key="face">
@@ -111,6 +114,7 @@ export function SpritePet({ look, pose, hide = NONE, headLayer, faceLayer }: Spr
         </g>
       );
     }
+    if (name === rig.overHat?.[0] && hatLayer && !under) return [<g key="hat">{hatLayer}</g>, draw(name, true)];
     if (hide.length === 0 && rig.hatShows?.includes(name)) return null;
     const part = s.parts[name];
     const children = order.filter((c) => parent[c] === name);
@@ -118,7 +122,7 @@ export function SpritePet({ look, pose, hide = NONE, headLayer, faceLayer }: Spr
     return (
       <g key={name} transform={transform(xf[name], pivot(rig, name, s), s)}>
         {part && !hide.includes(name) && <PartImage s={s} name={name} />}
-        {children.map(draw)}
+        {children.map((c) => draw(c))}
         {faceHost === name && accessories}
       </g>
     );
@@ -126,7 +130,7 @@ export function SpritePet({ look, pose, hide = NONE, headLayer, faceLayer }: Spr
 
   return (
     <g transform={transform(xf.root, pivot(rig, "root", s), s)}>
-      {order.filter((n) => !parent[n]).map(draw)}
+      {order.filter((n) => !parent[n]).map((n) => draw(n))}
     </g>
   );
 }

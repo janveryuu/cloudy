@@ -95,7 +95,7 @@ describe("store art and motion", () => {
         const rest = m.move({ t: 0, p: null, dv: 0, sleep: false, typing: false });
         const close = (a = 0, b = 0) => Math.abs(a - b) < 0.05;
         const ok =
-          close(end?.x, rest?.x) && close(end?.y, rest?.y) && (close(end?.r, rest?.r) || id === "shuriken") &&
+          close(end?.x, rest?.x) && close(end?.y, rest?.y) && close((((end?.r ?? 0) - (rest?.r ?? 0)) % 360) + 0, 0) &&
           close(end?.sx ?? 1, rest?.sx ?? 1) && close(end?.sy ?? 1, rest?.sy ?? 1);
         expect(ok, id).toBe(true);
       }
@@ -107,14 +107,39 @@ describe("reaction timing", () => {
   it("fires once on the matching action", () => {
     const hat = MOTIONS.party_hat!;
     const t = triggerOf("cheer", "idle", false);
-    expect(reactionOf(hat, t, 0.21, null)).toBeCloseTo(0.5);
-    expect(reactionOf(hat, t, 1, null)).toBeNull();
+    expect(reactionOf(hat, t, hat.dur! / 2, null)).toBeCloseTo(0.5);
+    expect(reactionOf(hat, t, hat.dur! + 0.1, null)).toBeNull();
     expect(reactionOf(hat, triggerOf("pat", "idle", false), 0.1, null)).toBeNull();
   });
 
   it("plays on Store select, including for items with no live trigger", () => {
-    expect(reactionOf(MOTIONS.party_hat, [], 5, 0.21)).toBeCloseTo(0.5);
-    expect(reactionOf(MOTIONS.party_hat, [], 5, 0.9)).toBeNull();
+    expect(reactionOf(MOTIONS.party_hat, [], 5, MOTIONS.party_hat!.dur! / 2)).toBeCloseTo(0.5);
+    expect(reactionOf(MOTIONS.party_hat, [], 5, MOTIONS.party_hat!.dur! + 0.1)).toBeNull();
+  });
+
+  it("rings when you are needed, and knows when it is reading", () => {
+    expect(triggerOf("needs-you", "idle", false, "needs-you")).toContain("need");
+    expect(triggerOf("agent-work", "idle", false, "reading")).toEqual(["work", "read"]);
+  });
+
+  it("keeps every worn item moving on its own, awake and undisturbed", () => {
+    const at = (t: number) => ({ t, p: null, dv: 0, sleep: false, typing: false, status: null, held: false, night: false }) as Ctx;
+    const worn = items.filter((i) => ["head", "face", "hands", "back"].includes(i.slot));
+    for (const { id } of worn) {
+      const m = MOTIONS[id]!;
+      const look = (c: Ctx) => JSON.stringify([m.move?.(c), m.bend && [0.1, 0.5, 0.9].map((q) => m.bend!.at(c, q)), m.regions?.map((r) => r.move(c)), Object.values(m.pieces ?? {}).map((f) => f(c)), m.sparks?.(c), m.plume?.(c)]);
+      expect(new Set([0.4, 0.7, 1.1, 1.5, 1.9, 2.2, 2.6, 3.3, 3.6, 4.1, 4.7, 5.2].map((t) => look(at(t)))).size, id).toBeGreaterThan(2);
+      const pulled = { ...at(1.1), dv: 0.8, held: true };
+      expect(look(pulled) !== look(at(1.1)) || ["shuriken", "aurora_visor", "ninja_mask", "eyepatch", "constellation_freckles", "headphones", "comet_clip", "flower_crown", "wand"].includes(id), `${id} trails when pulled`).toBe(true);
+    }
+  });
+
+  it("lights the jetpack when it is lifted", () => {
+    const at = { t: 1, p: null, dv: 0, sleep: false, typing: false } as Ctx;
+    const burn = MOTIONS.jetpack!.plume!;
+    expect(burn({ ...at, held: true })).toBeGreaterThan(0.6);
+    expect(burn(at)).toBeGreaterThan(0);
+    expect(burn({ ...at, sleep: true })).toBe(0);
   });
 
   it("detects drag release and agent typing", () => {

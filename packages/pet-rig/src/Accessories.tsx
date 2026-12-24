@@ -1,8 +1,10 @@
 import catalogJson from "./catalog.json";
 import { ITEM_ART } from "./items/art";
+import { fitItem, heldScale, type Placed } from "./items/fit";
 import { ItemSprite } from "./items/ItemSprite";
 import { MOTIONS, type Ctx } from "./items/motion";
-import type { Anchors } from "./sprites/SpritePet";
+import type { PetLook } from "./sprites/looks";
+import { sheetOf, type Anchors } from "./sprites/SpritePet";
 
 /**
  * Store items: pixel-art cutouts from assets/store/premium, built into
@@ -47,10 +49,6 @@ export function slotOf(id: string): Slot | undefined {
 const SHARES_TUFT: ReadonlySet<string> = new Set(["ninja_band", "comet_clip"]);
 export const hidesTuft = (id: string | undefined) => !!id && !SHARES_TUFT.has(id);
 
-const FOREHEAD: ReadonlySet<string> = new Set(["ninja_band"]);
-/** Per-item size trims found in the eight-look fit check. */
-const FIT: Record<string, number> = { jetpack: 0.8 };
-
 /** Feet rest on y = 8. */
 const GROUND = 8.4;
 
@@ -71,12 +69,57 @@ interface LayerProps {
   uid: string;
 }
 
-/** Head or face piece, drawn in pet units inside the head's frame. */
-export function WornLayer({ id, a, ctx, uid, slot }: LayerProps & { slot: "head" | "face" | "back" }) {
+const placedCache = new Map<string, Placed[] | null>();
+
+/** An item's parts on this pet; the same every frame, so worked out once. */
+export function placedOn(id: string, look: PetLook, a: Anchors): Placed[] | null {
+  const key = `${look}/${id}`;
+  let hit = placedCache.get(key);
+  if (hit === undefined) {
+    const art = ITEM_ART[id];
+    hit = art ? fitItem(id, art, look, sheetOf(look), a.box) : null;
+    placedCache.set(key, hit);
+  }
+  return hit;
+}
+
+/**
+ * The parts of a head, face or back item that belong on one layer: behind the
+ * pet, on the head but under its ears, or in front.
+ */
+export function WornLayer({ id, a, ctx, uid, slot, look, layer }: LayerProps & { slot: "head" | "face" | "back"; look: PetLook; layer: Placed["layer"] }) {
   const art = id ? ITEM_ART[id] : undefined;
   if (!id || !art) return null;
-  // Forehead bands sit just above the eyes, below ears and tufts.
-  const an = FOREHEAD.has(id) ? { x: a.face.x, y: a.face.y - 4.6 * a.face.k, k: a.head.k } : a[slot];
+  const parts = placedOn(id, look, a);
+  if (parts) {
+    return (
+      <>
+        {parts.map((p, i) =>
+          p.layer !== layer ? null : (
+            <ItemSprite
+              key={i}
+              art={art}
+              motion={MOTIONS[id]}
+              ctx={ctx}
+              uid={`${uid}-${slot}${i}`}
+              x={p.L + art.pivot[0] * p.w}
+              y={p.T + art.pivot[1] * p.h}
+              w={p.w}
+              h={p.h}
+              clip={p.clip}
+              piece={p.piece}
+              k={p.w / art.width}
+            >
+              {id === "jetpack" ? (P, _w, h) => <JetPlumes P={P} h={h} ctx={ctx} /> : undefined}
+            </ItemSprite>
+          ),
+        )}
+      </>
+    );
+  }
+  // Glasses and the like follow the eyes.
+  if (layer !== "front") return null;
+  const an = a[slot];
   const [ox, oy] = art.offset ?? [0, 0];
   return (
     <ItemSprite
@@ -86,11 +129,9 @@ export function WornLayer({ id, a, ctx, uid, slot }: LayerProps & { slot: "head"
       uid={`${uid}-${slot}`}
       x={an.x + ox * an.k}
       y={an.y + oy * an.k}
-      w={art.width * an.k * (FIT[id] ?? 1)}
+      w={art.width * an.k}
       k={an.k}
-    >
-      {id === "jetpack" ? (P, _w, h) => <JetPlumes P={P} h={h} ctx={ctx} /> : undefined}
-    </ItemSprite>
+    />
   );
 }
 
@@ -98,13 +139,13 @@ function JetPlumes({ P, h, ctx }: { P: (u: number, v: number) => [number, number
   const fx = ITEM_ART.fx_jet_exhaust;
   const host = ITEM_ART.jetpack;
   const len = ctx ? (MOTIONS.jetpack?.plume?.(ctx) ?? 0) : 0;
-  if (!fx || !host?.nozzles || len < 0.02) return null;
+  if (!fx?.nozzles || !host || len < 0.02) return null;
   // A plume about as wide as one nozzle (~16% of the pack).
   const pw = (h / host.aspect) * 0.16;
   const ph = pw * fx.aspect * len;
   return (
     <>
-      {host.nozzles.map(([u, v], i) => {
+      {fx.nozzles.map(([u, v], i) => {
         const [x, y] = P(u, v);
         return (
           <image
@@ -124,11 +165,12 @@ function JetPlumes({ P, h, ctx }: { P: (u: number, v: number) => [number, number
 }
 
 /** Held item; (x, y) is the paw. */
-export function HandsLayer({ id, x, y, ctx, uid }: { id: string | undefined; x: number; y: number; ctx: Ctx | null; uid: string }) {
+export function HandsLayer({ id, x, y, ctx, uid, look }: { id: string | undefined; look: PetLook; x: number; y: number; ctx: Ctx | null; uid: string }) {
   const art = id ? ITEM_ART[id] : undefined;
   if (!id || !art) return null;
   const [ox, oy] = art.offset ?? [0, 0];
-  return <ItemSprite art={art} motion={MOTIONS[id]} ctx={ctx} uid={`${uid}-hands`} x={x + ox} y={y + oy} w={art.width} />;
+  const k = heldScale(look);
+  return <ItemSprite art={art} motion={MOTIONS[id]} ctx={ctx} uid={`${uid}-hands`} x={x + ox * k} y={y + oy * k} w={art.width * k} k={k} />;
 }
 
 /** Companion beside the pet, on the ground or hovering. */
@@ -173,7 +215,7 @@ export function ItemPreview({ id, size = 64 }: { id: string; size?: number }) {
       decoding="async"
       width={size}
       height={size}
-      style={{ width: size, height: size, objectFit: "contain", display: "block" }}
+      style={{ width: size, height: size, objectFit: "contain", display: "block", imageRendering: art.grid ? "pixelated" : undefined }}
     />
   );
 }

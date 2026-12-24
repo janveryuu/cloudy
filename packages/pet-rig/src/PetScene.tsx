@@ -74,13 +74,18 @@ export function PetScene({ pose, equipped = [], kind = "cloudy", classic, reacti
     (pose.action === "agent-work" && (pose.agentStatus === "reading" || pose.agentStatus === "searching" || pose.agentStatus === "delegating"));
 
   // Item motion: one shared trigger per frame, each item picks its own reaction.
-  const triggers = triggerOf(pose.action, history, typing);
+  const triggers = triggerOf(pose.action, history, typing, pose.agentStatus);
   const dv = pose.action === "drag" ? Math.max(-1, Math.min(1, pose.dragVX / 800)) : 0;
+  const status = pose.action === "agent-work" || pose.action === "needs-you" ? pose.agentStatus : null;
+  const hour = new Date().getHours();
+  const night = hour >= 19 || hour < 6;
   const ctxFor = (id: string | undefined): Ctx | null => {
     if (!id || pose.reducedMotion) return null;
     const select = reaction && reaction.id === id ? pose.time - reaction.since : null;
-    return { t: pose.time, p: reactionOf(MOTIONS[id], triggers, pose.actionTime, select), dv, sleep: pose.action === "sleep", typing };
+    return { t: pose.time, p: reactionOf(MOTIONS[id], triggers, pose.actionTime, select), dv, sleep: pose.action === "sleep", typing, status, held: pose.action === "drag", night };
   };
+  const worn = (slot: "head" | "face" | "back", layer: "behind" | "mid" | "front") =>
+    wear[slot] ? <WornLayer slot={slot} layer={layer} id={wear[slot]} look={look} a={anchors} ctx={ctxFor(wear[slot])} uid={uid} /> : undefined;
   // Held props rest beside the keyboard while typing.
   const paw = typing
     ? { x: anchors.hand.x + 1.6, y: anchors.hand.y + 1.2 }
@@ -127,16 +132,18 @@ export function PetScene({ pose, equipped = [], kind = "cloudy", classic, reacti
 
       <g transform={`translate(${pose.shakeX} ${pose.bob + hover})`}>
         <g transform={`rotate(${pose.tilt} 0 8) translate(0 8) scale(${pose.squashX} ${pose.squashY}) translate(0 -8)`}>
-          <WornLayer slot="back" id={wear.back} a={anchors} ctx={ctxFor(wear.back)} uid={uid} />
+          {worn("back", "behind")}
           <SpritePet
             look={look}
             pose={pose}
             hide={hidesTuft(wear.head) ? rig.hatHides : undefined}
-            faceLayer={wear.face ? <WornLayer slot="face" id={wear.face} a={anchors} ctx={ctxFor(wear.face)} uid={uid} /> : undefined}
-            headLayer={wear.head ? <WornLayer slot="head" id={wear.head} a={anchors} ctx={ctxFor(wear.head)} uid={uid} /> : undefined}
+            hatLayer={worn("head", "mid")}
+            faceLayer={worn("face", "front")}
+            headLayer={worn("head", "front")}
           />
+          {worn("back", "front")}
           {/* Drinking water, books and glasses take the paw from the held prop. */}
-          {!pawBusy && <HandsLayer id={wear.hands} x={paw.x} y={paw.y} ctx={ctxFor(wear.hands)} uid={uid} />}
+          {!pawBusy && <HandsLayer id={wear.hands} x={paw.x} y={paw.y} ctx={ctxFor(wear.hands)} uid={uid} look={look} />}
 
           {pose.sweat && (
             <path

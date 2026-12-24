@@ -38,7 +38,7 @@ class FakePath {
 }
 class FakeImage {
   complete = true;
-  naturalWidth = 8;
+  naturalWidth = 8; naturalHeight = 8;
   src = "";
 }
 Object.assign(globalThis, { Path2D: FakePath, Image: FakeImage });
