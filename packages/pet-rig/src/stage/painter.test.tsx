@@ -1,47 +1,12 @@
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { PetScene } from "../PetScene";
 import { PetEngine } from "../engine";
 import { CATALOG } from "../Accessories";
 import { paintScene, parseTransform, withAlpha } from "./painter";
+import { fakeCanvas, recorder } from "./recorder";
 
-/** A 2D context that records calls and rejects anything but finite numbers. */
-function recorder() {
-  const calls: string[] = [];
-  let depth = 0;
-  const gradient = { addColorStop: () => undefined };
-  const ctx = new Proxy({ globalAlpha: 1 } as Record<string, unknown>, {
-    get(target, key: string) {
-      if (key in target) return target[key];
-      return (...args: unknown[]) => {
-        for (const a of args) if (typeof a === "number" && !Number.isFinite(a)) throw new Error(`${key}(${args.join()})`);
-        if (key === "save") depth++;
-        if (key === "restore") depth--;
-        calls.push(key);
-        return key.startsWith("create") ? gradient : undefined;
-      };
-    },
-    set(target, key: string, v) {
-      target[key] = v;
-      return true;
-    },
-  });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, calls, depth: () => depth };
-}
-
-class FakePath {
-  rect() {}
-  roundRect() {}
-  ellipse() {}
-  moveTo() {}
-  lineTo() {}
-  addPath() {}
-}
-class FakeImage {
-  complete = true;
-  naturalWidth = 8; naturalHeight = 8;
-  src = "";
-}
-Object.assign(globalThis, { Path2D: FakePath, Image: FakeImage });
+fakeCanvas();
 
 describe("painter", () => {
   it("reads SVG transforms", () => {
@@ -69,5 +34,18 @@ describe("painter", () => {
       expect(depth()).toBe(0);
       expect(calls).toContain("drawImage");
     }
+  });
+
+  it("draws the friend and the aura for real, and holds them still when motion is reduced", () => {
+    const engine = new PetEngine();
+    engine.setFriend({ id: "kitten", home: -18, reach: 11, half: 5 });
+    const frame = (reduced: boolean) => {
+      const pose = { ...engine.tick(1 / 30), reducedMotion: reduced };
+      const { ctx, log } = recorder();
+      for (const front of [false, true]) paintScene(ctx, (PetScene({ pose, uid: "t", prev: null, equipped: ["kitten", "aura_ember"] }).props as { children: ({ props?: { front?: boolean; id?: string } } | null)[] }).children.filter((c) => c?.props?.id && (c.props.front ?? front) === front) as ReactNode, { t: pose.time, scale: 4, reducedMotion: reduced });
+      return log.join();
+    };
+    expect(frame(false)).not.toBe(frame(false));
+    expect(frame(true)).toBe(frame(true));
   });
 });

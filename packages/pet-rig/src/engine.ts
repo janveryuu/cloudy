@@ -1,6 +1,7 @@
 import { SLEEP_AFTER_SECONDS, chooseAction, chooseExpression } from "./brain";
 import { effortProfile } from "./effort";
 import { SPRINGS, createSpring, kick, stepSpring, type Spring } from "./spring";
+import { FriendBrain, type FriendPose } from "./items/friends/brain";
 import type {
   AgentStatus,
   Effort,
@@ -85,6 +86,12 @@ export interface Pose {
   strikes: number;
   /** Seconds the agent has been in its current status. */
   statusTime: number;
+  /** 0..1 how much is going on, smoothed; auras grow with it. */
+  energy: number;
+  /** Seconds on a clock that runs faster with energy. */
+  flow: number;
+  /** The friend beside the pet, if it has one. */
+  friend: FriendPose | null;
 }
 
 /** Letter keys on the pet's keyboard (left paw takes the first half). */
@@ -119,6 +126,9 @@ const LOOK_AROUND_AFTER = 2.5;
 type FidgetKind = "look" | "shift" | "hop" | "blink";
 const FIDGETS: FidgetKind[] = ["look", "look", "shift", "hop", "blink"];
 const FIDGET_SECONDS: Record<FidgetKind, number> = { look: 1.6, shift: 1.8, hop: 0.55, blink: 0.3 };
+
+/** look() takes 400 px as 1; the desktop pet is 220 px for 52 units. */
+const CURSOR_UNITS = 400 / (220 / 52);
 
 let particleSeq = 0;
 
@@ -175,6 +185,10 @@ export class PetEngine {
   private fidget: { kind: FidgetKind; since: number; until: number; x: number; y: number; side: number } | null = null;
   private nextFidgetAt = 5;
   private errorSweat = false;
+  private energy = 0.15;
+  private flow = 0;
+  private friend: FriendBrain | null = null;
+
   private performing: { kind: Performance; until: number; since: number } | null = null;
 
   private lastAction: PetAction = "idle";
@@ -339,6 +353,23 @@ export class PetEngine {
     if (Math.abs(nx - this.lookX) + Math.abs(ny - this.lookY) > 0.04) this.lookMovedAt = this.time;
     this.lookX = nx;
     this.lookY = ny;
+  }
+
+  /**
+   * The friend that keeps the pet company: where it sits, the pet's half
+   * width, and its own. Null when there is none.
+   */
+  setFriend(next: { id: string; home: number; reach: number; half: number } | null): void {
+    const key = next ? `${next.id}/${next.home}` : "";
+    if (key === this.friendKey) return;
+    this.friendKey = key;
+    this.friend = next ? new FriendBrain(next.id, next.home, next.reach, next.half) : null;
+  }
+  private friendKey = "";
+
+  /** Store: have the friend show its signature move now. */
+  friendShow(): void {
+    this.friend?.show();
   }
 
   // ----------------------------------------------------------------- frame
@@ -616,6 +647,21 @@ export class PetEngine {
 
     this.particles = this.particles.filter((p) => t - p.born < p.life);
 
+    const bustle =
+      action === "agent-work" ? 0.25 + 0.75 * profile.intensity : action === "done" || action === "cheer" ? 0.8 : action === "sleep" ? 0.04 : action === "idle" ? 0.15 : 0.4;
+    this.energy += (bustle - this.energy) * (1 - Math.exp(-dt * 2.2));
+    this.flow += dt * (0.7 + 1.3 * this.energy);
+    const friend =
+      this.friend?.step(rm ? 0 : dt, t, {
+        action,
+        status: working || action === "needs-you" ? status : null,
+        typing,
+        pull: action === "drag" ? clamp(this.dragVX / 800, -1, 1) : 0,
+        cursor: { x: this.lookX * CURSOR_UNITS, y: this.lookY * CURSOR_UNITS },
+        cursorAge: t - this.lookMovedAt,
+        energy: this.energy,
+      }) ?? null;
+
     const shakeX =
       action === "agent-work" && !rm
         ? Math.sin(t * 61) * profile.shake + Math.sin(t * 37) * profile.shake * 0.5
@@ -659,6 +705,9 @@ export class PetEngine {
       keys: this.keyGlow.slice(),
       strikes: this.strikes,
       statusTime,
+      energy: this.energy,
+      flow: this.flow,
+      friend,
     };
   }
 
@@ -777,6 +826,11 @@ export class PetEngine {
   private ringBell(): void {
     this.lastBellRing = this.time;
     kick(this.bell, 260);
+  }
+
+  /** The pet's own clock, seconds (what Pose.time shows). */
+  get now(): number {
+    return this.time;
   }
 
   /** Seconds into the current performance, for props that animate over it. */

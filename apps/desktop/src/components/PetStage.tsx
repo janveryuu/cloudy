@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { CloudyPet, lookFor, usePetEngine, type AgentStatus, type Effort, type LabAction, type PetKind } from "@cloudy/pet-rig";
+import { LivePet, lookFor, usePetController, type AgentStatus, type Effort, type LabAction, type PetKind } from "@cloudy/pet-rig";
 import { dragLimits } from "../lib/petBounds";
 
 interface PetStageProps {
@@ -24,7 +24,7 @@ const DRAG_THRESHOLD = 4;
  * Rust core instead (counts only, never key identities).
  */
 export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captureGlobalInput = true, equipped, kind, classic, lab = null }: PetStageProps) {
-  const { pose, engine } = usePetEngine({ agentStatus, effort, reducedMotion });
+  const engine = usePetController({ agentStatus, effort, reducedMotion });
   useEffect(() => engine.setLab(lab), [engine, lab]);
   const stageRef = useRef<HTMLDivElement>(null);
   const petRef = useRef<HTMLDivElement>(null);
@@ -161,7 +161,7 @@ export function PetStage({ agentStatus, effort, reducedMotion, size = 220, captu
         onPointerCancel={onPointerUp}
         onPointerLeave={() => (lastHoverX.current = null)}
       >
-        <CloudyPet pose={pose} size={size} equipped={equipped} kind={kind} classic={classic} />
+        <LivePet engine={engine} size={size} equipped={equipped} kind={kind} classic={classic} />
       </div>
     </div>
   );

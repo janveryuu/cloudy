@@ -21,5 +21,6 @@ export {
 } from "./sprites/looks";
 export { anchorsOf, bodyFrame, motionOf, sheetOf, type Anchors } from "./sprites/SpritePet";
 export { CATALOG, ItemPreview, slotOf, type CatalogItem, type CatalogSet, type Rarity, type Slot } from "./Accessories";
+export { LiveItem } from "./items/LiveItem";
 export { BUDGETS, frameBudget, setFrameBudget, setLoopsPaused, useLoopsPaused, type FrameBudget } from "./loops";
 export { LivePet, usePetController, usePetEngine, usePoseLoop, type LivePetProps, type UsePetEngineOptions } from "./usePetEngine";
