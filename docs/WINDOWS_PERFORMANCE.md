@@ -77,3 +77,19 @@ PASS - packaged binary matches release with NSIS marker, both helpers match, no 
 ```
 
 The four ignored live Rust tests cover devices, lyrics, sensors and weather.
+
+## Installed on the development PC, 2026-12-28
+
+The build was installed over 0.0.2 on a live profile. All 51 stored settings kept their values and the database passed its integrity check. Samples are about 50 seconds each of the real app: dock on auto-hide with Glass, pet and island visible, the PC in normal use.
+
+| Sample | CPU | RAM (MiB) | Commit (MiB) |
+|---|---:|---:|---:|
+| Before, about 90 minutes after launch | 5.37% | 546.4 | 1273.3 |
+| After, 1 minute after launch | 6.40% | 382.1 | 620.2 |
+| After, 2 minutes | 3.87% | 355.7 | 537.5 |
+| After, 4 minutes | 7.65% | 360.6 | 545.3 |
+| After, 6 minutes | 3.86% | 360.4 | 590.6 |
+
+Memory use is clearly lower, although uptime differs between the two builds. CPU is not reliably lower. A per-process trace showed 3-5% with the mouse still and 7-10% while it moved, spread over every Cloudy renderer and the GPU process. The isolated benchmark had no real mouse movement, so it missed this.
+
+Likely cause, not yet confirmed by a fix: `spawn_click_through_loop` in `pet_window.rs` sends `overlay://cursor` about 60 times a second to each window within 160 px of the cursor. It measures from the full transparent window (island 680x520, pet 660x250, dock 1920x170), not the visible hitboxes, so much of the screen counts as near. Next step: measure from the hitboxes and send at a lower rate further out, then repeat the trace with scripted mouse movement.
