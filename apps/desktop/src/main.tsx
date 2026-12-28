@@ -9,10 +9,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "./lib/agents";
 import { startPerfMode } from "./lib/perf";
 import { useDocumentLang } from "./lib/i18n";
-import { exportLegacyData, importLegacyData } from "./lib/handoff";
+import { exportLegacyData, handOverPetPosition, importLegacyData } from "./lib/handoff";
 
 const PetLab = lazy(() => import("./windows/PetLab").then((m) => ({ default: m.PetLab })));
 const PetWindow = lazy(() => import("./windows/PetWindow").then((m) => ({ default: m.PetWindow })));
+const PetCards = lazy(() => import("./windows/PetCards").then((m) => ({ default: m.PetCards })));
 const IslandWindow = lazy(() => import("./windows/IslandWindow").then((m) => ({ default: m.IslandWindow })));
 const CutInWindow = lazy(() => import("./windows/CutInWindow").then((m) => ({ default: m.CutInWindow })));
 const MenuWindow = lazy(() => import("./windows/MenuWindow").then((m) => ({ default: m.MenuWindow })));
@@ -43,6 +44,8 @@ function App() {
   switch (windowName) {
     case "pet":
       return <PetWindow />;
+    case "petcards":
+      return <PetCards />;
     case "island":
       return <IslandWindow />;
     case "cutin":
@@ -75,6 +78,7 @@ if (isTauri()) {
   startPerfMode();
   if (windowName === "splash" && new URLSearchParams(location.search).has("legacy")) void exportLegacyData();
   if (windowName === "pet" || windowName === "island") void importLegacyData(windowName);
+  if (windowName === "island") handOverPetPosition();
   const win = getCurrentWindow();
   // WebView2 can keep a hidden native window's document visible. Use a
   // native fallback for windows hosting animations or screen capture.

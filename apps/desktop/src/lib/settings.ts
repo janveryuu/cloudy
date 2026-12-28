@@ -44,6 +44,8 @@ export interface Settings {
   autostart: string;
   lang: string;
   "perf.mode": string;
+  /** "1": the resting pet is drawn without a web page (restart to change). */
+  "perf.native": string;
   /** Which companions appear: pet + island, pet only, or island only. */
   "app.mode": AppMode;
   /** "1": open Cloudy Home every launch; "0": go straight to the companions. */
@@ -138,6 +140,7 @@ const DEFAULTS: Settings = {
   autostart: "1",
   lang: "auto",
   "perf.mode": "auto",
+  "perf.native": "1",
   "app.mode": "both",
   "home.onLaunch": "0",
   "home.look": "light",

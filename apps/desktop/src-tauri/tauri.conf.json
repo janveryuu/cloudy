@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm vite build && cargo build --release --manifest-path ../../crates/cloudy-hook/Cargo.toml && cargo build --release --manifest-path ../../crates/cloudy-sensors/Cargo.toml",
+    "beforeBuildCommand": "pnpm vite build && pnpm vite build --config vite.native.config.ts && cargo build --release --manifest-path ../../crates/cloudy-hook/Cargo.toml && cargo build --release --manifest-path ../../crates/cloudy-sensors/Cargo.toml",
     "frontendDist": "../dist"
   },
   "app": {

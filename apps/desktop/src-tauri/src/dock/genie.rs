@@ -60,11 +60,15 @@ static ICON_RECTS: Mutex<Option<IconRects>> = Mutex::new(None);
 static WATCHING: AtomicBool = AtomicBool::new(false);
 static SAVING_POWER: AtomicBool = AtomicBool::new(false);
 
+pub fn set_power_saver(active: bool) {
+    SAVING_POWER.store(active, Ordering::Relaxed);
+}
+
 /// The persistent pet webview also observes battery and hardware changes.
 #[tauri::command]
 pub fn power_saver_changed(window: tauri::Window, active: bool) {
     if window.label() == crate::pet_window::PET_LABEL {
-        SAVING_POWER.store(active, Ordering::Relaxed);
+        set_power_saver(active);
     }
 }
 

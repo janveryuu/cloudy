@@ -1,6 +1,6 @@
 # Light Cloudy: 50-100 MB while resting
 
-Status: proposed 2026-12-28, waiting for approval. Nothing here is built except the measuring prototypes.
+Status: **option B approved 2026-12-28**. A slower first open is accepted. There is no low-end PC to test on, so phase 5 is a simulation. Phase 1 is built (branch `feat/native-rest`), not installed yet.
 
 ## Goal
 
@@ -66,6 +66,13 @@ Each phase ships by itself behind a setting, so the current version stays one sw
 - Speed: draw the keyboard and other still parts once, reuse shapes between frames, and move the slowest parts into Rust if needed.
 - Gate: picture matches the current pet for all 8 looks, every action and all 61 items. Under 6 ms a frame while typing, and under 15 MB.
 
+- Result (2026-12-28): gate met, on this PC.
+  - Pictures: 290 compared with the page's. None differs visibly by more than 0.5% at 100% and 150% size. Below 100%, pixel art picks a few different pixels (up to 1.5%).
+  - Speed: typing takes about 3 ms a frame. The heaviest scene found (fire aura, friend, running agent) takes about 4.7 ms.
+  - Memory: the core grows by 8 MB and all of Cloudy shrinks by 44 MB (166 to 122 MB with the dock off).
+  - CPU: about the same as the page, which used the graphics card (0.89% and 0.88% in the heaviest scene). On a slow PC the pet lowers its own frame rate to stay under a quarter of one core.
+  - Not tried by hand yet: dragging with a real mouse, a second monitor, a change of display scale while running.
+
 **2. Native resting island.** Clock, weather, music and lyrics, agent status, focus timer and small popups. Opening it grows the native shape at once and fades the page in when ready.
 - Gate: every resting state matches. The shape responds within 50 ms. A first open shows its page within 1 second.
 
@@ -87,8 +94,8 @@ Memory falls a little after phases 1 and 2 and drops sharply after phase 4, beca
 - Changes to the pet, resting island or dock need native work instead of only web work.
 - Screen readers get the pet, island and dock from the page today. The native versions need their own accessibility support (UI Automation).
 
-## Decisions needed
+## Decisions taken
 
-1. Option A, B or C. Recommended: B.
-2. Whether a slower first open is acceptable in exchange for the memory. Option B depends on it.
-3. A low-end PC to test on, or a clear note that this was never tested on one.
+1. Option B.
+2. A slower first open is fine.
+3. No low-end PC: phase 5 limits Cloudy to a slow slice of this PC, and says so.

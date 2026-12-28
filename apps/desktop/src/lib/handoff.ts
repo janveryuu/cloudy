@@ -9,7 +9,7 @@ export async function exportLegacyData() {
   try {
     // Older releases may have moved the island already. Never resurrect
     // a previously deleted shelf or clock from an obsolete copy.
-    const keys = localStorage.getItem("cloudy.handoff.sent") ? PET : [...PET, ...ISLAND];
+    const keys = localStorage.getItem("cloudy.handoff.sent") ? PET : [...ISLAND, ...PET];
     const entries = keys.flatMap((key) => {
       const value = localStorage.getItem(key);
       return value === null ? [] : [[key, value]];
@@ -20,8 +20,19 @@ export async function exportLegacyData() {
   }
 }
 
+/** The page kept the pet's spot before the core did: pass it on once. */
+export function handOverPetPosition() {
+  try {
+    const at = JSON.parse(localStorage.getItem(PET[0]!) ?? "null") as { x: number; y: number } | null;
+    if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) void invoke("pet_position_import", { x: at.x, y: at.y }).catch(() => undefined);
+  } catch {
+    // Nothing usable was saved.
+  }
+}
+
 export async function importLegacyData(target: "pet" | "island") {
-  const keys = target === "pet" ? PET : ISLAND;
+  // The pet may have no page of its own, so the island collects for both.
+  const keys = target === "pet" ? PET : [...ISLAND, ...PET];
   let running = Promise.resolve();
   const take = () => {
     running = running.then(async () => {

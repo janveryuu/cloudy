@@ -4,6 +4,7 @@
   "description": "Permissions for Cloudy windows",
   "windows": [
     "pet",
+    "petcards",
     "island",
     "cutin",
     "menu",

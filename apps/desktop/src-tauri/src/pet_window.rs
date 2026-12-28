@@ -32,7 +32,7 @@ pub const OVERLAYS: [&str; 2] = [PET_LABEL, "island"];
 
 /// Fixed overlays plus one dock window per monitor and the floating player.
 fn is_overlay(label: &str) -> bool {
-    OVERLAYS.contains(&label) || crate::dock::is_dock_label(label) || label == "miniplayer"
+    OVERLAYS.contains(&label) || crate::dock::is_dock_label(label) || label == "miniplayer" || label == crate::pet_cards::LABEL
 }
 
 /// Overlays that get `overlay://press` (to close their menus on outside clicks).
@@ -98,13 +98,79 @@ pub fn set_hitboxes(window: tauri::Window, state: tauri::State<'_, OverlayState>
     }
 }
 
+/// The pet's window, however it is drawn: by the core itself, or by a page.
+pub enum Pet<R: Runtime> {
+    #[cfg(windows)]
+    Native(std::sync::Arc<crate::native_pet::Handle>),
+    Page(WebviewWindow<R>),
+}
+
+/// The pet on this desktop, if it is up.
+pub fn pet<R: Runtime>(app: &AppHandle<R>) -> Option<Pet<R>> {
+    #[cfg(windows)]
+    if let Some(h) = crate::native_pet::handle() {
+        return Some(Pet::Native(h));
+    }
+    app.get_webview_window(PET_LABEL).map(Pet::Page)
+}
+
+impl<R: Runtime> Pet<R> {
+    /// x, y, width, height in physical pixels.
+    pub fn rect(&self) -> Option<(i32, i32, u32, u32)> {
+        match self {
+            #[cfg(windows)]
+            Pet::Native(h) => native::window_rect(h.hwnd),
+            Pet::Page(w) => {
+                let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
+                Some((p.x, p.y, s.width, s.height))
+            }
+        }
+    }
+
+    pub fn is_visible(&self) -> bool {
+        match self {
+            #[cfg(windows)]
+            Pet::Native(h) => native::shown(h.hwnd),
+            Pet::Page(w) => w.is_visible().unwrap_or(true),
+        }
+    }
+
+    pub fn show(&self, on: bool) {
+        match self {
+            #[cfg(windows)]
+            Pet::Native(h) => h.show(on),
+            Pet::Page(w) => {
+                let _ = if on { w.show() } else { w.hide() };
+            }
+        }
+    }
+
+    fn move_to(&self, x: i32, y: i32) {
+        match self {
+            #[cfg(windows)]
+            Pet::Native(h) => move_hwnd(h.hwnd, x, y),
+            Pet::Page(w) => move_window(w, x, y),
+        }
+    }
+
+    fn send<S: Serialize + Clone>(&self, event: &str, payload: S) {
+        match self {
+            #[cfg(windows)]
+            Pet::Native(h) => h.send(event, &payload),
+            Pet::Page(w) => {
+                let _ = w.emit_to(EventTarget::webview_window(PET_LABEL), event, payload);
+            }
+        }
+    }
+}
+
 /// Place the pet just above the taskbar, near the right edge of the primary monitor.
-pub fn place_on_taskbar<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
-    let Some(monitor) = window.primary_monitor()? else {
+pub fn place<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let (Some(pet), Some(monitor)) = (pet(app), app.primary_monitor()?) else {
         return Ok(());
     };
     let area = monitor.work_area();
-    let size = window.outer_size()?;
+    let Some((.., width, height)) = pet.rect() else { return Ok(()) };
     let scale = monitor.scale_factor();
     let margin = (24.0 * scale) as i32;
     let mut floor = area.position.y + area.size.height as i32;
@@ -121,9 +187,8 @@ pub fn place_on_taskbar<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<
         // Auto-hidden taskbar: keep clear of where it pops up.
         floor -= (56.0 * scale) as i32;
     }
-    let x = area.position.x + area.size.width as i32 - size.width as i32 - margin;
-    let y = floor - size.height as i32;
-    window.set_position(PhysicalPosition::new(x, y))?;
+    let x = area.position.x + area.size.width as i32 - width as i32 - margin;
+    pet.move_to(x, floor - height as i32);
     Ok(())
 }
 
@@ -158,6 +223,10 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
             if labels_at.elapsed() >= Duration::from_millis(500) {
                 labels_at = Instant::now();
                 labels = app.webview_windows().into_keys().filter(|l| is_overlay(l)).collect();
+                #[cfg(windows)]
+                if crate::native_pet::handle().is_some() {
+                    labels.push(PET_LABEL.to_owned());
+                }
                 asked.retain(|l, _| labels.contains(l));
                 last_cursor.retain(|l, _| labels.contains(l));
                 last_sent.retain(|l, _| labels.contains(l));
@@ -177,8 +246,8 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
             any_near = false;
             for label in &labels {
                 let label = label.as_str();
-                let Some(window) = app.get_webview_window(label) else { continue };
-                let Some(g) = native::geometry(&window, label, &mut handles) else { continue };
+                let Some(window) = overlay(&app, label) else { continue };
+                let Some(g) = window.geometry(label, &mut handles) else { continue };
                 if !g.visible {
                     continue;
                 }
@@ -186,16 +255,19 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 let rel_y = (cursor.1 - g.y as f64) / g.scale;
 
                 // Distance to the closest visible part; none while nothing shows.
-                let part = app.state::<OverlayState>().hitboxes.lock().ok().and_then(|all| {
-                    all.get(label)?.iter().map(|h| h.distance(rel_x, rel_y)).min_by(f64::total_cmp)
-                });
+                let nearest = |label: &str| {
+                    app.state::<OverlayState>().hitboxes.lock().ok().and_then(|all| {
+                        all.get(label)?.iter().map(|h| h.distance(rel_x, rel_y)).min_by(f64::total_cmp)
+                    })
+                };
+                let part = nearest(label);
                 let inside = part == Some(0.0);
 
                 let want = !inside;
                 let pending = asked.get(label).copied();
                 let current = g.ignoring.or(pending.map(|p| p.0));
                 let just_asked = pending.is_some_and(|(v, t)| v == want && t.elapsed() < Duration::from_millis(120));
-                if current != Some(want) && !just_asked && window.set_ignore_cursor_events(want).is_ok() {
+                if current != Some(want) && !just_asked && window.click_through(want) {
                     asked.insert(label.to_owned(), (want, Instant::now()));
                 }
 
@@ -221,15 +293,58 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 if wants && (moved || down != was_down_sent) {
                     last_cursor.insert(label.to_owned(), (rel_x, rel_y));
                     last_sent.insert(label.to_owned(), Instant::now());
-                    let _ = app.emit_to(
-                        EventTarget::webview_window(label),
-                        "overlay://cursor",
-                        CursorEvent { x: rel_x, y: rel_y, inside, down },
-                    );
+                    // The native pet's cards are a page of their own, right on top of it.
+                    let on_cards = label == PET_LABEL && nearest(crate::pet_cards::LABEL) == Some(0.0);
+                    window.cursor(&app, label, CursorEvent { x: rel_x, y: rel_y, inside: inside || on_cards, down });
                 }
             }
         }
     });
+}
+
+/// One overlay window, drawn by a page or by the core.
+enum Overlay<R: Runtime> {
+    #[cfg(windows)]
+    Native(std::sync::Arc<crate::native_pet::Handle>),
+    Page(WebviewWindow<R>),
+}
+
+fn overlay<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<Overlay<R>> {
+    #[cfg(windows)]
+    if label == PET_LABEL {
+        if let Some(h) = crate::native_pet::handle() {
+            return Some(Overlay::Native(h));
+        }
+    }
+    app.get_webview_window(label).map(Overlay::Page)
+}
+
+impl<R: Runtime> Overlay<R> {
+    fn geometry(&self, label: &str, handles: &mut native::Handles) -> Option<native::Geometry> {
+        match self {
+            #[cfg(windows)]
+            Overlay::Native(h) => native::of(h.hwnd),
+            Overlay::Page(w) => native::geometry(w, label, handles),
+        }
+    }
+
+    fn click_through(&self, on: bool) -> bool {
+        match self {
+            #[cfg(windows)]
+            Overlay::Native(h) => native::set_click_through(h.hwnd, on),
+            Overlay::Page(w) => w.set_ignore_cursor_events(on).is_ok(),
+        }
+    }
+
+    fn cursor(&self, app: &AppHandle<R>, label: &str, e: CursorEvent) {
+        match self {
+            #[cfg(windows)]
+            Overlay::Native(h) => h.send("overlay://cursor", &e),
+            Overlay::Page(_) => {
+                let _ = app.emit_to(EventTarget::webview_window(label), "overlay://cursor", e);
+            }
+        }
+    }
 }
 
 /// Where an overlay window is, read without touching the UI thread.
@@ -261,11 +376,6 @@ mod native {
 
     #[cfg(windows)]
     pub fn geometry<R: Runtime>(w: &WebviewWindow<R>, label: &str, handles: &mut Handles) -> Option<Geometry> {
-        use windows::Win32::Foundation::{HWND, RECT};
-        use windows::Win32::UI::HiDpi::GetDpiForWindow;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongW, GetWindowRect, IsWindow, IsWindowVisible, GWL_EXSTYLE, WS_EX_TRANSPARENT,
-        };
         let raw = match handles.0.get(label) {
             Some(h) => *h,
             None => {
@@ -274,27 +384,67 @@ mod native {
                 h
             }
         };
+        let g = of(raw);
+        if g.is_none() {
+            handles.0.remove(label);
+        }
+        g
+    }
+
+    /// None once the window is gone.
+    #[cfg(windows)]
+    pub fn of(raw: isize) -> Option<Geometry> {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::HiDpi::GetDpiForWindow;
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GWL_EXSTYLE, WS_EX_TRANSPARENT};
+        let (x, y, width, height) = window_rect(raw)?;
         let hwnd = HWND(raw as _);
-        // SAFETY: read-only queries on a window handle owned by this process;
-        // IsWindow guards against a handle that has since been destroyed.
+        // SAFETY: read-only queries on a window handle owned by this process.
+        let (dpi, ex) = unsafe { (GetDpiForWindow(hwnd), GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) };
+        Some(Geometry {
+            x,
+            y,
+            width,
+            height,
+            scale: if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 },
+            visible: shown(raw),
+            ignoring: Some(ex & WS_EX_TRANSPARENT.0 != 0),
+        })
+    }
+
+    #[cfg(windows)]
+    pub fn window_rect(raw: isize) -> Option<(i32, i32, u32, u32)> {
+        use windows::Win32::Foundation::{HWND, RECT};
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindow};
+        let hwnd = HWND(raw as _);
+        let mut r = RECT::default();
+        // SAFETY: IsWindow guards against a handle that has since been destroyed.
         unsafe {
             if !IsWindow(Some(hwnd)).as_bool() {
-                handles.0.remove(label);
                 return None;
             }
-            let mut r = RECT::default();
             GetWindowRect(hwnd, &mut r).ok()?;
-            let dpi = GetDpiForWindow(hwnd);
-            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-            Some(Geometry {
-                x: r.left,
-                y: r.top,
-                width: (r.right - r.left).max(0) as u32,
-                height: (r.bottom - r.top).max(0) as u32,
-                scale: if dpi == 0 { 1.0 } else { dpi as f64 / 96.0 },
-                visible: IsWindowVisible(hwnd).as_bool(),
-                ignoring: Some(ex & WS_EX_TRANSPARENT.0 != 0),
-            })
+        }
+        Some((r.left, r.top, (r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32))
+    }
+
+    #[cfg(windows)]
+    pub fn shown(raw: isize) -> bool {
+        // SAFETY: read-only query.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(windows::Win32::Foundation::HWND(raw as _)) }.as_bool()
+    }
+
+    /// Lets the mouse through a layered window, or not.
+    #[cfg(windows)]
+    pub fn set_click_through(raw: isize, on: bool) -> bool {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, WS_EX_TRANSPARENT};
+        let hwnd = HWND(raw as _);
+        // SAFETY: a style bit on our own window.
+        unsafe {
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let bit = WS_EX_TRANSPARENT.0 as i32;
+            SetWindowLongW(hwnd, GWL_EXSTYLE, if on { ex | bit } else { ex & !bit }) != 0
         }
     }
 
@@ -335,20 +485,24 @@ static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// Replaces the OS drag, which shows an outline box and lags on Windows when
 /// "show window contents while dragging" is off.
 #[tauri::command(async)]
-pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
+pub fn pet_drag_start(app: AppHandle) {
+    drag(&app);
+}
+
+pub fn drag<R: Runtime>(app: &AppHandle<R>) {
     use std::sync::atomic::Ordering;
+    let Some(pet) = pet(app) else { return };
     if DRAGGING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let (Some(cursor), Ok(origin), Ok(scale)) = (cursor_position(&app), window.outer_position(), window.scale_factor())
-    else {
+    let (Some(cursor), Some(origin)) = (cursor_position(app), pet.rect()) else {
         DRAGGING.store(false, Ordering::SeqCst);
         // Always end the drag in the UI, or the pet stays stuck "held".
-        let pos = window.outer_position().map(|p| (p.x, p.y)).unwrap_or_default();
-        let _ = window.emit_to(EventTarget::webview_window(PET_LABEL), "pet://drag-end", DragEndEvent { x: pos.0, y: pos.1 });
+        let pos = pet.rect().unwrap_or_default();
+        pet.send("pet://drag-end", DragEndEvent { x: pos.0, y: pos.1 });
         return;
     };
-    let grab = (cursor.0 - origin.x as f64, cursor.1 - origin.y as f64);
+    let grab = (cursor.0 - origin.0 as f64, cursor.1 - origin.1 as f64);
     // The pet's visible body inside its (mostly empty) window: always the first hitbox.
     let body = app
         .state::<OverlayState>()
@@ -356,17 +510,21 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
         .lock()
         .ok()
         .and_then(|all| all.get(PET_LABEL).and_then(|b| b.first().copied()));
+    let app = app.clone();
     thread::spawn(move || {
-        let mut pos = (origin.x, origin.y);
+        let mut pos = (origin.0, origin.1);
         let mut last = (cursor, Instant::now());
         let mut vel = (0.0f64, 0.0f64);
         let mut last_emit = Instant::now();
+        // The window is 660 units wide on every screen, so its size tells the scaling.
+        let scale_now = |pet: &Pet<R>| pet.rect().map_or(1.0, |r| r.2 as f64 / 660.0).max(0.5);
+        let scale = scale_now(&pet);
         while button_held() {
             if let Some(c) = cursor_position(&app) {
                 let next = ((c.0 - grab.0).round() as i32, (c.1 - grab.1).round() as i32);
                 if next != pos {
                     pos = next;
-                    move_window(&window, pos.0, pos.1);
+                    pet.move_to(pos.0, pos.1);
                 }
                 let dt = last.1.elapsed().as_secs_f64();
                 if dt > 0.0 {
@@ -378,23 +536,41 @@ pub fn pet_drag_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
             }
             if last_emit.elapsed() >= Duration::from_millis(16) {
                 last_emit = Instant::now();
-                let _ = window.emit_to(EventTarget::webview_window(PET_LABEL), "pet://drag", DragEvent { vx: vel.0, vy: vel.1 });
+                pet.send("pet://drag", DragEvent { vx: vel.0, vy: vel.1 });
             }
             thread::sleep(Duration::from_millis(4));
         }
         // Keep the whole pet on the screen it was dropped on, right up to every edge.
-        if let (Some(b), Ok(monitors)) = (body, window.available_monitors()) {
-            let body = Area::of_hitbox(&b, scale);
+        if let (Some(b), Ok(monitors)) = (body, app.available_monitors()) {
+            let body = Area::of_hitbox(&b, scale_now(&pet));
             let screens: Vec<Area> = monitors.iter().map(Area::of_monitor).collect();
             let settled = settle(pos, body, &screens);
             if settled != pos {
                 pos = settled;
-                move_window(&window, pos.0, pos.1);
+                pet.move_to(pos.0, pos.1);
             }
         }
         DRAGGING.store(false, Ordering::SeqCst);
-        let _ = window.emit_to(EventTarget::webview_window(PET_LABEL), "pet://drag-end", DragEndEvent { x: pos.0, y: pos.1 });
+        remember(&app, pos.0, pos.1);
+        pet.send("pet://drag-end", DragEndEvent { x: pos.0, y: pos.1 });
     });
+}
+
+fn remember<R: Runtime>(app: &AppHandle<R>, x: i32, y: i32) {
+    if let Err(e) = crate::settings::set_value(app, "pet.position", &format!("{x},{y}")) {
+        log::warn!("pet position not saved: {e}");
+    }
+}
+
+/// Where the page kept the pet's spot before the core did. Only fills a gap.
+#[tauri::command(async)]
+pub fn pet_position_import(app: AppHandle, x: f64, y: f64) {
+    if x.is_finite() && y.is_finite() && x.abs() < 1e6 && y.abs() < 1e6 && crate::settings::get(&app, "pet.position").is_empty() {
+        remember(&app, x as i32, y as i32);
+        if let Some(h) = crate::native_pet::handle() {
+            h.send(crate::native_pet::RESTORE, &());
+        }
+    }
 }
 
 /// A rectangle in physical pixels.
@@ -468,19 +644,24 @@ fn mouse_down() -> bool {
 /// Move without activating or resizing; async so the drag thread never blocks on the UI thread.
 #[cfg(windows)]
 pub(crate) fn move_window<R: Runtime>(window: &WebviewWindow<R>, x: i32, y: i32) {
+    match window.hwnd() {
+        Ok(raw) => move_hwnd(raw.0 as isize, x, y),
+        Err(_) => {
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+        }
+    }
+}
+
+#[cfg(windows)]
+fn move_hwnd(raw: isize, x: i32, y: i32) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     };
-    let Ok(raw) = window.hwnd() else {
-        let _ = window.set_position(PhysicalPosition::new(x, y));
-        return;
-    };
-    let hwnd = HWND(raw.0 as _);
-    // SAFETY: hwnd belongs to our live pet window; flags keep size and z-order.
+    // SAFETY: the handle belongs to one of our live windows; flags keep size and z-order.
     unsafe {
         let _ = SetWindowPos(
-            hwnd,
+            HWND(raw as _),
             None,
             x,
             y,

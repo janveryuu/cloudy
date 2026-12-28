@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CupSoda, Gauge, Keyboard, PartyPopper, StretchHorizontal } from "lucide-react";
+import { CupSoda, Feather, Gauge, Keyboard, PartyPopper, StretchHorizontal } from "lucide-react";
 import { LivePet, usePetController } from "@cloudy/pet-rig";
 import { ClassicPicker } from "../../components/ClassicPicker";
 import { useSettings, petName } from "../../lib/settings";
@@ -31,6 +31,13 @@ export function PetPage() {
                 body="Your pet taps while you type and rides when you scroll. Counts only, never which keys."
                 on={settings["activity.enabled"] === "1"}
                 onChange={(on) => set("activity.enabled", on ? "1" : "0")}
+              />
+              <ToggleRow
+                icon={<Feather size={18} />}
+                title="Light pet"
+                body="Uses much less memory. Changes apply the next time Cloudy starts."
+                on={settings["perf.native"] !== "0"}
+                onChange={(on) => set("perf.native", on ? "1" : "0")}
               />
               <div className="flex flex-wrap items-center gap-3.5 py-3">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[13px] bg-accent-soft text-accent" aria-hidden>

@@ -195,9 +195,7 @@ fn close_dock(w: &tauri::WebviewWindow) {
 }
 
 fn repark_pet(app: &AppHandle<Wry>) {
-    if let Some(pet) = app.get_webview_window(crate::pet_window::PET_LABEL) {
-        let _ = crate::pet_window::place_on_taskbar(&pet);
-    }
+    let _ = crate::pet_window::place(app);
 }
 
 /// The screen edge the dock sits on (`dock.position`).

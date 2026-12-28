@@ -16,7 +16,7 @@ pub fn create_startup(app: &AppHandle) -> tauri::Result<()> {
     let legacy = app.path().app_local_data_dir()?.join("EBWebView/Default/Local Storage").exists()
         && crate::settings::get(app, "migrated.sharedProfile") != "1";
     for spec in &app.config().app.windows {
-        if spec.create {
+        if spec.create || spec.label == crate::pet_window::PET_LABEL {
             continue;
         }
         let mut config = spec.clone();
@@ -33,6 +33,34 @@ pub fn create_startup(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Brings up the pet, hidden: without a browser, unless the setting says
+/// otherwise or it can't start. Call once agents and the shop are ready.
+pub fn start_pet(app: &AppHandle) {
+    #[cfg(windows)]
+    if crate::settings::get(app, "perf.native") == "1" {
+        match crate::native_pet::start(app) {
+            Ok(()) => return,
+            Err(e) => log::error!("native pet: {e}; using the page"),
+        }
+    }
+    open_pet_page(app, false);
+}
+
+/// The pet drawn by a page. Also takes over from a native pet that stopped working.
+pub fn open_pet_page(app: &AppHandle, visible: bool) {
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == crate::pet_window::PET_LABEL) else { return };
+    let made = shared_profile(app).and_then(|p| WebviewWindowBuilder::from_config(app, config)?.data_directory(p).build());
+    match made {
+        Ok(w) => {
+            let _ = crate::pet_window::place(app);
+            if visible {
+                let _ = w.show();
+            }
+        }
+        Err(e) => log::error!("pet page: {e}"),
+    }
+}
+
 /// Keep recent menus for fast repeat clicks, but never keep an unused
 /// renderer alive for the rest of the day. Home and editors are excluded.
 pub fn release_idle_menus(app: AppHandle) {
@@ -41,7 +69,7 @@ pub fn release_idle_menus(app: AppHandle) {
         let mut hidden_since = std::collections::HashMap::new();
         loop {
             std::thread::sleep(Duration::from_secs(10));
-            for label in ["menu", crate::dock::popover::LABEL, crate::dock::launcher::LABEL] {
+            for label in ["menu", crate::pet_cards::LABEL, crate::dock::popover::LABEL, crate::dock::launcher::LABEL] {
                 let hidden = app.get_webview_window(label).is_some_and(|w| matches!(w.is_visible(), Ok(false)));
                 if !hidden {
                     hidden_since.remove(label);
@@ -77,6 +105,7 @@ struct Spec {
 
 const SPECS: &[Spec] = &[
     Spec { label: "menu", title: "Cloudy menu", size: (320.0, 600.0), min: None, overlay: true, center: false, focus: true },
+    Spec { label: "petcards", title: "Cloudy cards", size: (660.0, 250.0), min: None, overlay: true, center: false, focus: false },
     Spec { label: "cutin", title: "Cloudy reminder", size: (1280.0, 720.0), min: None, overlay: true, center: false, focus: false },
     Spec { label: "home", title: "Cloudy", size: (1240.0, 800.0), min: Some((960.0, 640.0)), overlay: false, center: true, focus: true },
 ];

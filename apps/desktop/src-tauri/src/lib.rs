@@ -25,6 +25,9 @@ mod store;
 mod updates;
 mod windows;
 mod pet_window;
+mod pet_cards;
+#[cfg(windows)]
+mod native_pet;
 mod sensors;
 mod net;
 mod audio_out;
@@ -42,7 +45,7 @@ use tauri::{
     Manager,
 };
 
-use pet_window::{OverlayState, PET_LABEL};
+use pet_window::OverlayState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -70,6 +73,9 @@ pub fn run() {
             boot::boot_state,
             pet_window::set_hitboxes,
             pet_window::pet_drag_start,
+            pet_window::pet_position_import,
+            pet_cards::pet_cards_state,
+            pet_cards::pet_cards_closed,
             agents::agents_snapshot,
             agents::permissions::permission_list,
             agents::permissions::permission_decide,
@@ -244,14 +250,12 @@ pub fn run() {
             settings::migrate(app.handle());
             windows::create_startup(app.handle())?;
             windows::release_idle_menus(app.handle().clone());
-            if let Some(pet) = app.get_webview_window(PET_LABEL) {
-                // Shown later, once Cloudy Home is closed or skipped.
-                pet_window::place_on_taskbar(&pet)?;
-            }
             pet_window::spawn_click_through_loop(app.handle().clone());
             let counters = activity::start(app.handle().clone());
             app.manage(counters);
             agents::start(app.handle());
+            // Shown later, once Cloudy Home is closed or skipped.
+            windows::start_pet(app.handle());
             {
                 let h = app.handle().clone();
                 std::thread::spawn(move || agents::installer::repair(&h));
@@ -340,9 +344,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 });
             }
             "toggle" => {
-                if let Some(w) = app.get_webview_window(PET_LABEL) {
-                    let visible = w.is_visible().unwrap_or(true);
-                    let _ = if visible { w.hide() } else { w.show() };
+                if let Some(pet) = pet_window::pet(app) {
+                    pet.show(!pet.is_visible());
                 }
             }
             "quit" => island::quit(app),

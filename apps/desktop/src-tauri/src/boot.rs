@@ -41,7 +41,10 @@ fn progress(present: &[String], ready: &HashSet<String>, leaving: bool) -> Progr
 }
 
 fn current<R: Runtime>(app: &AppHandle<R>, leaving: bool) -> Progress {
-    let present: Vec<String> = app.webview_windows().into_keys().collect();
+    let mut present: Vec<String> = app.webview_windows().into_keys().collect();
+    if crate::pet_window::pet(app).is_some() && !present.iter().any(|l| l == crate::pet_window::PET_LABEL) {
+        present.push(crate::pet_window::PET_LABEL.to_owned());
+    }
     let state = app.state::<Boot>();
     let ready = state.ready.lock().map(|r| r.clone()).unwrap_or_default();
     progress(&present, &ready, leaving)
@@ -49,10 +52,15 @@ fn current<R: Runtime>(app: &AppHandle<R>, leaving: bool) -> Progress {
 
 #[tauri::command(async)]
 pub fn boot_ready(app: AppHandle, window: tauri::Window) {
+    mark(&app, window.label());
+}
+
+/// This window is up.
+pub fn mark<R: Runtime>(app: &AppHandle<R>, label: &str) {
     if let Ok(mut r) = app.state::<Boot>().ready.lock() {
-        r.insert(window.label().to_owned());
+        r.insert(label.to_owned());
     }
-    let _ = app.emit_to(SPLASH, "boot://progress", current(&app, false));
+    let _ = app.emit_to(SPLASH, "boot://progress", current(app, false));
 }
 
 #[tauri::command(async)]

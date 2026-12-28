@@ -290,6 +290,9 @@ pub fn quit<R: Runtime>(app: &tauri::AppHandle<R>) {
     for w in app.webview_windows().values() {
         let _ = w.hide();
     }
+    if let Some(pet) = crate::pet_window::pet(app) {
+        pet.show(false);
+    }
     let _ = app.remove_tray_by_id("main");
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(2500));
@@ -311,10 +314,11 @@ pub async fn menu_open(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn pet_hide(app: tauri::AppHandle) {
     use tauri::Manager;
-    for label in [MENU_LABEL, crate::pet_window::PET_LABEL] {
-        if let Some(w) = app.get_webview_window(label) {
-            let _ = w.hide();
-        }
+    if let Some(menu) = app.get_webview_window(MENU_LABEL) {
+        let _ = menu.hide();
+    }
+    if let Some(pet) = crate::pet_window::pet(&app) {
+        pet.show(false);
     }
 }
 
@@ -330,11 +334,12 @@ pub fn toggle_menu<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
 
 /// Open the menu card next to the pet (or the tray), keeping it on screen.
 pub fn show_menu<R: Runtime>(app: tauri::AppHandle<R>) -> Result<(), String> {
-    use tauri::Manager;
     let menu = crate::windows::ensure(&app, MENU_LABEL)?;
     let msize = menu.outer_size().map_err(|e| e.to_string())?;
-    if let Some(pet) = app.get_webview_window(crate::pet_window::PET_LABEL) {
-        if let (Ok(p), Ok(ps), Ok(Some(mon))) = (pet.outer_position(), pet.outer_size(), pet.current_monitor()) {
+    if let Some((px, py, pw, ph)) = crate::pet_window::pet(&app).and_then(|p| p.rect()) {
+        let (p, ps) = (PhysicalPosition::new(px, py), tauri::PhysicalSize::new(pw, ph));
+        let middle = (px as f64 + pw as f64 / 2.0, py as f64 + ph as f64 / 2.0);
+        if let Ok(Some(mon)) = app.monitor_from_point(middle.0, middle.1) {
             // Centre over the pet, sitting above it, clamped to the monitor.
             let mx = mon.position().x;
             let my = mon.position().y;

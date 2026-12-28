@@ -10,6 +10,8 @@ const STARTING: &str = "Cloudy is still starting up. Try again in a moment.";
 /// (key, default)
 pub const KEYS: &[(&str, &str)] = &[
     ("onboarded", "0"),
+    // "1": the resting pet is drawn without a web page. "0": the page draws it, as before.
+    ("perf.native", "1"),
     ("onboarding.step", "signin"),
     ("activity.enabled", "0"),
     ("pet.main", "cloudy"),
@@ -91,6 +93,7 @@ const INTERNAL: &[&str] = &[
     "migrated.petNames",
     "migrated.sharedProfile",
     "migrated.lightDefault",
+    "pet.position",
 ];
 
 /// Default pet names; must match PET_LABEL in src/lib/settings.ts.
@@ -199,7 +202,7 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
             "auto", "cream", "dark", "glass", "glassdark", "night", "matcha", "sakura", "ocean", "sunset", "mono", "contrast",
         ]),
         "menu.theme.light" | "menu.theme.dark" => Some(THEME_IDS),
-        "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" | "quiet.enabled" => Some(&["0", "1"]),
+        "perf.native" | "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" | "quiet.enabled" => Some(&["0", "1"]),
         "home.theme" => Some(&["sakura", "azure"]),
         "island.material" => Some(&["matte", "satin", "glass"]),
         "island.pet" | "island.hud" | "island.privacy" | "island.power" | "island.downloads" | "island.notifications" | "island.devices" | "island.wifi"
