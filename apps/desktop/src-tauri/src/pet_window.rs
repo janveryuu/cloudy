@@ -50,6 +50,47 @@ struct CursorEvent {
     down: bool,
 }
 
+impl Hitbox {
+    /// CSS pixels from a point to this box; 0 inside it.
+    fn distance(&self, x: f64, y: f64) -> f64 {
+        let dx = (self.x - x).max(x - (self.x + self.width)).max(0.0);
+        let dy = (self.y - y).max(y - (self.y + self.height)).max(0.0);
+        dx.hypot(dy)
+    }
+}
+
+/// Where the cursor is, as far as one overlay window cares.
+struct Reach {
+    /// Distance to the nearest visible part, if the window shows any.
+    part: Option<f64>,
+    /// Within 160 px of the (mostly transparent) window.
+    near: bool,
+    /// On a screen edge that brings a hidden dock back.
+    edge: bool,
+    down: bool,
+    pet: bool,
+}
+
+/// Shortest time between cursor updates for a window, or None when it needs
+/// none. Every update wakes a web page, so only what's drawn at the cursor
+/// (hover, pats, dock magnification, the edge reveal) gets the full rate. The
+/// windows are far bigger than what they show, so their own size says little.
+fn cursor_every(r: &Reach) -> Option<Duration> {
+    const BESIDE: f64 = 48.0;
+    let ms = if r.edge || r.part.is_some_and(|d| d <= BESIDE) {
+        0
+    } else if r.near && r.down {
+        // A file on its way to the shelf.
+        33
+    } else if r.near || r.pet {
+        // Closing timers, and the pet's eyes from anywhere on screen.
+        100
+    } else {
+        return None;
+    };
+    Some(Duration::from_millis(ms))
+}
+
 #[tauri::command(async)]
 pub fn set_hitboxes(window: tauri::Window, state: tauri::State<'_, OverlayState>, hitboxes: Vec<Hitbox>) {
     if let Ok(mut guard) = state.hitboxes.lock() {
@@ -103,6 +144,7 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
         let mut last_cursor: HashMap<String, (f64, f64)> = HashMap::new();
         let mut last_sent: HashMap<String, Instant> = HashMap::new();
         let mut was_near: HashMap<String, bool> = HashMap::new();
+        let mut was_inside: HashMap<String, bool> = HashMap::new();
         let mut any_near = true;
         let mut last_raw = (f64::MAX, f64::MAX);
         // Dock windows come and go with monitors; refresh the list twice a second.
@@ -120,6 +162,7 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 last_cursor.retain(|l, _| labels.contains(l));
                 last_sent.retain(|l, _| labels.contains(l));
                 was_near.retain(|l, _| labels.contains(l));
+                was_inside.retain(|l, _| labels.contains(l));
                 handles.retain(&labels);
             }
             // A fresh mouse press anywhere: docks close menus when it's outside them.
@@ -142,18 +185,11 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 let rel_x = (cursor.0 - g.x as f64) / g.scale;
                 let rel_y = (cursor.1 - g.y as f64) / g.scale;
 
-                let inside = app
-                    .state::<OverlayState>()
-                    .hitboxes
-                    .lock()
-                    .map(|all| {
-                        all.get(label).is_some_and(|boxes| {
-                            boxes.iter().any(|h| {
-                                rel_x >= h.x && rel_x <= h.x + h.width && rel_y >= h.y && rel_y <= h.y + h.height
-                            })
-                        })
-                    })
-                    .unwrap_or(false);
+                // Distance to the closest visible part; none while nothing shows.
+                let part = app.state::<OverlayState>().hitboxes.lock().ok().and_then(|all| {
+                    all.get(label)?.iter().map(|h| h.distance(rel_x, rel_y)).min_by(f64::total_cmp)
+                });
+                let inside = part == Some(0.0);
 
                 let want = !inside;
                 let pending = asked.get(label).copied();
@@ -167,14 +203,19 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                     let _ = app.emit_to(EventTarget::webview_window(label), "overlay://press", CursorEvent { x: rel_x, y: rel_y, inside, down });
                 }
 
-                // "Near" = within 160 px of the window. Far away, only the pet's
-                // eyes care, and ten updates a second is plenty for them.
                 let (w, h) = (g.width as f64 / g.scale, g.height as f64 / g.scale);
                 let near = rel_x > -160.0 && rel_y > -160.0 && rel_x < w + 160.0 && rel_y < h + 160.0;
                 any_near |= near;
                 let left = was_near.insert(label.to_owned(), near) == Some(true) && !near;
+                let crossed = was_inside.insert(label.to_owned(), inside) != Some(inside);
+                let within = rel_x >= 0.0 && rel_y >= 0.0 && rel_x <= w && rel_y <= h;
+                let to_side = rel_x.min(rel_y).min(w - rel_x).min(h - rel_y);
+                let edge = crate::dock::is_dock_label(label) && within && to_side <= 8.0;
                 let since = last_sent.get(label).map(|t| t.elapsed()).unwrap_or(Duration::MAX);
-                let wants = near || left || (label == PET_LABEL && since >= Duration::from_millis(100));
+                // Entering, leaving, pressing and letting go never wait.
+                let now = left || (near && (crossed || down != was_down_sent));
+                let every = cursor_every(&Reach { part, near, edge, down, pet: label == PET_LABEL });
+                let wants = now || every.is_some_and(|t| since >= t);
                 let last = last_cursor.get(label).copied().unwrap_or((f64::MAX, f64::MAX));
                 let moved = (rel_x - last.0).abs() > 0.5 || (rel_y - last.1).abs() > 0.5;
                 if wants && (moved || down != was_down_sent) {
@@ -559,6 +600,41 @@ mod tests {
     fn a_drop_on_a_second_screen_stays_on_it() {
         let left = Area { x: -1280, y: 200, w: 1280, h: 720 };
         assert_eq!(settle((-900, -300), BODY, &[SCREEN, left]), (-900, 200 - 145));
+    }
+
+    fn every(part: Option<f64>, near: bool) -> Option<u64> {
+        cursor_every(&Reach { part, near, edge: false, down: false, pet: false }).map(|d| d.as_millis() as u64)
+    }
+
+    #[test]
+    fn distance_is_to_the_visible_part() {
+        let h = Hitbox { x: 100.0, y: 50.0, width: 200.0, height: 40.0 };
+        assert_eq!(h.distance(100.0, 50.0), 0.0);
+        assert_eq!(h.distance(300.0, 90.0), 0.0);
+        assert_eq!(h.distance(200.0, 60.0), 0.0);
+        assert_eq!(h.distance(330.0, 130.0), 50.0);
+        assert_eq!(h.distance(90.0, 60.0), 10.0);
+    }
+
+    #[test]
+    fn only_the_visible_part_gets_every_cursor_move() {
+        assert_eq!(every(Some(0.0), true), Some(0));
+        assert_eq!(every(Some(48.0), true), Some(0));
+        // Over the empty part of the window, and while nothing shows.
+        assert_eq!(every(Some(200.0), true), Some(100));
+        assert_eq!(every(None, true), Some(100));
+        // Elsewhere on screen only the pet's eyes follow.
+        assert_eq!(every(Some(900.0), false), None);
+        let pet = Reach { part: Some(900.0), near: false, edge: false, down: false, pet: true };
+        assert_eq!(cursor_every(&pet), Some(Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn the_dock_edge_and_dragged_files_stay_quick() {
+        let hidden_dock = Reach { part: None, near: true, edge: true, down: false, pet: false };
+        assert_eq!(cursor_every(&hidden_dock), Some(Duration::ZERO));
+        let file = Reach { part: Some(300.0), near: true, edge: false, down: true, pet: false };
+        assert_eq!(cursor_every(&file), Some(Duration::from_millis(33)));
     }
 
     #[test]

@@ -92,4 +92,31 @@ The build was installed over 0.0.2 on a live profile. All 51 stored settings kep
 
 Memory use is clearly lower, although uptime differs between the two builds. CPU is not reliably lower. A per-process trace showed 3-5% with the mouse still and 7-10% while it moved, spread over every Cloudy renderer and the GPU process. The isolated benchmark had no real mouse movement, so it missed this.
 
-Likely cause, not yet confirmed by a fix: `spawn_click_through_loop` in `pet_window.rs` sends `overlay://cursor` about 60 times a second to each window within 160 px of the cursor. It measures from the full transparent window (island 680x520, pet 660x250, dock 1920x170), not the visible hitboxes, so much of the screen counts as near. Next step: measure from the hitboxes and send at a lower rate further out, then repeat the trace with scripted mouse movement.
+The first explanation, pointer updates, turned out to be a small part. See the next section.
+
+## Constant CPU cost found and fixed, 2026-12-28
+
+Hiding one window's content at a time in the running app showed that the resting island caused about half of Cloudy's CPU. Its breathing green ring, or its four moving bars while an agent works, ran as endless CSS animations. Those redraw at the screen's refresh rate, 166 Hz on this PC.
+
+| Live test, 6 s each, two rounds | CPU | Graphics process |
+|---|---:|---:|
+| Nothing moving | 2.00%, 3.18% | 0.46%, 0.79% |
+| Bars as before | 3.50%, 3.26% | 1.74%, 1.41% |
+| Ring as before | 3.85%, 4.05% | 2.11%, 2.26% |
+| Moved 4 times a second | 2.06%, 2.47% | 0.76%, 0.85% |
+
+`island/steps.ts` now moves them 4 to 6 times a second. The core also sends pointer updates at full speed only beside a window's visible parts.
+
+Installed build before and after, `scripts/perf-mouse.ps1`, average of two runs with an agent working:
+
+| Pointer | Before | After |
+|---|---:|---:|
+| Still | 3.3% | 2.3% |
+| Far from everything | 3.9% | 3.0% |
+| Empty part of the island window | 4.6% | 3.5% |
+| Empty part of the pet window | 4.1% | 2.6% |
+| Above the dock | 4.9% | 4.7% |
+
+Single runs vary by a point or more, and the dock row shows no clear gain. The 7-10% seen during real use has not been reproduced by script, so it is not proven fixed. RAM stayed at about 324 MiB; see `PLAN_LIGHT_CLOUDY.md`.
+
+Checks: 149 desktop tests, 161 Rust tests (4 ignored), TypeScript and lint pass. Dock reveal and hide, and island open and close, were checked in the installed app. All 52 settings kept their values.

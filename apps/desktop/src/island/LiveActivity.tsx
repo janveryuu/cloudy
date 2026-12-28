@@ -10,6 +10,7 @@ import { formatClock, useRemaining, type FocusState } from "../lib/focus";
 import type { MediaState } from "../lib/media";
 import type { Popup } from "./popups";
 import { PopupView } from "./PopupViews";
+import { paintAlert, paintBars, paintRing, useSteps } from "./steps";
 import { WeatherGlyph } from "../components/weather/WeatherGlyph";
 import { dayPart, describe, temp, unitFor, useWeather } from "../lib/weather";
 
@@ -108,7 +109,7 @@ export function LiveActivity({ activity, pet, popup, lyric = null }: { activity:
         <Row>
           <AgentFace focus={activity.focus} pet={pet} />
           <span className="truncate">{AGENT_LABEL[activity.focus.agent]} needs you</span>
-          <span className="ml-auto h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#ff4d5e]" aria-hidden />
+          <AlertDot />
         </Row>
       );
     case "focus":
@@ -265,6 +266,7 @@ export function restingTime(d: Date, locale?: string): string {
  */
 function IdleRow() {
   const [settings] = useSettings();
+  const ring = useSteps<HTMLSpanElement>(250, paintRing);
   const now = useMinuteClock();
   const w = useWeather();
   const f = w.forecast;
@@ -275,7 +277,7 @@ function IdleRow() {
   return (
     <div className="grid h-full w-full grid-cols-[1fr_auto_1fr] items-center px-3 text-[0.82rem] font-bold text-[var(--island-text)]">
       <span className="flex items-center justify-start">
-        <span className="island-ring h-[13px] w-[13px] rounded-full border-[2.5px] border-[#30d158]" role="img" aria-label="All quiet" />
+        <span ref={ring} className="island-ring h-[13px] w-[13px] rounded-full border-[2.5px] border-[#30d158]" role="img" aria-label="All quiet" />
       </span>
       <time className="whitespace-nowrap tabular-nums tracking-[0.01em]" dateTime={now.toISOString()} aria-label={now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}>
         {time}
@@ -317,14 +319,19 @@ function Row({ children }: { children: ReactNode }) {
   );
 }
 
+function AlertDot() {
+  const dot = useSteps<HTMLSpanElement>(200, paintAlert);
+  return <span ref={dot} className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[#ff4d5e]" aria-hidden />;
+}
+
 function WorkingBars({ className = "ml-auto" }: { className?: string }) {
+  const bars = useSteps<HTMLSpanElement>(160, paintBars);
   return (
-    <span className={`${className} flex h-3 shrink-0 items-end gap-[2px]`} aria-hidden>
+    <span ref={bars} className={`${className} flex h-3 shrink-0 items-end gap-[2px]`} aria-hidden>
       {[0, 1, 2, 3].map((i) => (
         <span
           key={i}
           className="island-eq w-[2.5px] rounded-full bg-fg"
-          style={{ animationDelay: `${i * -0.17}s` }}
         />
       ))}
     </span>
