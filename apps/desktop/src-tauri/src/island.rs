@@ -2,21 +2,55 @@
 //! floats wherever the user drops it ("floating").
 
 use serde::{Deserialize, Serialize};
-use tauri::{Monitor, PhysicalPosition, Runtime, WebviewWindow};
+use tauri::{AppHandle, Monitor, PhysicalPosition, Runtime, WebviewWindow};
 
+use crate::pet_window::{companion, Companion};
+
+/// The island as a page: always, or only while it is open over the native one.
 pub const ISLAND_LABEL: &str = "island";
+/// The resting island the core draws itself.
+pub const REST_LABEL: &str = "island-rest";
 /// The island's window (CSS px). Bigger than any shape it takes; clicks
 /// outside the shape fall through (see `set_hitboxes`).
 pub const ISLAND_SIZE: (f64, f64) = (680.0, 520.0);
 
-/// Build the island window. It shares the dock's GPU-on web profile, so its
+/// The page is the whole island: nothing native is running.
+pub fn open_page(app: &AppHandle) -> Result<(), String> {
+    let w = create(app, false)?;
+    place_notch(app, &Companion::Page(w)).map_err(|e| e.to_string())
+}
+
+/// The island on this desktop: the native one when it runs, else the page.
+fn resting<R: Runtime>(app: &AppHandle<R>) -> Option<Companion<R>> {
+    companion(app, REST_LABEL).or_else(|| companion(app, ISLAND_LABEL))
+}
+
+pub fn show<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    if let (false, Some(page)) = (on, companion(app, ISLAND_LABEL)) {
+        page.show(false);
+    }
+    // An open page is standing in for the native island right now.
+    if on && crate::island_panel::is_up() {
+        return;
+    }
+    if let Some(w) = resting(app) {
+        w.show(on);
+    }
+}
+
+pub fn shown<R: Runtime>(app: &AppHandle<R>) -> bool {
+    [REST_LABEL, ISLAND_LABEL].iter().any(|l| companion(app, l).is_some_and(|w| w.is_visible()))
+}
+
+/// Build the island's page. `panel`: it opens over the native island and
+/// closes again. It shares the dock's GPU-on web profile, so its
 /// glass, weather and Now Playing animate on the GPU instead of repainting in
 /// software.
-pub fn create(app: &tauri::AppHandle<tauri::Wry>) -> Result<WebviewWindow<tauri::Wry>, String> {
+pub fn create(app: &AppHandle, panel: bool) -> Result<WebviewWindow<tauri::Wry>, String> {
     if let Some(w) = tauri::Manager::get_webview_window(app, ISLAND_LABEL) {
         return Ok(w);
     }
-    crate::dock::dock_webview(app, ISLAND_LABEL, tauri::WebviewUrl::App("index.html?window=island".into()))
+    crate::dock::dock_webview(app, ISLAND_LABEL, tauri::WebviewUrl::App(if panel { "index.html?window=island&panel=1" } else { "index.html?window=island" }.into()))
         .title("Cloudy island")
         .inner_size(ISLAND_SIZE.0, ISLAND_SIZE.1)
         .transparent(true)
@@ -40,54 +74,95 @@ pub enum IslandMode {
     Floating,
 }
 
-fn monitor_of<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Option<Monitor>> {
-    Ok(match window.current_monitor()? {
-        Some(m) => Some(m),
-        None => window.primary_monitor()?,
-    })
+fn monitor_of<R: Runtime>(app: &AppHandle<R>, window: &Companion<R>) -> tauri::Result<Option<Monitor>> {
+    if let Some((x, y, w, _)) = window.rect() {
+        if let Some(m) = app.monitor_from_point(x as f64 + w as f64 / 2.0, y as f64 + 1.0)? {
+            return Ok(Some(m));
+        }
+    }
+    app.primary_monitor()
 }
 
 /// Dock at the top centre of the display the island is on.
-pub fn place_notch<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
-    let Some(m) = monitor_of(window)? else { return Ok(()) };
-    let size = window.outer_size()?;
-    let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
-    window.set_position(PhysicalPosition::new(x, m.position().y))?;
-    Ok(())
+pub fn place_notch<R: Runtime>(app: &AppHandle<R>, window: &Companion<R>) -> tauri::Result<()> {
+    place(app, window, 0.0)
 }
 
 /// Float at the centre lane, `pill_top` CSS px below the top edge (clamped to the band).
-pub fn place_floating<R: Runtime>(window: &WebviewWindow<R>, pill_top: f64) -> tauri::Result<()> {
-    let Some(m) = monitor_of(window)? else { return Ok(()) };
-    let scale = m.scale_factor();
-    let size = window.outer_size()?;
-    let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
-    let top = pill_top.clamp(FLOAT_MIN, FLOAT_MAX) - FLOAT_TOP;
-    window.set_position(PhysicalPosition::new(x, m.position().y + (top * scale).round() as i32))?;
+fn place_floating<R: Runtime>(app: &AppHandle<R>, window: &Companion<R>, pill_top: f64) -> tauri::Result<()> {
+    place(app, window, pill_top.clamp(FLOAT_MIN, FLOAT_MAX) - FLOAT_TOP)
+}
+
+fn place<R: Runtime>(app: &AppHandle<R>, window: &Companion<R>, top: f64) -> tauri::Result<()> {
+    let (Some(m), Some((_, _, width, _))) = (monitor_of(app, window)?, window.rect()) else { return Ok(()) };
+    let x = m.position().x + (m.size().width as i32 - width as i32) / 2;
+    window.move_to(x, m.position().y + (top * m.scale_factor()).round() as i32);
     Ok(())
+}
+
+/// Where the island was left.
+pub fn saved_mode<R: Runtime>(app: &AppHandle<R>) -> IslandMode {
+    if crate::settings::get(app, MODE_KEY) == "floating" {
+        IslandMode::Floating
+    } else {
+        IslandMode::Notch
+    }
+}
+
+fn save_mode<R: Runtime>(app: &AppHandle<R>, mode: IslandMode) {
+    let value = if mode == IslandMode::Floating { "floating" } else { "notch" };
+    if let Err(e) = crate::settings::set_value(app, MODE_KEY, value) {
+        log::warn!("island mode not saved: {e}");
+    }
+}
+
+const MODE_KEY: &str = "island.mode";
+
+/// Puts the island where `mode` says, and remembers it.
+pub fn set_mode<R: Runtime>(app: &AppHandle<R>, window: &Companion<R>, mode: IslandMode) -> Result<(), String> {
+    match mode {
+        IslandMode::Notch => place_notch(app, window),
+        IslandMode::Floating => place_floating(app, window, FLOAT_REST),
+    }
+    .map_err(|e| e.to_string())?;
+    save_mode(app, mode);
+    Ok(())
+}
+
+/// Where the page kept the mode before the core did. Only fills a gap.
+#[tauri::command(async)]
+pub fn island_mode_import(app: AppHandle, mode: IslandMode) {
+    if !crate::settings::get(&app, MODE_KEY).is_empty() {
+        return;
+    }
+    match companion(&app, REST_LABEL) {
+        Some(w) => {
+            if set_mode(&app, &w, mode).is_ok() {
+                w.send("island://mode", mode);
+            }
+        }
+        None => save_mode(&app, mode),
+    }
 }
 
 /// Force a mode (or decide from where it sits). Returns the resulting mode.
 #[tauri::command(async)]
 pub fn island_set_mode(window: WebviewWindow, mode: Option<IslandMode>) -> Result<IslandMode, String> {
+    let app = tauri::Manager::app_handle(&window).clone();
+    let window = Companion::Page(window);
     let resolved = match mode {
         Some(m) => m,
         None => {
-            let pos = window.outer_position().map_err(|e| e.to_string())?;
-            let m = monitor_of(&window).map_err(|e| e.to_string())?.ok_or("no monitor")?;
-            let from_top = (pos.y - m.position().y) as f64 / m.scale_factor();
-            if from_top <= SNAP_DISTANCE {
+            let (_, y, ..) = window.rect().ok_or("no window")?;
+            let m = monitor_of(&app, &window).map_err(|e| e.to_string())?.ok_or("no monitor")?;
+            if (y - m.position().y) as f64 / m.scale_factor() <= SNAP_DISTANCE {
                 IslandMode::Notch
             } else {
                 IslandMode::Floating
             }
         }
     };
-    match resolved {
-        IslandMode::Notch => place_notch(&window),
-        IslandMode::Floating => place_floating(&window, FLOAT_REST),
-    }
-    .map_err(|e| e.to_string())?;
+    set_mode(&app, &window, resolved)?;
     Ok(resolved)
 }
 
@@ -145,20 +220,29 @@ struct DragEvent {
 /// sends it home. Returns the new mode.
 #[tauri::command(async)]
 pub fn island_drag(window: WebviewWindow, mode: IslandMode) -> Result<IslandMode, String> {
-    use crate::pet_window::{button_held, cursor_position, move_window};
-    use tauri::{Emitter, EventTarget};
-    use std::time::{Duration, Instant};
     let app = tauri::Manager::app_handle(&window).clone();
-    let start = cursor_position(&app).ok_or("no cursor")?;
-    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    drag(&app, &Companion::Page(window), mode)
+}
+
+pub fn drag<R: Runtime>(app: &AppHandle<R>, window: &Companion<R>, mode: IslandMode) -> Result<IslandMode, String> {
+    let to = follow(app, window, mode)?;
+    save_mode(app, to);
+    Ok(to)
+}
+
+fn follow<R: Runtime>(app: &AppHandle<R>, window: &Companion<R>, mode: IslandMode) -> Result<IslandMode, String> {
+    use crate::pet_window::{button_held, cursor_position};
+    use std::time::{Duration, Instant};
+    let start = cursor_position(app).ok_or("no cursor")?;
+    let (_, top_px, width, _) = window.rect().ok_or("no window")?;
     // The lane belongs to the display the island is on; it never hops screens.
-    let m = monitor_of(&window).map_err(|e| e.to_string())?.ok_or("no monitor")?;
+    let m = monitor_of(app, window).map_err(|e| e.to_string())?.ok_or("no monitor")?;
     let scale = m.scale_factor();
     let my = m.position().y as f64;
-    let x = m.position().x + (m.size().width as i32 - window.outer_size().map_err(|e| e.to_string())?.width as i32) / 2;
+    let x = m.position().x + (m.size().width as i32 - width as i32) / 2;
     let mut floating = mode == IslandMode::Floating;
     // Pill top (CSS px from the screen top) when the drag began.
-    let mut origin = if floating { (pos.y as f64 - my) / scale + FLOAT_TOP } else { 0.0 };
+    let mut origin = if floating { (top_px as f64 - my) / scale + FLOAT_TOP } else { 0.0 };
     let mut anchor = start.1;
     let mut last: Option<DragEvent> = None;
     let mut top = origin;
@@ -167,7 +251,7 @@ pub fn island_drag(window: WebviewWindow, mode: IslandMode) -> Result<IslandMode
     let mut trail: std::collections::VecDeque<(Instant, f64)> = Default::default();
     let emit = |ev: DragEvent, last: &mut Option<DragEvent>| {
         if last.as_ref() != Some(&ev) {
-            let _ = app.emit_to(EventTarget::webview_window(ISLAND_LABEL), "island://drag", ev.clone());
+            window.send("island://drag", ev.clone());
             *last = Some(ev);
         }
     };
@@ -177,7 +261,7 @@ pub fn island_drag(window: WebviewWindow, mode: IslandMode) -> Result<IslandMode
         if !button_held() {
             break;
         }
-        let Some(c) = cursor_position(&app) else { continue };
+        let Some(c) = cursor_position(app) else { continue };
         if !floating {
             let pull = (c.1 - start.1) / scale;
             if pull < BREAK_PULL {
@@ -199,7 +283,7 @@ pub fn island_drag(window: WebviewWindow, mode: IslandMode) -> Result<IslandMode
         }
         home = top < HOME_Y;
         let y = if home { my } else { my + (top - FLOAT_TOP) * scale };
-        move_window(&window, x, y.round() as i32);
+        window.move_to(x, y.round() as i32);
         emit(DragEvent { stretch: 0.0, lean: 0.0, floating: !home, home }, &mut last);
     }
     if !floating {
@@ -207,7 +291,7 @@ pub fn island_drag(window: WebviewWindow, mode: IslandMode) -> Result<IslandMode
         return Ok(IslandMode::Notch);
     }
     if home || flicked_up(&trail) {
-        place_notch(&window).map_err(|e| e.to_string())?;
+        place_notch(app, window).map_err(|e| e.to_string())?;
         return Ok(IslandMode::Notch);
     }
     // Settle any rubber-band overshoot back inside the lane.
@@ -215,7 +299,7 @@ pub fn island_drag(window: WebviewWindow, mode: IslandMode) -> Result<IslandMode
     for i in 1..=10 {
         let t = 1.0 - (1.0 - i as f64 / 10.0).powi(3);
         let v = top + (to - top) * t;
-        move_window(&window, x, (my + (v - FLOAT_TOP) * scale).round() as i32);
+        window.move_to(x, (my + (v - FLOAT_TOP) * scale).round() as i32);
         std::thread::sleep(Duration::from_millis(12));
     }
     Ok(IslandMode::Floating)
@@ -290,8 +374,8 @@ pub fn quit<R: Runtime>(app: &tauri::AppHandle<R>) {
     for w in app.webview_windows().values() {
         let _ = w.hide();
     }
-    if let Some(pet) = crate::pet_window::pet(app) {
-        pet.show(false);
+    for w in [crate::pet_window::PET_LABEL, REST_LABEL].iter().filter_map(|l| companion(app, l)) {
+        w.show(false);
     }
     let _ = app.remove_tray_by_id("main");
     std::thread::spawn(|| {

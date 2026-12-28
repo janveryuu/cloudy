@@ -6,7 +6,7 @@ description = "Runs Cloudy's pet and widget scenes without a browser: a small Ja
 
 [target.'cfg(windows)'.dependencies]
 base64 = "0.23.1"
-image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg", "bmp", "gif"] }
 kurbo = "0.11"
 rquickjs = "0.15"
 windows-core = "0.61"

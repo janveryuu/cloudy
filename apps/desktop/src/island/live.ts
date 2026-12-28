@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isTauri } from "../lib/agents";
+import { privacyNews, powerNews } from "./news";
 import { advance, EMPTY_QUEUE, makePopup, pause, push, releaseHeld, type BtDevice, type Popup, type PopupBody, type QueueState } from "./popups";
 
 export interface Privacy {
@@ -37,9 +38,6 @@ function reducer(s: QueueState, a: Action): QueueState {
   }
 }
 
-/** Battery levels worth a warning while unplugged. */
-const LOW = [20, 10, 5];
-
 /**
  * What the PC is doing that the island shows: mic/camera users (always, as
  * dots) and smart popups for volume, brightness, notifications, downloads,
@@ -67,21 +65,15 @@ export function useIslandLive(quiet: boolean) {
       .catch(() => undefined);
     const uns = [
       listen<Privacy | null>("island://privacy", (p) => {
-        const was = prev.current.privacy;
+        const news = privacyNews(prev.current.privacy, p);
         prev.current.privacy = p;
         setPrivacy(p);
-        const cam = p?.camera.find((a) => !was?.camera.includes(a));
-        const mic = p?.mic.find((a) => !was?.mic.includes(a));
-        if (cam) show({ kind: "privacy", device: "camera", app: cam });
-        else if (mic) show({ kind: "privacy", device: "mic", app: mic });
+        if (news) show(news);
       }),
       listen<Power | null>("island://power", (w) => {
-        const was = prev.current.power;
+        const news = powerNews(prev.current.power, w);
         prev.current.power = w;
-        if (!w?.hasBattery || !was) return;
-        const full = w.plugged && w.percent === 100 && was.percent !== 100;
-        if (w.plugged !== was.plugged || full) show({ kind: "power", power: w, low: false });
-        else if (!w.plugged && w.percent !== null && was.percent !== null && LOW.some((l) => w.percent! <= l && was.percent! > l)) show({ kind: "power", power: w, low: true });
+        if (news) show(news);
       }),
       listen<Hud>("island://hud", (hud) => show({ kind: "hud", hud })),
       listen<{ name: string; path: string }>("island://download", (d) => show({ kind: "download", ...d })),

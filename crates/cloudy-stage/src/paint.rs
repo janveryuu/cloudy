@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 
 use kurbo::{Arc, BezPath, PathEl};
-use windows::core::{Interface, Result};
+use windows::core::{w, Interface, Result, HSTRING};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -36,6 +36,8 @@ mod op {
     pub const TEXT: i32 = 14;
     pub const FILL_EVEN_ODD: i32 = 15;
     pub const ART_PIXEL: i32 = 16;
+    pub const LINE_OF_TEXT: i32 = 17;
+    pub const SHADOW: i32 = 18;
 }
 
 mod seg {
@@ -84,16 +86,23 @@ pub struct Painter {
     colors: HashMap<u32, Rgba>,
     paths: HashMap<u32, BezPath>,
     texts: HashMap<u32, String>,
-    pictures: Vec<Picture>,
+    /// Released pictures leave a gap that the next one takes.
+    pictures: Vec<Option<Picture>>,
     shapes: HashMap<u32, ID2D1Geometry>,
     strokes: HashMap<(i32, i32), ID2D1StrokeStyle>,
     write: IDWriteFactory6,
     font: Option<IDWriteFontResource>,
     faces: HashMap<u32, IDWriteFontFace5>,
+    /// The app's font for whole lines of text, and its family name.
+    family: Option<(IDWriteFontCollection2, HSTRING)>,
+    lines: HashMap<LineKey, IDWriteTextLayout>,
     /// Small rectangles waiting to be drawn together.
     tiles: Tiles,
     sheet: Option<ID2D1Bitmap>,
 }
+
+/// Text, size, weight, widest it may get, and whether digits share one width.
+type LineKey = (u32, u32, u32, u32, bool);
 
 fn v(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
@@ -145,6 +154,8 @@ impl Painter {
                 write,
                 font: None,
                 faces: HashMap::new(),
+                family: None,
+                lines: HashMap::new(),
                 tiles: Tiles::default(),
                 sheet: None,
             })
@@ -171,6 +182,7 @@ impl Painter {
         self.paths.clear();
         self.texts.clear();
         self.shapes.clear();
+        self.lines.clear();
     }
 
     /// Takes straight RGBA. Returns the picture's number.
@@ -183,19 +195,21 @@ impl Painter {
             let k = |c: u8| ((c as u32 * a + 127) / 255) as u8;
             (p[0], p[1], p[2]) = (k(p[2]), k(p[1]), k(p[0]));
         }
-        self.pictures.push(Picture { w, h, pixels, levels: Vec::new() });
-        Some(self.pictures.len() as u32 - 1)
+        let made = Some(Picture { w, h, pixels, levels: Vec::new() });
+        let at = self.pictures.iter().position(Option::is_none).unwrap_or(self.pictures.len());
+        if at == self.pictures.len() {
+            self.pictures.push(made);
+        } else {
+            self.pictures[at] = made;
+        }
+        Some(at as u32)
     }
 
-    /// Replaces a picture's pixels (album art, app icons), keeping its number.
-    pub fn replace_picture(&mut self, id: u32, w: u32, h: u32, pixels: Vec<u8>) -> bool {
-        let Some(new) = self.picture(w, h, pixels) else { return false };
-        let made = self.pictures.swap_remove(new as usize);
-        match self.pictures.get_mut(id as usize) {
-            Some(slot) => *slot = made,
-            None => return false,
+    /// Lets go of a picture. Its number may name another one later.
+    pub fn release_picture(&mut self, id: u32) {
+        if let Some(slot) = self.pictures.get_mut(id as usize) {
+            *slot = None;
         }
-        true
     }
 
     /// The app's own font, as a WOFF2 or plain font file.
@@ -218,6 +232,15 @@ impl Painter {
             let file = loader.CreateInMemoryFontFileReference(&self.write, plain.as_ptr().cast(), plain.len() as u32, None)?;
             self.font = Some(self.write.CreateFontResource(&file, 0)?);
             self.faces.clear();
+            self.lines.clear();
+            let set = self.write.CreateFontSetBuilder()?;
+            set.cast::<IDWriteFontSetBuilder1>()?.AddFontFile(&file)?;
+            let all = self.write.CreateFontCollectionFromFontSet(&set.CreateFontSet()?, DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC)?;
+            let names = all.GetFontFamily(0)?.GetFamilyNames()?;
+            let mut name = vec![0u16; names.GetStringLength(0)? as usize + 1];
+            names.GetString(0, &mut name)?;
+            name.pop();
+            self.family = Some((all, HSTRING::from_wide(&name)));
         }
         Ok(())
     }
@@ -267,7 +290,7 @@ impl Painter {
             let code = ops[i] as i32;
             let a = &ops[i + 1..];
             // Rectangles pile up until something else is drawn over them.
-            if matches!(code, op::IMAGE | op::FILL | op::FILL_EVEN_ODD | op::STROKE | op::CLIP | op::TEXT) || (code == op::RESTORE && saved.last().is_some_and(|s| s.clips < clips.len())) {
+            if matches!(code, op::IMAGE | op::FILL | op::FILL_EVEN_ODD | op::STROKE | op::CLIP | op::TEXT | op::LINE_OF_TEXT | op::SHADOW) || (code == op::RESTORE && saved.last().is_some_and(|s| s.clips < clips.len())) {
                 self.lay_tiles(&now.m);
             }
             let turn = |s: &mut State, m: Matrix3x2| {
@@ -376,6 +399,22 @@ impl Painter {
                     }
                     n + 7
                 }
+                op::LINE_OF_TEXT => {
+                    let (brush, n) = self.paint_of(a, now.alpha * layer.alpha);
+                    // text, left, middle, size, weight, widest (0: any), equally wide digits
+                    if let (Some(b), Some(&[id, x, y, size, weight, widest, even])) = (brush, a.get(n..n + 7)) {
+                        if let Ok(line) = self.line(id as u32, size, weight as u32, widest, even > 0.0) {
+                            self.rt.DrawTextLayout(v(x, y - size * LINE / 2.0), &line, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                        }
+                    }
+                    n + 7
+                }
+                op::SHADOW if a.len() >= 6 => {
+                    if let Some(c) = self.colors.get(&(a[0] as u32)).copied() {
+                        self.shadow([a[1], a[2], a[3], a[4]], a[5], [c[0], c[1], c[2], c[3] * (now.alpha * layer.alpha).clamp(0.0, 1.0)], &now.m);
+                    }
+                    6
+                }
                 // Unknown or cut short: the rest can't be read either.
                 _ => break,
             };
@@ -420,7 +459,12 @@ impl Painter {
 
     /// Hundreds of rectangles, mixed in memory and drawn as one picture.
     unsafe fn tile_sheet(&mut self) -> Option<()> {
-        let Some([l, t, w, h]) = self.tiles.mix() else { return Some(()) };
+        let Some(at) = self.tiles.mix() else { return Some(()) };
+        self.lay_sheet(at)
+    }
+
+    /// Draws `tiles.pixels` at left, top, width, height.
+    unsafe fn lay_sheet(&mut self, [l, t, w, h]: [u32; 4]) -> Option<()> {
         let big = self.sheet.as_ref().is_some_and(|s| {
             let size = s.GetPixelSize();
             size.width >= w && size.height >= h
@@ -589,7 +633,7 @@ impl Painter {
 
     /// id, source x y w h, target x y w h, quality (0 hard pixels, 1 plain, 2 made for shrinking)
     unsafe fn image(&mut self, a: &[f32], s: &State, alpha: f32) {
-        let Some(pic) = self.pictures.get_mut(a[0] as usize) else { return };
+        let Some(Some(pic)) = self.pictures.get_mut(a[0] as usize) else { return };
         let (sw, sh) = (a[3], a[4]);
         if sw <= 0.0 || sh <= 0.0 {
             return;
@@ -662,6 +706,87 @@ impl Painter {
         Ok(())
     }
 
+    /// One line in the app's font, or Windows' own where that has no such letter. Too long: it ends in "…".
+    unsafe fn line(&mut self, id: u32, size: f32, weight: u32, widest: f32, even: bool) -> Result<IDWriteTextLayout> {
+        let key = (id, size.to_bits(), weight, widest.to_bits(), even);
+        if let Some(l) = self.lines.get(&key) {
+            return Ok(l.clone());
+        }
+        // Clocks and counters make new lines all day long.
+        if self.lines.len() >= 200 {
+            self.lines.clear();
+        }
+        let text: Vec<u16> = self.texts.get(&id).map(|t| t.encode_utf16().collect()).unwrap_or_default();
+        let made = self.lay_out(&text, size, weight, widest, even)?;
+        self.lines.insert(key, made.clone());
+        Ok(made)
+    }
+
+    unsafe fn lay_out(&self, text: &[u16], size: f32, weight: u32, widest: f32, even: bool) -> Result<IDWriteTextLayout> {
+        let axis = [DWRITE_FONT_AXIS_VALUE { axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT, value: weight as f32 }];
+        let format = match &self.family {
+            Some((all, name)) => self.write.CreateTextFormat(name, all, &axis, size, w!(""))?,
+            None => self.write.CreateTextFormat(w!("Segoe UI"), None, &axis, size, w!(""))?,
+        };
+        format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+        // Letters from another font must not push the line up or down.
+        format.cast::<IDWriteTextFormat>()?.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, size * LINE, size * ASCENT)?;
+        let line = self.write.CreateTextLayout(text, &format, if widest > 0.0 { widest } else { 10_000.0 }, size * LINE)?;
+        if widest > 0.0 {
+            let dots = self.write.CreateEllipsisTrimmingSign(&format)?;
+            line.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &dots)?;
+        }
+        if even {
+            let set = self.write.CreateTypography()?;
+            set.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 })?;
+            line.SetTypography(&set, DWRITE_TEXT_RANGE { startPosition: 0, length: text.len() as u32 })?;
+        }
+        Ok(line)
+    }
+
+    /// Width of a line drawn with LINE_OF_TEXT.
+    pub fn measure_line(&self, text: &str, size: f32, weight: u32, even: bool) -> f32 {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let mut m = DWRITE_TEXT_METRICS::default();
+        // SAFETY: plain layout calls on this thread; `m` outlives them.
+        unsafe {
+            match self.lay_out(&text, size, weight, 0.0, even) {
+                Ok(l) if l.GetMetrics(&mut m).is_ok() => m.widthIncludingTrailingWhitespace,
+                _ => 0.0,
+            }
+        }
+    }
+
+    /// The soft shadow of a box: x, y, w, h and how far it spreads (a CSS blur is twice that).
+    /// Corners are left square: at these softnesses nobody can tell.
+    unsafe fn shadow(&mut self, at: [f32; 4], soft: f32, c: Rgba, m: &Matrix3x2) {
+        let (kx, ky) = (m.M11, m.M22);
+        let (x0, y0) = (at[0] * kx + m.M31, at[1] * ky + m.M32);
+        let (x1, y1) = (x0 + at[2] * kx, y0 + at[3] * ky);
+        let s = (soft * kx).max(0.5);
+        let [wl, wt, wr, wb] = self.tiles.within;
+        let l = ((x0 - s * 3.0).floor() as i32).max(wl).max(0);
+        let t = ((y0 - s * 3.0).floor() as i32).max(wt).max(0);
+        let (r, b) = (((x1 + s * 3.0).ceil() as i32).min(wr), ((y1 + s * 3.0).ceil() as i32).min(wb));
+        if r <= l || b <= t || x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let part = |from: i32, to: i32, a: f32, b: f32| -> Vec<f32> { (from..to).map(|p| edge((p as f32 + 0.5 - a) / s) - edge((p as f32 + 0.5 - b) / s)).collect() };
+        let (across, down) = (part(l, r, x0, x1), part(t, b, y0, y1));
+        self.tiles.pixels.clear();
+        self.tiles.pixels.reserve(across.len() * down.len());
+        for dy in &down {
+            let a = c[3] * dy * 255.0;
+            self.tiles.pixels.extend(across.iter().map(|dx| {
+                let a = a * dx;
+                [(c[2] * a + 0.5) as u8, (c[1] * a + 0.5) as u8, (c[0] * a + 0.5) as u8, (a + 0.5) as u8]
+            }));
+        }
+        self.rt.SetTransform(&Matrix3x2::identity());
+        self.lay_sheet([l as u32, t as u32, (r - l) as u32, (b - t) as u32]);
+        self.rt.SetTransform(m);
+    }
+
     /// Width of a line of text, for layout.
     pub fn measure(&mut self, text: &str, size: f32, weight: u32) -> f32 {
         let Some(face) = self.face(weight) else { return 0.0 };
@@ -723,6 +848,16 @@ fn halve(from: &[u8], w: u32, h: u32) -> Vec<u8> {
         }
     }
     out
+}
+
+/// Height of a line and of its letters above the baseline, in font sizes (Nunito's own).
+const LINE: f32 = 1.364;
+const ASCENT: f32 = 1.011;
+
+/// How much of a soft edge at 0 has filled in at `x` (the normal distribution).
+fn edge(x: f32) -> f32 {
+    // Logistic fit, off by less than 0.01 everywhere.
+    1.0 / (1.0 + (-1.702 * x).exp())
 }
 
 // ------------------------------------------------------------------ tiles
@@ -998,5 +1133,81 @@ mod tests {
         let mean = all as f32 / together.len() as f32;
         // Direct2D counts partly covered edge pixels in eighths, the shortcut exactly.
         assert!(together.iter().any(|v| *v > 100) && worst <= 32 && mean < 2.0, "off by {worst}, {mean} on average");
+    }
+
+    fn nunito() -> Option<Vec<u8>> {
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/desktop/node_modules/@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2")).ok()
+    }
+
+    fn written(p: &mut Painter, text: &str, widest: f32) -> Vec<u8> {
+        p.color(0, "#ffffff");
+        p.text(1, text);
+        p.lines.clear();
+        let s = crate::surface::Bitmap::new(200, 30).unwrap();
+        let ops = vec![17.0, 0.0, 0.0, 1.0, 4.0, 15.0, 13.0, 700.0, widest, 0.0];
+        p.paint(s.dc(), 200, 30, [0, 0, 200, 30], &[], &[Layer { area: [0.0, 0.0, 200.0, 30.0], alpha: 1.0, ops }]).unwrap();
+        s.pixels()
+    }
+
+    /// The last column with ink in it.
+    fn reach(px: &[u8]) -> usize {
+        px.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 40).map(|(i, _)| i % 200).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn lines_use_the_app_font_at_every_weight() {
+        let mut p = Painter::new().unwrap();
+        let Some(font) = nunito() else { return };
+        let fallback = p.measure_line("Reading a file", 13.0, 700, false);
+        p.font(&font).unwrap();
+        let widths: Vec<f32> = [400, 600, 700, 800].map(|w| p.measure_line("Reading a file", 13.0, w, false)).to_vec();
+        assert!(widths.windows(2).all(|w| w[1] > w[0] + 0.2), "{widths:?}");
+        assert!((widths[2] - fallback).abs() > 0.5, "still in Segoe UI");
+        // The same letters measured one by one, for the pet's own labels.
+        assert!((widths[2] - p.measure("Reading a file", 13.0, 700)).abs() < 1.5);
+        assert_eq!(p.measure_line("11:11", 13.0, 700, true), p.measure_line("08:08", 13.0, 700, true));
+    }
+
+    #[test]
+    fn long_lines_end_early_and_other_scripts_still_show() {
+        let mut p = Painter::new().unwrap();
+        if let Some(font) = nunito() {
+            p.font(&font).unwrap();
+        }
+        let long = "A rather long name for a song that never fits";
+        assert!(reach(&written(&mut p, long, 0.0)) > 190);
+        let cut = reach(&written(&mut p, long, 90.0));
+        assert!((70..=95).contains(&cut), "{cut}");
+        for text in ["\u{5e78}\u{798f}", "\u{ed}\u{17d}", "\u{1f3b5}"] {
+            assert!(written(&mut p, text, 0.0).iter().any(|v| *v > 90), "{text} left nothing");
+        }
+        // Emoji keep their colours.
+        let px = written(&mut p, "\u{1f534}", 0.0);
+        assert!(px.chunks_exact(4).any(|p| p[2] > 150 && p[0] < 90 && p[3] > 200));
+    }
+
+    #[test]
+    fn shadows_fade_out_evenly() {
+        let mut p = Painter::new().unwrap();
+        p.color(0, "#000000");
+        let s = crate::surface::Bitmap::new(80, 80).unwrap();
+        let ops = vec![18.0, 0.0, 20.0, 20.0, 40.0, 40.0, 4.0];
+        p.paint(s.dc(), 80, 80, [0, 0, 80, 80], &[], &[Layer { area: [0.0, 0.0, 80.0, 80.0], alpha: 0.5, ops }]).unwrap();
+        let px = s.pixels();
+        let at = |x: usize, y: usize| px[(y * 80 + x) * 4 + 3];
+        assert!((125..=128).contains(&at(40, 40)), "{}", at(40, 40));
+        assert!((55..=72).contains(&at(20, 40)), "half way at the edge: {}", at(20, 40));
+        assert_eq!((at(20, 40), at(40, 20)), (at(59, 40), at(40, 59)));
+        assert!(at(4, 40) <= 1);
+    }
+
+    #[test]
+    fn released_pictures_make_room() {
+        let mut p = Painter::new().unwrap();
+        let a = p.picture(1, 1, vec![255; 4]).unwrap();
+        let b = p.picture(1, 1, vec![255; 4]).unwrap();
+        p.release_picture(a);
+        assert_eq!(p.picture(1, 1, vec![0; 4]), Some(a));
+        assert_eq!(p.picture(1, 1, vec![0; 4]), Some(b + 1));
     }
 }

@@ -101,12 +101,16 @@ pub fn shelf_reveal(app: tauri::AppHandle, path: String) -> Result<(), String> {
 /// decides). Runs on the UI thread, which owns OLE, while the button is held.
 #[tauri::command]
 pub fn shelf_drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    drag_out(tauri::Manager::app_handle(&window), hwnd, paths)
+}
+
+pub fn drag_out(app: &tauri::AppHandle, hwnd: isize, paths: Vec<String>) -> Result<(), String> {
     let paths: Vec<String> = paths.into_iter().take(64).filter(|p| valid(p).is_ok()).collect();
     if paths.is_empty() {
         return Err("Those files were moved or deleted.".into());
     }
-    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
-    window.run_on_main_thread(move || platform::drag(hwnd, &paths)).map_err(|e| e.to_string())
+    app.run_on_main_thread(move || platform::drag(hwnd, &paths)).map_err(|e| e.to_string())
 }
 
 #[cfg(windows)]

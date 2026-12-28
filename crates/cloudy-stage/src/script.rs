@@ -23,6 +23,10 @@ pub trait Host {
     /// A request from a scene, as JSON. The answer is JSON too ("" for nothing).
     fn invoke(&mut self, name: &str, args: &str) -> String;
     fn log(&mut self, message: &str);
+    /// A picture the app makes as it goes: width, height, straight RGBA. None: nothing new.
+    fn live(&mut self, _name: &str) -> Option<(u32, u32, Vec<u8>)> {
+        None
+    }
 }
 
 pub struct Surface {
@@ -177,12 +181,12 @@ fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<RefCell<Shared>>) -> rquickjs::Resul
     let s = shared.clone();
     host.set(
         "image",
-        Function::new(ctx.clone(), move |src: String| -> Vec<u32> {
+        Function::new(ctx.clone(), move |src: String, most: rquickjs::function::Opt<u32>| -> Vec<u32> {
             let s = &mut *s.borrow_mut();
             if let Some((id, w, h)) = s.pictures.get(&src) {
                 return vec![*id, *w, *h];
             }
-            let Some((id, w, h)) = load(s, &src) else {
+            let Some((id, w, h)) = load(s, &src, most.0.unwrap_or(0)) else {
                 let short: String = src.chars().take(80).collect();
                 s.host.log(&format!("missing picture {short}"));
                 return Vec::new();
@@ -200,6 +204,50 @@ fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<RefCell<Shared>>) -> rquickjs::Resul
             // SAFETY: copied before any script can run again.
             let bytes: &[u8] = unsafe { data.as_slice() };
             s.borrow_mut().painter.picture(w, h, bytes.to_vec()).map_or(-1, i64::from)
+        }),
+    )?;
+
+    // The newest one replaces `old`. Its number, or -1 when there is none.
+    let s = shared.clone();
+    host.set(
+        "live",
+        Function::new(ctx.clone(), move |name: String, old: i64| -> i64 {
+            let s = &mut *s.borrow_mut();
+            let Some((w, h, px)) = s.host.live(&name) else { return -1 };
+            if let Ok(old) = u32::try_from(old) {
+                s.painter.release_picture(old);
+            }
+            s.painter.picture(w, h, px).map_or(-1, i64::from)
+        }),
+    )?;
+
+    // The main colour of a picture, vivid parts counting more: [r, g, b], or nothing.
+    let s = shared.clone();
+    host.set(
+        "tint",
+        Function::new(ctx.clone(), move |src: String| -> Vec<f64> {
+            let s = &mut *s.borrow_mut();
+            let Some(img) = bytes(s, &src).and_then(|raw| image::load_from_memory(&raw).ok()) else { return Vec::new() };
+            let (mut sum, mut all) = ([0.0; 3], 0.0);
+            for p in img.thumbnail_exact(8, 8).to_rgb8().pixels() {
+                let (hi, lo) = (p.0.iter().max().unwrap_or(&0), p.0.iter().min().unwrap_or(&0));
+                let k = 1.0 + (hi - lo) as f64 / 255.0 * 3.0;
+                (0..3).for_each(|i| sum[i] += p.0[i] as f64 * k);
+                all += k;
+            }
+            sum.map(|c| c / all).to_vec()
+        }),
+    )?;
+
+    // For pictures that come and go: album art, app icons, thumbnails.
+    let s = shared.clone();
+    host.set(
+        "release",
+        Function::new(ctx.clone(), move |src: String| {
+            let s = &mut *s.borrow_mut();
+            if let Some((id, ..)) = s.pictures.remove(&src) {
+                s.painter.release_picture(id);
+            }
         }),
     )?;
 
@@ -265,6 +313,12 @@ fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<RefCell<Shared>>) -> rquickjs::Resul
 
     let s = shared.clone();
     host.set(
+        "width",
+        Function::new(ctx.clone(), move |text: String, size: f64, weight: u32, even: bool| s.borrow().painter.measure_line(&text, size as f32, weight, even) as f64),
+    )?;
+
+    let s = shared.clone();
+    host.set(
         "invoke",
         Function::new(ctx.clone(), move |c: Ctx<'js>, name: String, args: String| -> rquickjs::Result<String> {
             match s.try_borrow_mut() {
@@ -284,12 +338,21 @@ fn rectf(x: f32, y: f32, w: f32, h: f32) -> windows::Win32::Graphics::Direct2D::
     windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
 
-fn load(s: &mut Shared, src: &str) -> Option<(u32, u32, u32)> {
-    let raw = match src.split_once(";base64,") {
-        Some((_, b)) => base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).ok()?,
-        None => s.host.asset(src)?,
-    };
-    let img = image::load_from_memory(&raw).ok()?.to_rgba8();
+fn bytes(s: &mut Shared, src: &str) -> Option<Vec<u8>> {
+    match src.split_once(";base64,") {
+        Some((_, b)) => base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).ok(),
+        None => s.host.asset(src),
+    }
+}
+
+/// `most`: the longest side worth keeping (0: all of it).
+fn load(s: &mut Shared, src: &str, most: u32) -> Option<(u32, u32, u32)> {
+    let raw = bytes(s, src)?;
+    let mut img = image::load_from_memory(&raw).ok()?;
+    if most > 0 && img.width().max(img.height()) > most {
+        img = img.thumbnail(most, most);
+    }
+    let img = img.to_rgba8();
     let (w, h) = img.dimensions();
     let id = s.painter.picture(w, h, img.into_raw())?;
     Some((id, w, h))

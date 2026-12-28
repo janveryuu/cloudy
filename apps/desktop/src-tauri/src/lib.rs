@@ -27,12 +27,17 @@ mod windows;
 mod pet_window;
 mod pet_cards;
 #[cfg(windows)]
-mod native_pet;
+mod native;
+#[cfg(windows)]
+mod native_ask;
+#[cfg(windows)]
+mod native_glass;
 mod sensors;
 mod net;
 mod audio_out;
 mod system;
 mod island_popups;
+mod island_panel;
 mod handoff;
 mod lyrics;
 mod weather;
@@ -89,6 +94,10 @@ pub fn run() {
             island::island_set_mode,
             island::island_drag,
             island::island_backdrop_stop,
+            island::island_mode_import,
+            island_panel::island_panel_request,
+            island_panel::island_panel_ready,
+            island_panel::island_panel_closed,
             island_sense::island_sense_now,
             shelf::shelf_check,
             shelf::shelf_open,
@@ -254,8 +263,6 @@ pub fn run() {
             let counters = activity::start(app.handle().clone());
             app.manage(counters);
             agents::start(app.handle());
-            // Shown later, once Cloudy Home is closed or skipped.
-            windows::start_pet(app.handle());
             {
                 let h = app.handle().clone();
                 std::thread::spawn(move || agents::installer::repair(&h));
@@ -267,8 +274,8 @@ pub fn run() {
             backup::start(app.handle());
             account::start(app.handle());
             updates::start(app.handle());
-            let island = island::create(app.handle()).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
-            island::place_notch(&island)?;
+            // Shown later, once Cloudy Home is closed or skipped.
+            windows::start_companions(app.handle())?;
             island_drop::spawn_watch(app.handle().clone());
             build_tray(app)?;
             dock::setup(app.handle());
@@ -306,11 +313,15 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Cloudy")
-        .run(|_app, event| {
+        .run(|_app, event| match event {
+            // Cloudy rests with no page open at all, so the last page closing
+            // is not the end. Quitting always names an exit code.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
             // Whatever ends the process, the Windows taskbar comes back.
-            if let tauri::RunEvent::Exit = event {
-                dock::shutdown();
-            }
+            tauri::RunEvent::Exit => dock::shutdown(),
+            _ => {}
         });
 }
 

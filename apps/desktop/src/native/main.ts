@@ -1,12 +1,14 @@
 import "./install";
 import { host, tidyStrings } from "./canvas";
 import { dispatch } from "./core";
+import { IslandStage } from "./island";
 import { PetStage } from "./pet";
 import { runTimers } from "./timers";
 
 /** Everything Cloudy draws while no browser is open. Built by vite.native.config.ts. */
 
 const pet = new PetStage();
+const island = new IslandStage();
 
 Object.assign(globalThis, {
   __event: dispatch,
@@ -14,7 +16,7 @@ Object.assign(globalThis, {
   __frame: () => {
     const timers = runTimers();
     tidyStrings();
-    const waits = [timers, pet.frame(host().now())].filter((w) => w >= 0);
+    const waits = [timers, pet.frame(host().now()), island.frame(host().now())].filter((w) => w >= 0);
     return waits.length ? Math.min(...waits) : -1;
   },
 });

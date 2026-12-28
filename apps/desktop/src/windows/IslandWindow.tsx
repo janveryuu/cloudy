@@ -14,13 +14,15 @@ import { WeatherPage } from "../island/WeatherPage";
 import { GameHud, GamePage } from "../island/GamePage";
 import { useGameMode } from "../lib/gamemode";
 import { PEEK_IDLE, peekStep, type PeekState } from "../island/dragPeek";
-import { inQuietHours, POPUP_SIZE } from "../island/popups";
+import { inQuietHours } from "../island/popups";
+import * as sizes from "../island/sizes";
 import { notchBottom, shoulderRadius } from "../island/notch";
 import { NotesPage } from "../island/NotesPage";
 import { ClipboardPage } from "../island/ClipboardPage";
 import { ShelfPage, useShelf } from "../island/ShelfPage";
 import { useIslandLive, type Privacy } from "../island/live";
-import { LiveActivity, pickActivity } from "../island/LiveActivity";
+import { LiveActivity } from "../island/LiveActivity";
+import { pickActivity } from "../island/activity";
 import { useAgentSnapshot } from "../lib/agents";
 import { useFocus } from "../lib/focus";
 import { useMedia } from "../lib/media";
@@ -33,38 +35,27 @@ import { Bot, CalendarDays, Clipboard, Clock, Inbox, Music, Settings2, SlidersHo
 
 type Mode = "notch" | "floating";
 
-const WINDOW_W = 680;
-const SIZE = {
-  bump: { w: 72, h: 7 },
-  /** Resting: status ring, time, weather. */
-  idle: { w: 196, h: 34 },
-  live: { w: 250, h: 34 },
-  /** Now playing: album art and the title. */
-  music: { w: 300, h: 36 },
-  /** Game mode HUD. */
-  hud: { w: 380, h: 34 },
-  /** Now playing with a lyric line beside the art. */
-  lyric: { w: 430, h: 36 },
-};
-/** Pages wider than the rest. */
-const PAGE_W: Partial<Record<string, number>> = { media: 620 };
-const OPEN_W = 500;
-const SHELF_H = 30;
-/** Each page gets the height it needs; the panel reshapes between them. */
-const PAGE_H: Record<string, number> = { clock: 150, controls: 282, weather: 286, game: 236, calendar: 196, media: 160, focus: 160, agents: 170, notes: 196, clipboard: 186, shelf: 204, mixer: 190, settings: 236, ask: 170 };
-const FLOAT_TOP = 10;
-const OPEN_DELAY = 90;
-const CLOSE_DELAY = 380;
-const DRAG_THRESHOLD = 6;
-const NO_DRAG = "button, a, input, textarea, select, [contenteditable], [role=slider], [role=listbox], [data-no-drag]";
-const SPRING = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.9 };
-/** Tight follow while the notch is being stretched by hand. */
-const STRETCH = { type: "spring" as const, stiffness: 900, damping: 42 };
+const { WINDOW_W, SIZE, SHELF_H, FLOAT_TOP, OPEN_DELAY, CLOSE_DELAY, DRAG_THRESHOLD, PAGES, PAGE_LABEL, openSize, restSize } = sizes;
+type Page = sizes.Page;
 
-const PAGES = ["clock", "media", "weather", "controls", "calendar", "focus", "agents", "game", "notes", "clipboard", "shelf", "mixer", "settings"] as const;
-type Page = (typeof PAGES)[number];
-const PAGE_LABEL: Record<Page, string> = { clock: "Clock", controls: "Quick controls", weather: "Weather", game: "Game mode", calendar: "Calendar", media: "Now playing", focus: "Focus timer", agents: "Agents", notes: "Notes", clipboard: "Clipboard", shelf: "Shelf", mixer: "Volume mixer", settings: "Island settings" };
+const NO_DRAG = "button, a, input, textarea, select, [contenteditable], [role=slider], [role=listbox], [data-no-drag]";
+const SPRING = { type: "spring" as const, ...sizes.SPRING };
+const STRETCH = { type: "spring" as const, ...sizes.STRETCH };
+
 const PAGE_ICON: Record<Page, LucideIcon> = { clock: Clock, controls: ToggleRight, weather: CloudSun, game: Gamepad2, calendar: CalendarDays, media: Music, focus: Timer, agents: Bot, notes: StickyNote, clipboard: Clipboard, shelf: Inbox, mixer: SlidersHorizontal, settings: Settings2 };
+
+/** This page only opens over the island the core draws, and goes back to sleep when it folds up (src-tauri/src/island_panel.rs). */
+const PANEL = new URLSearchParams(window.location.search).has("panel");
+/** How long folding up takes to look finished. */
+const FOLD_MS = 420;
+
+interface PanelRequest {
+  page: Page;
+  shelf: string[];
+  dropping: boolean;
+  count: number;
+  floating: boolean;
+}
 
 interface DragPayload {
   stretch: number;
@@ -93,6 +84,10 @@ export function IslandWindow() {
   const asking = permissions[0];
   const [mode, setMode] = useState<Mode>(() => readMode());
   const [open, setOpen] = useState(false);
+  /** asleep: the core draws the island. ready: open behind it, waiting to be shown. up: this page is the island. */
+  const [stage, setStage] = useState<"asleep" | "ready" | "up">(PANEL ? "asleep" : "up");
+  const awake = useRef(!PANEL);
+  const inside = useRef(false);
   const [hidden, setHidden] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [pull, setPull] = useState<DragPayload>({ stretch: 0, lean: 0, floating: false, home: false });
@@ -135,40 +130,26 @@ export function IslandWindow() {
   const pausePopup = live.setPaused;
   const pet = settings["island.pet"] === "1" ? { kind: settings["pet.main"], classic: settings["pet.classic"] } : null;
   const glass = material === "glass";
-  useLiveGlass(glass && !hidden, glassRef);
+  useLiveGlass(glass && !hidden && stage === "up", glassRef);
 
   // The core always starts in the notch; put a floating island back in its lane.
   useEffect(() => {
-    if (readMode() === "floating") void invoke("island_set_mode", { mode: "floating" }).catch(() => undefined);
+    if (!PANEL && readMode() === "floating") void invoke("island_set_mode", { mode: "floating" }).catch(() => undefined);
   }, []);
 
   // A permission prompt opens the island and keeps it open until answered.
   const [lastAskId, setLastAskId] = useState<string | null>(null);
   if (asking && asking.id !== lastAskId) {
     setLastAskId(asking.id);
-    setOpen(true);
-    setHidden(false);
+    // Asleep: the core opens this page for it.
+    if (stage !== "asleep") {
+      setOpen(true);
+      setHidden(false);
+    }
   }
   const current: Page = PAGES[page] ?? "clock";
-  const wide = current === "media" && media.available && !!media.title && !asking;
-  const pageH = current === "media" && !wide ? 150 : current === "media" ? 300 : PAGE_H[current]!;
-  const openSize = { w: wide ? PAGE_W.media! : OPEN_W, h: (asking ? PAGE_H.ask! : pageH) + (asking ? 0 : SHELF_H) };
   const showHud = gameActive && !(popup && popup.priority === 2);
-  const base = hidden
-    ? SIZE.bump
-    : open
-      ? openSize
-      : showHud
-        ? SIZE.hud
-        : popup
-          ? POPUP_SIZE[popup.size]
-          : activity.kind === "none"
-            ? SIZE.idle
-            : showLyricPill
-              ? SIZE.lyric
-              : activity.kind === "music"
-                ? SIZE.music
-                : SIZE.live;
+  const base = hidden ? SIZE.bump : open ? openSize(current, media.available && !!media.title, !!asking) : restSize(activity, showHud, showLyricPill);
   // While the notch is pulled by hand it thins and lengthens like taffy.
   const stretch = !hidden && mode === "notch" ? pull.stretch : 0;
   const size = { w: base.w - stretch * 0.4, h: base.h + stretch };
@@ -215,6 +196,7 @@ export function IslandWindow() {
     let openTimer = 0;
     let closeTimer = 0;
     const un = getCurrentWebviewWindow().listen<CursorPayload>("overlay://cursor", ({ payload }) => {
+      inside.current = payload.inside;
       if (hidden || dragging) return;
       if (payload.inside) {
         window.clearTimeout(closeTimer);
@@ -289,6 +271,7 @@ export function IslandWindow() {
   const addToShelf = shelf.add;
   useEffect(() => {
     const onDrop = (kind: string, paths: string[]) => {
+      if (!awake.current) return;
       if (kind === "enter") {
         setDropCount(paths.length);
         setDropping(true);
@@ -325,6 +308,7 @@ export function IslandWindow() {
   // Ctrl+Alt+G: the game panel, open or shut.
   useEffect(() => {
     const un = getCurrentWebviewWindow().listen("gamemode://hotkey", () => {
+      if (!awake.current) return;
       setHidden(false);
       setDir(1);
       setPage(PAGES.indexOf("game"));
@@ -350,7 +334,7 @@ export function IslandWindow() {
   useEffect(() => {
     const un = getCurrentWebviewWindow().listen<{ page: Page }>("island://open", ({ payload }) => {
       const i = PAGES.indexOf(payload.page);
-      if (i < 0) return;
+      if (i < 0 || !awake.current) return;
       setDir(1);
       setPage(i);
       setHidden(false);
@@ -392,6 +376,70 @@ export function IslandWindow() {
     const un = getCurrentWebviewWindow().listen<DragPayload>("island://drag", ({ payload }) => setPull(payload));
     return () => void un.then((f) => f());
   }, []);
+
+  // The core asks for a page: open on it at full size, unseen. Shown, the
+  // content fades in where the native island left off.
+  useEffect(() => {
+    if (!PANEL) return;
+    let turn = 0;
+    const begin = (r: PanelRequest | null) => {
+      if (!r) return;
+      const mine = ++turn;
+      awake.current = true;
+      // Until the cursor loop says otherwise.
+      inside.current = true;
+      setStage((s) => (s === "up" ? s : "ready"));
+      setMode(r.floating ? "floating" : "notch");
+      setHidden(false);
+      setDir(1);
+      setPage(Math.max(0, PAGES.indexOf(r.page)));
+      setDropping(r.dropping);
+      setDropCount(r.count);
+      if (r.dropping) peekRef.current = { ...PEEK_IDLE, down: true, peeking: true };
+      if (r.shelf.length) addToShelf(r.shelf);
+      setOpen(true);
+      // The size depends on these; frames may not run while nothing shows.
+      const painted = new Promise<void>((done) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => done()));
+        window.setTimeout(done, 80);
+      });
+      void Promise.allSettled([invoke("media_state"), invoke("permission_list")])
+        .then(() => painted)
+        .then(() => mine === turn && invoke("island_panel_ready"))
+        .catch(() => undefined);
+    };
+    const win = getCurrentWebviewWindow();
+    const uns = [
+      win.listen<PanelRequest>("panel://open", ({ payload }) => begin(payload)),
+      win.listen("panel://shown", () => setStage("up")),
+      win.listen("panel://cancel", () => {
+        turn++;
+        awake.current = false;
+        setStage("asleep");
+        setOpen(false);
+      }),
+    ];
+    // Asked while this page was still loading.
+    void Promise.all(uns).then(() => invoke<PanelRequest | null>("island_panel_request")).then(begin).catch(() => undefined);
+    return () => uns.forEach((u) => void u.then((f) => f()));
+  }, [addToShelf]);
+
+  useEffect(() => {
+    // Unseen frames may not have run: say where to click right away.
+    if (PANEL && stage === "up") sendShape();
+  }, [stage, sendShape]);
+
+  // Folded up: the core draws the island again.
+  useEffect(() => {
+    if (!PANEL || stage !== "up" || open || dragging) return;
+    const id = window.setTimeout(() => {
+      awake.current = false;
+      setStage("asleep");
+      setDropping(false);
+      void invoke("island_panel_closed", { page: PAGES[page], hidden, floating: mode === "floating", inside: inside.current }).catch(() => undefined);
+    }, FOLD_MS);
+    return () => window.clearTimeout(id);
+  }, [stage, open, dragging, page, hidden, mode]);
 
   const startDrag = async () => {
     setOpen(false);
@@ -514,7 +562,7 @@ export function IslandWindow() {
           borderRadius: radius,
           boxShadow: hidden ? "0 0 0 0 rgba(0,0,0,0)" : notch && !open ? "0 6px 14px -8px rgba(0,0,0,0.5)" : "0 18px 40px -14px rgba(0,0,0,0.55)",
         }}
-        transition={dragging && !pull.floating ? STRETCH : SPRING}
+        transition={stage !== "up" ? { duration: 0 } : dragging && !pull.floating ? STRETCH : SPRING}
         onUpdate={scheduleShape}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -547,16 +595,16 @@ export function IslandWindow() {
         />
         <div className="absolute inset-0 overflow-hidden rounded-[inherit]">
         <AnimatePresence initial={false} mode="popLayout">
-          {hidden ? null : open ? (
+          {hidden || stage === "asleep" ? null : open ? (
             <motion.div
               key="open"
               className="absolute inset-0 flex flex-col"
-              initial={{ opacity: 0, scale: 0.96, filter: "blur(6px)" }}
+              initial={stage === "up" ? { opacity: 0, scale: 0.96, filter: "blur(6px)" } : false}
               animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
               exit={{ opacity: 0, scale: 0.98, filter: "blur(4px)", transition: { duration: 0.12 } }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1], delay: 0.06 }}
             >
-              <div className="relative min-w-0 flex-1">
+              <div className={`relative min-w-0 flex-1 ${PANEL ? "transition-opacity duration-200 ease-out" : ""} ${stage === "up" ? "" : "opacity-0"}`}>
                 <AnimatePresence initial={false} mode="popLayout" custom={dir}>
                   <motion.div
                     key={asking ? `ask-${asking.id}` : current}

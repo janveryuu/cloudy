@@ -98,29 +98,34 @@ pub fn set_hitboxes(window: tauri::Window, state: tauri::State<'_, OverlayState>
     }
 }
 
-/// The pet's window, however it is drawn: by the core itself, or by a page.
-pub enum Pet<R: Runtime> {
+/// A companion's window, however it is drawn: by the core itself, or by a page.
+pub enum Companion<R: Runtime> {
     #[cfg(windows)]
-    Native(std::sync::Arc<crate::native_pet::Handle>),
+    Native(std::sync::Arc<crate::native::Handle>),
     Page(WebviewWindow<R>),
 }
 
 /// The pet on this desktop, if it is up.
-pub fn pet<R: Runtime>(app: &AppHandle<R>) -> Option<Pet<R>> {
-    #[cfg(windows)]
-    if let Some(h) = crate::native_pet::handle() {
-        return Some(Pet::Native(h));
-    }
-    app.get_webview_window(PET_LABEL).map(Pet::Page)
+pub fn pet<R: Runtime>(app: &AppHandle<R>) -> Option<Companion<R>> {
+    companion(app, PET_LABEL)
 }
 
-impl<R: Runtime> Pet<R> {
+/// The native window with this label, else the page.
+pub fn companion<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<Companion<R>> {
+    #[cfg(windows)]
+    if let Some(h) = crate::native::handle(label) {
+        return Some(Companion::Native(h));
+    }
+    app.get_webview_window(label).map(Companion::Page)
+}
+
+impl<R: Runtime> Companion<R> {
     /// x, y, width, height in physical pixels.
     pub fn rect(&self) -> Option<(i32, i32, u32, u32)> {
         match self {
             #[cfg(windows)]
-            Pet::Native(h) => native::window_rect(h.hwnd),
-            Pet::Page(w) => {
+            Companion::Native(h) => native::window_rect(h.hwnd),
+            Companion::Page(w) => {
                 let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
                 Some((p.x, p.y, s.width, s.height))
             }
@@ -130,36 +135,62 @@ impl<R: Runtime> Pet<R> {
     pub fn is_visible(&self) -> bool {
         match self {
             #[cfg(windows)]
-            Pet::Native(h) => native::shown(h.hwnd),
-            Pet::Page(w) => w.is_visible().unwrap_or(true),
+            Companion::Native(h) => native::shown(h.hwnd),
+            Companion::Page(w) => w.is_visible().unwrap_or(true),
         }
     }
 
     pub fn show(&self, on: bool) {
         match self {
             #[cfg(windows)]
-            Pet::Native(h) => h.show(on),
-            Pet::Page(w) => {
+            Companion::Native(h) => h.show(on),
+            Companion::Page(w) => {
                 let _ = if on { w.show() } else { w.hide() };
             }
         }
     }
 
-    fn move_to(&self, x: i32, y: i32) {
+    pub fn move_to(&self, x: i32, y: i32) {
         match self {
             #[cfg(windows)]
-            Pet::Native(h) => move_hwnd(h.hwnd, x, y),
-            Pet::Page(w) => move_window(w, x, y),
+            Companion::Native(h) => move_hwnd(h.hwnd, x, y),
+            Companion::Page(w) => move_window(w, x, y),
         }
     }
 
-    fn send<S: Serialize + Clone>(&self, event: &str, payload: S) {
+    pub fn send<S: Serialize + Clone>(&self, event: &str, payload: S) {
         match self {
             #[cfg(windows)]
-            Pet::Native(h) => h.send(event, &payload),
-            Pet::Page(w) => {
-                let _ = w.emit_to(EventTarget::webview_window(PET_LABEL), event, payload);
+            Companion::Native(h) => h.send(event, &payload),
+            Companion::Page(w) => {
+                let _ = w.emit_to(EventTarget::webview_window(w.label()), event, payload);
             }
+        }
+    }
+
+    // ----------------------------------------------- the click-through loop
+
+    fn geometry(&self, label: &str, handles: &mut native::Handles) -> Option<native::Geometry> {
+        match self {
+            #[cfg(windows)]
+            Companion::Native(h) => native::of(h.hwnd),
+            Companion::Page(w) => native::geometry(w, label, handles),
+        }
+    }
+
+    fn click_through(&self, on: bool) -> bool {
+        match self {
+            #[cfg(windows)]
+            Companion::Native(h) => native::set_click_through(h.hwnd, on),
+            Companion::Page(w) => w.set_ignore_cursor_events(on).is_ok(),
+        }
+    }
+
+    fn cursor(&self, e: CursorEvent) {
+        match self {
+            #[cfg(windows)]
+            Companion::Native(h) => h.send_own("overlay://cursor", &e),
+            Companion::Page(_) => self.send("overlay://cursor", e),
         }
     }
 }
@@ -220,13 +251,12 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
             // Fast while the cursor is near Cloudy, relaxed otherwise.
             thread::sleep(Duration::from_millis(if any_near { 16 } else { 50 }));
             let Some(cursor) = cursor_position(&app) else { continue };
-            if labels_at.elapsed() >= Duration::from_millis(500) {
+            let relist = labels_at.elapsed() >= Duration::from_millis(500);
+            if relist {
                 labels_at = Instant::now();
                 labels = app.webview_windows().into_keys().filter(|l| is_overlay(l)).collect();
                 #[cfg(windows)]
-                if crate::native_pet::handle().is_some() {
-                    labels.push(PET_LABEL.to_owned());
-                }
+                labels.extend(crate::native::labels());
                 asked.retain(|l, _| labels.contains(l));
                 last_cursor.retain(|l, _| labels.contains(l));
                 last_sent.retain(|l, _| labels.contains(l));
@@ -239,18 +269,26 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
             let press = down && !was_down;
             let was_down_sent = was_down;
             was_down = down;
-            if cursor == last_raw && !any_near && !press {
+            // Even with the cursor at rest, look now and then: a window may have appeared.
+            if cursor == last_raw && !any_near && !press && !relist {
                 continue;
             }
             last_raw = cursor;
             any_near = false;
             for label in &labels {
                 let label = label.as_str();
-                let Some(window) = overlay(&app, label) else { continue };
+                let Some(window) = companion(&app, label) else { continue };
                 let Some(g) = window.geometry(label, &mut handles) else { continue };
                 if !g.visible {
+                    // What it knew is stale by the time it shows again.
+                    last_cursor.remove(label);
+                    was_near.remove(label);
+                    was_inside.remove(label);
                     continue;
                 }
+                // Just shown: tell it where the cursor is, however far away. The
+                // cursor may have left while it was still opening.
+                let appeared = !was_near.contains_key(label);
                 let rel_x = (cursor.0 - g.x as f64) / g.scale;
                 let rel_y = (cursor.1 - g.y as f64) / g.scale;
 
@@ -285,7 +323,7 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                 let edge = crate::dock::is_dock_label(label) && within && to_side <= 8.0;
                 let since = last_sent.get(label).map(|t| t.elapsed()).unwrap_or(Duration::MAX);
                 // Entering, leaving, pressing and letting go never wait.
-                let now = left || (near && (crossed || down != was_down_sent));
+                let now = appeared || left || (near && (crossed || down != was_down_sent));
                 let every = cursor_every(&Reach { part, near, edge, down, pet: label == PET_LABEL });
                 let wants = now || every.is_some_and(|t| since >= t);
                 let last = last_cursor.get(label).copied().unwrap_or((f64::MAX, f64::MAX));
@@ -295,56 +333,11 @@ pub fn spawn_click_through_loop<R: Runtime>(app: AppHandle<R>) {
                     last_sent.insert(label.to_owned(), Instant::now());
                     // The native pet's cards are a page of their own, right on top of it.
                     let on_cards = label == PET_LABEL && nearest(crate::pet_cards::LABEL) == Some(0.0);
-                    window.cursor(&app, label, CursorEvent { x: rel_x, y: rel_y, inside: inside || on_cards, down });
+                    window.cursor(CursorEvent { x: rel_x, y: rel_y, inside: inside || on_cards, down });
                 }
             }
         }
     });
-}
-
-/// One overlay window, drawn by a page or by the core.
-enum Overlay<R: Runtime> {
-    #[cfg(windows)]
-    Native(std::sync::Arc<crate::native_pet::Handle>),
-    Page(WebviewWindow<R>),
-}
-
-fn overlay<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<Overlay<R>> {
-    #[cfg(windows)]
-    if label == PET_LABEL {
-        if let Some(h) = crate::native_pet::handle() {
-            return Some(Overlay::Native(h));
-        }
-    }
-    app.get_webview_window(label).map(Overlay::Page)
-}
-
-impl<R: Runtime> Overlay<R> {
-    fn geometry(&self, label: &str, handles: &mut native::Handles) -> Option<native::Geometry> {
-        match self {
-            #[cfg(windows)]
-            Overlay::Native(h) => native::of(h.hwnd),
-            Overlay::Page(w) => native::geometry(w, label, handles),
-        }
-    }
-
-    fn click_through(&self, on: bool) -> bool {
-        match self {
-            #[cfg(windows)]
-            Overlay::Native(h) => native::set_click_through(h.hwnd, on),
-            Overlay::Page(w) => w.set_ignore_cursor_events(on).is_ok(),
-        }
-    }
-
-    fn cursor(&self, app: &AppHandle<R>, label: &str, e: CursorEvent) {
-        match self {
-            #[cfg(windows)]
-            Overlay::Native(h) => h.send("overlay://cursor", &e),
-            Overlay::Page(_) => {
-                let _ = app.emit_to(EventTarget::webview_window(label), "overlay://cursor", e);
-            }
-        }
-    }
 }
 
 /// Where an overlay window is, read without touching the UI thread.
@@ -517,7 +510,7 @@ pub fn drag<R: Runtime>(app: &AppHandle<R>) {
         let mut vel = (0.0f64, 0.0f64);
         let mut last_emit = Instant::now();
         // The window is 660 units wide on every screen, so its size tells the scaling.
-        let scale_now = |pet: &Pet<R>| pet.rect().map_or(1.0, |r| r.2 as f64 / 660.0).max(0.5);
+        let scale_now = |pet: &Companion<R>| pet.rect().map_or(1.0, |r| r.2 as f64 / 660.0).max(0.5);
         let scale = scale_now(&pet);
         while button_held() {
             if let Some(c) = cursor_position(&app) {
@@ -567,8 +560,9 @@ fn remember<R: Runtime>(app: &AppHandle<R>, x: i32, y: i32) {
 pub fn pet_position_import(app: AppHandle, x: f64, y: f64) {
     if x.is_finite() && y.is_finite() && x.abs() < 1e6 && y.abs() < 1e6 && crate::settings::get(&app, "pet.position").is_empty() {
         remember(&app, x as i32, y as i32);
-        if let Some(h) = crate::native_pet::handle() {
-            h.send(crate::native_pet::RESTORE, &());
+        #[cfg(windows)]
+        if let Some(h) = crate::native::handle(PET_LABEL) {
+            h.send(crate::native::RESTORE, &());
         }
     }
 }

@@ -18,7 +18,7 @@ export interface Lyrics {
 export type LyricsStatus = "off" | "loading" | "found" | "none" | "offline" | "idle";
 
 /** Show a line this much before its stamp, so it lands as it's sung. */
-const LEAD_MS = 180;
+export const LEAD_MS = 180;
 
 /** Index of the line being sung at `pos` (-1 before the first). */
 export function lineAt(lines: LyricLine[], pos: number): number {

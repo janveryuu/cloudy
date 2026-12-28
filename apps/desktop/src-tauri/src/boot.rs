@@ -30,7 +30,7 @@ pub struct Progress {
 
 /// Windows the splash waits for: the ones on screen right after launch.
 fn waits_for(label: &str) -> bool {
-    label == crate::pet_window::PET_LABEL || label == "island" || crate::dock::is_dock_label(label)
+    label == crate::pet_window::PET_LABEL || label == crate::island::ISLAND_LABEL || label == crate::island::REST_LABEL || crate::dock::is_dock_label(label)
 }
 
 /// `present`: windows that exist now. The splash itself counts as the first step.
@@ -42,9 +42,8 @@ fn progress(present: &[String], ready: &HashSet<String>, leaving: bool) -> Progr
 
 fn current<R: Runtime>(app: &AppHandle<R>, leaving: bool) -> Progress {
     let mut present: Vec<String> = app.webview_windows().into_keys().collect();
-    if crate::pet_window::pet(app).is_some() && !present.iter().any(|l| l == crate::pet_window::PET_LABEL) {
-        present.push(crate::pet_window::PET_LABEL.to_owned());
-    }
+    #[cfg(windows)]
+    present.extend(crate::native::labels());
     let state = app.state::<Boot>();
     let ready = state.ready.lock().map(|r| r.clone()).unwrap_or_default();
     progress(&present, &ready, leaving)

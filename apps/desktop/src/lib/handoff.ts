@@ -20,9 +20,11 @@ export async function exportLegacyData() {
   }
 }
 
-/** The page kept the pet's spot before the core did: pass it on once. */
-export function handOverPetPosition() {
+/** Pages kept the pet's spot and the island's mode before the core did: pass them on. The core only fills gaps. */
+export function handOverPlaces() {
   try {
+    const mode = localStorage.getItem("cloudy.island.mode");
+    if (mode === "floating" || mode === "notch") void invoke("island_mode_import", { mode }).catch(() => undefined);
     const at = JSON.parse(localStorage.getItem(PET[0]!) ?? "null") as { x: number; y: number } | null;
     if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) void invoke("pet_position_import", { x: at.x, y: at.y }).catch(() => undefined);
   } catch {

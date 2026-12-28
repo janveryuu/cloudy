@@ -10,7 +10,7 @@ const STARTING: &str = "Cloudy is still starting up. Try again in a moment.";
 /// (key, default)
 pub const KEYS: &[(&str, &str)] = &[
     ("onboarded", "0"),
-    // "1": the resting pet is drawn without a web page. "0": the page draws it, as before.
+    // "1": the pet and the resting island are drawn without a web page. "0": pages draw them, as before.
     ("perf.native", "1"),
     ("onboarding.step", "signin"),
     ("activity.enabled", "0"),
@@ -94,6 +94,7 @@ const INTERNAL: &[&str] = &[
     "migrated.sharedProfile",
     "migrated.lightDefault",
     "pet.position",
+    "island.mode",
 ];
 
 /// Default pet names; must match PET_LABEL in src/lib/settings.ts.

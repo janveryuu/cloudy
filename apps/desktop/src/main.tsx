@@ -9,7 +9,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "./lib/agents";
 import { startPerfMode } from "./lib/perf";
 import { useDocumentLang } from "./lib/i18n";
-import { exportLegacyData, handOverPetPosition, importLegacyData } from "./lib/handoff";
+import { exportLegacyData, handOverPlaces, importLegacyData } from "./lib/handoff";
 
 const PetLab = lazy(() => import("./windows/PetLab").then((m) => ({ default: m.PetLab })));
 const PetWindow = lazy(() => import("./windows/PetWindow").then((m) => ({ default: m.PetWindow })));
@@ -78,7 +78,8 @@ if (isTauri()) {
   startPerfMode();
   if (windowName === "splash" && new URLSearchParams(location.search).has("legacy")) void exportLegacyData();
   if (windowName === "pet" || windowName === "island") void importLegacyData(windowName);
-  if (windowName === "island") handOverPetPosition();
+  // Any page that opens early: the pet and the island may have none of their own.
+  if (["splash", "island", "dock"].includes(windowName)) handOverPlaces();
   const win = getCurrentWindow();
   // WebView2 can keep a hidden native window's document visible. Use a
   // native fallback for windows hosting animations or screen capture.

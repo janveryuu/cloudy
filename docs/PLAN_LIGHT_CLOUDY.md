@@ -1,6 +1,6 @@
 # Light Cloudy: 50-100 MB while resting
 
-Status: **option B approved 2026-12-28**. A slower first open is accepted. There is no low-end PC to test on, so phase 5 is a simulation. Phase 1 is built (branch `feat/native-rest`), not installed yet.
+Status: **option B approved 2026-12-28**. A slower first open is accepted. There is no low-end PC to test on, so phase 5 is a simulation. Phases 1 and 2 are built (branch `feat/native-rest`), neither installed yet.
 
 ## Goal
 
@@ -75,6 +75,14 @@ Each phase ships by itself behind a setting, so the current version stays one sw
 
 **2. Native resting island.** Clock, weather, music and lyrics, agent status, focus timer and small popups. Opening it grows the native shape at once and fades the page in when ready.
 - Gate: every resting state matches. The shape responds within 50 ms. A first open shows its page within 1 second.
+
+*Phase 2 result, 2026-12-28 (test build, dock off, this PC):*
+
+- 31 of 31 resting states match the page; the worst, a lyric row, differs in 1.81% of its pixels.
+- The shape reacts 11-35 ms after a click (gate: 50 ms).
+- The first page took 988-1177 ms in five cold starts, right at the gate of 1 s, with a posted click. A real click comes after the cursor arrives, which already starts loading the page. Later opens take 240-320 ms.
+- While an agent works: 1 process, 31 MB private and 1.1% CPU, against 8 processes, 370 MB and 5.8% with pages. About 40 s after the last page folds up it is one process again, at 42 MB.
+- Not tested: dropping files and dragging with a real mouse, permission prompts in the running app, a second monitor.
 
 **3. Native dock.** Bar, icons, magnification, auto-hide, drag, badges, Start pet, widgets, all four sides and several monitors. Menus stay pages. This is the largest phase.
 - Glass is the open question. Try the capture with a small CPU blur first, because a graphics device may cost tens of MB. Matte themes do not need either.

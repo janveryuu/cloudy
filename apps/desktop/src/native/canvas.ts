@@ -9,11 +9,20 @@ export interface Host {
   now(): number;
   string(kind: 0 | 1 | 2, id: number, text: string): void;
   forget(): void;
-  image(src: string): number[];
+  /** Number, width, height; nothing when it can't be read. `most`: longest side worth keeping. */
+  image(src: string, most?: number): number[];
+  /** Lets a picture go that won't be needed again. */
+  release(src: string): void;
+  /** The newest picture the app makes as it goes, taking the place of `old`. -1: nothing new. */
+  live(name: string, old: number): number;
+  /** Main colour of a picture: r, g, b. */
+  tint(src: string): number[];
   pixels(w: number, h: number, data: Uint8Array): number;
   layer(surface: number, slot: number, ops: Float32Array, n: number): void;
   present(surface: number, l: number, t: number, r: number, b: number): void;
   measure(text: string, size: number, weight: number): number;
+  /** Width of a line drawn with `NativeContext.line`. */
+  width(text: string, size: number, weight: number, even: boolean): number;
   invoke(name: string, args: string): string;
   log(message: string): void;
 }
@@ -21,7 +30,7 @@ declare const __host: Host;
 export const host = (): Host => __host;
 
 const SAVE = 1, RESTORE = 2, TRANSLATE = 3, ROTATE = 4, SCALE = 5, TRANSFORM = 6, SET_TRANSFORM = 7, ALPHA = 8;
-const IMAGE = 9, FILL_RECT = 10, FILL = 11, STROKE = 12, CLIP = 13, TEXT = 14, FILL_EVEN_ODD = 15, ART_PIXEL = 16;
+const IMAGE = 9, FILL_RECT = 10, FILL = 11, STROKE = 12, CLIP = 13, TEXT = 14, FILL_EVEN_ODD = 15, ART_PIXEL = 16, LINE_OF_TEXT = 17, SHADOW = 18;
 const SVG = 0, RECT = 1, ROUND_RECT = 2, ELLIPSE = 3, MOVE = 4, LINE = 5, CLOSE = 6;
 
 /** Area and opacity of the layer come first. */
@@ -536,6 +545,31 @@ export class NativeContext {
     this.paint(style);
     this.put(idOf(2, s), x, y, Number(size), Number(weight), ALIGN[this.textAlign] ?? 0, line);
   }
+  /**
+   * One line of the interface's own text, centred on `middle`. Letters the font
+   * lacks come from Windows' fonts; past `most` (0: any width) it ends in "…".
+   * `even`: digits all take the same room.
+   */
+  line(s: string, x: number, middle: number, size: number, weight: number, color: string, most = 0, even = false): void {
+    if (!s) return;
+    this.opacity();
+    this.ops[this.n++] = LINE_OF_TEXT;
+    this.paint(color);
+    this.put(idOf(2, s), x, middle, size, weight, most, even ? 1 : 0);
+  }
+
+  /** The soft shadow of a box; `blur` as in CSS. */
+  shadow(x: number, y: number, w: number, h: number, blur: number, color: string): void {
+    this.opacity();
+    this.put(SHADOW, idOf(0, color), x, y, w, h, blur / 2);
+  }
+
+  /** A picture by its number, stretched. */
+  stamp(id: number, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number): void {
+    this.opacity();
+    this.put(IMAGE, id, sx, sy, sw, sh, x, y, w, h, 2);
+  }
+
   measureText(s: string): { width: number } {
     const [, weight = "400", size = "4"] = /^(\d+) ([\d.]+)px/.exec(this.font) ?? [];
     return { width: host().measure(s, Number(size), Number(weight)) };

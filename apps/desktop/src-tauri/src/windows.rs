@@ -33,17 +33,19 @@ pub fn create_startup(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Brings up the pet, hidden: without a browser, unless the setting says
-/// otherwise or it can't start. Call once agents and the shop are ready.
-pub fn start_pet(app: &AppHandle) {
+/// Brings up the pet and the island, hidden: without a browser, unless the
+/// setting says otherwise or they can't start. Call once everything they ask
+/// about (agents, music, the focus timer) is ready.
+pub fn start_companions(app: &AppHandle) -> Result<(), String> {
     #[cfg(windows)]
     if crate::settings::get(app, "perf.native") == "1" {
-        match crate::native_pet::start(app) {
-            Ok(()) => return,
-            Err(e) => log::error!("native pet: {e}; using the page"),
+        match crate::native::start(app) {
+            Ok(()) => return Ok(()),
+            Err(e) => log::error!("native: {e}; using pages"),
         }
     }
     open_pet_page(app, false);
+    crate::island::open_page(app)
 }
 
 /// The pet drawn by a page. Also takes over from a native pet that stopped working.
@@ -69,7 +71,7 @@ pub fn release_idle_menus(app: AppHandle) {
         let mut hidden_since = std::collections::HashMap::new();
         loop {
             std::thread::sleep(Duration::from_secs(10));
-            for label in ["menu", crate::pet_cards::LABEL, crate::dock::popover::LABEL, crate::dock::launcher::LABEL] {
+            for label in ["menu", crate::island_panel::releasable(), crate::pet_cards::LABEL, crate::dock::popover::LABEL, crate::dock::launcher::LABEL] {
                 let hidden = app.get_webview_window(label).is_some_and(|w| matches!(w.is_visible(), Ok(false)));
                 if !hidden {
                     hidden_since.remove(label);

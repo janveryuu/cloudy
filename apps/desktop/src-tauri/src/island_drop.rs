@@ -51,6 +51,12 @@ pub fn arm(app: &AppHandle<Wry>) {
     let _ = w.run_on_main_thread(move || platform::arm(&app, hwnd));
 }
 
+/// Drops on a window of our own, which has no page inside. Call on the thread that owns it.
+#[cfg(windows)]
+pub fn arm_own(app: &AppHandle<Wry>, hwnd: isize) {
+    platform::arm_own(app, hwnd);
+}
+
 /// The page asks for a re-check (on load, and when a drag heads its way).
 #[tauri::command(async)]
 pub fn island_drop_arm(app: AppHandle) {
@@ -76,7 +82,7 @@ mod platform {
     use windows::Win32::Foundation::{HWND, LPARAM, POINTL};
     use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
     use windows::Win32::System::Ole::{
-        IDropTarget, IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE,
+        IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE,
     };
     use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
     use windows::Win32::UI::Shell::{DragQueryFileW, IShellItemArray, SHCreateShellItemArrayFromDataObject, HDROP, SIGDN_FILESYSPATH};
@@ -167,13 +173,26 @@ mod platform {
         unsafe { !GetPropW(h, PCWSTR(windows::core::w!("OleDropTargetInterface").as_ptr())).is_invalid() }
     }
 
-    /// Register on every descendant of the island's window that lacks a target.
-    pub fn arm(app: &AppHandle<Wry>, hwnd: isize) {
-        let target = TARGET.with(|t| {
+    /// This thread's target.
+    fn target(app: &AppHandle<Wry>) -> IDropTarget {
+        TARGET.with(|t| {
             t.borrow_mut()
                 .get_or_insert_with(|| Target { app: app.clone(), valid: Cell::new(false) }.into())
                 .clone()
-        });
+        })
+    }
+
+    pub fn arm_own(app: &AppHandle<Wry>, hwnd: isize) {
+        // SAFETY: called on the window's own thread, which stays an OLE thread from here on.
+        let done = unsafe { OleInitialize(None).and_then(|()| RegisterDragDrop(HWND(hwnd as *mut _), &target(app))) };
+        if let Err(e) = done {
+            log::warn!("native island takes no drops: {e}");
+        }
+    }
+
+    /// Register on every descendant of the island's window that lacks a target.
+    pub fn arm(app: &AppHandle<Wry>, hwnd: isize) {
+        let target = target(app);
         let mut kids: Vec<HWND> = Vec::new();
         unsafe extern "system" fn collect(h: HWND, l: LPARAM) -> BOOL {
             // SAFETY: l points at the Vec below for the duration of EnumChildWindows.
