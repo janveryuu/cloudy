@@ -89,6 +89,7 @@ const INTERNAL: &[&str] = &[
     "dock.seeded",
     "migrated.homeOnLaunch",
     "migrated.petNames",
+    "migrated.sharedProfile",
     "migrated.lightDefault",
 ];
 
@@ -163,9 +164,26 @@ pub fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {
 
 #[tauri::command(async)]
 pub fn settings_get(app: AppHandle) -> serde_json::Map<String, serde_json::Value> {
-    KEYS.iter()
-        .map(|(k, _)| (k.to_string(), serde_json::Value::String(get(&app, k))))
-        .collect()
+    let store = app.state::<Store>();
+    let conn = store.0.lock().unwrap_or_else(|e| e.into_inner());
+    visible_settings(&conn)
+}
+
+fn visible_settings(conn: &rusqlite::Connection) -> serde_json::Map<String, serde_json::Value> {
+    let mut values: serde_json::Map<String, serde_json::Value> = KEYS.iter()
+        .map(|(k, default)| (k.to_string(), serde_json::Value::String(default.to_string())))
+        .collect();
+    // Read a consistent snapshot in one query. Never expose internal keys.
+    if let Ok(mut query) = conn.prepare_cached("SELECT key, value FROM settings") {
+        if let Ok(rows) = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))) {
+            for (key, value) in rows.flatten() {
+                if let Some(slot) = values.get_mut(&key) {
+                    *slot = serde_json::Value::String(value);
+                }
+            }
+        }
+    }
+    values
 }
 
 /// Settings with a fixed set of choices; anything else is rejected.
@@ -175,6 +193,7 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "pet.main" => Some(&["cloudy", "puff", "nova", "mochi"]),
         "pet.classic" => Some(&["vanilla", "seal", "pup", "turtle", "mouse"]),
         "app.mode" => Some(&["both", "pet", "island"]),
+        "perf.mode" => Some(&["auto", "smooth", "saver"]),
         "home.look" => Some(&["system", "light", "dark"]),
         "menu.theme" => Some(&[
             "auto", "cream", "dark", "glass", "glassdark", "night", "matcha", "sakura", "ocean", "sunset", "mono", "contrast",
@@ -296,6 +315,18 @@ pub fn settings_set(app: AppHandle, key: String, value: String) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::allowed_values;
+
+    #[test]
+    fn snapshot_only_exposes_user_settings_with_defaults() {
+        let db = crate::store::open_in_memory().unwrap();
+        crate::store::set_setting(&db, "perf.mode", "saver").unwrap();
+        crate::store::set_setting(&db, "dock.taskbarHidden", "1").unwrap();
+        let values = super::visible_settings(&db);
+        assert_eq!(values.len(), super::KEYS.len());
+        assert_eq!(values["perf.mode"], "saver");
+        assert_eq!(values["dock.enabled"], "0");
+        assert!(!values.contains_key("dock.taskbarHidden"));
+    }
 
     #[test]
     fn pet_choices_are_checked() {

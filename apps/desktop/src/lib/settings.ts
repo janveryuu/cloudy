@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ClassicLook, PetKind } from "@cloudy/pet-rig";
@@ -169,32 +169,51 @@ const DEFAULTS: Settings = {
   "dock.layout": "bar",
 };
 
-/** User settings from the core, live across windows. */
+// One subscription and one initial read per window. Dozens of controls
+// (including every translation hook) can share the same immutable snapshot.
+let snapshot = { values: DEFAULTS, loaded: false };
+let started = false;
+const listeners = new Set<() => void>();
+const initialChanges: Partial<Settings> = {};
+
+function update<K extends keyof Settings>(key: K, value: Settings[K]) {
+  if (!snapshot.loaded) initialChanges[key] = value;
+  if (snapshot.values[key] === value) return;
+  snapshot = { ...snapshot, values: { ...snapshot.values, [key]: value } };
+  listeners.forEach((listener) => listener());
+}
+
+async function loadSettings() {
+  let values = DEFAULTS;
+  if (isTauri()) {
+    await listen<{ key: keyof Settings; value: string }>("settings://changed", ({ payload }) => {
+      update(payload.key, payload.value);
+    }).catch(() => undefined);
+    values = await invoke<Settings>("settings_get").catch(() => DEFAULTS);
+  }
+  snapshot = { values: { ...DEFAULTS, ...values, ...initialChanges }, loaded: true };
+  listeners.forEach((listener) => listener());
+}
+
+export function subscribeSettings(listener: () => void) {
+  listeners.add(listener);
+  if (!started) {
+    started = true;
+    void loadSettings();
+  }
+  return () => listeners.delete(listener);
+}
+
+export const readSettings = () => snapshot;
+
+function set<K extends keyof Settings>(key: K, value: Settings[K]) {
+  update(key, value);
+  if (isTauri()) void invoke("settings_set", { key, value }).catch(() => undefined);
+}
+
 export function useSettings() {
-  const [settings, setSettings] = useState<Settings>(DEFAULTS);
-  const [loaded, setLoaded] = useState(() => !isTauri());
-  useEffect(() => {
-    if (!isTauri()) return;
-    let alive = true;
-    invoke<Settings>("settings_get")
-      .then((s) => alive && setSettings({ ...DEFAULTS, ...s }))
-      .catch(() => undefined)
-      .finally(() => alive && setLoaded(true));
-    const un = listen<{ key: keyof Settings; value: string }>("settings://changed", ({ payload }) =>
-      setSettings((s) => ({ ...s, [payload.key]: payload.value })),
-    );
-    return () => {
-      alive = false;
-      void un.then((f) => f());
-    };
-  }, []);
-
-  const set = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
-    setSettings((s) => ({ ...s, [key]: value }));
-    if (isTauri()) void invoke("settings_set", { key, value }).catch(() => undefined);
-  }, []);
-
-  return [settings, set, loaded] as const;
+  const current = useSyncExternalStore(subscribeSettings, readSettings, readSettings);
+  return [current.values, set, current.loaded] as const;
 }
 
 /** Which agent each pet represents. Classic (mochi) follows whichever agent is busiest, or none. */

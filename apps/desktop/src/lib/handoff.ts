@@ -1,44 +1,41 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-/** Browser data the island saved before it moved to the GPU web profile (see handoff.rs). */
-const KEYS = ["cloudy.island.shelf", "cloudy.island.mode", "cloudy.clocks"] as const;
-const DONE = "cloudy.handoff.sent";
+const ISLAND = ["cloudy.island.shelf", "cloudy.island.mode", "cloudy.clocks"];
+const PET = ["cloudy.pet.position.v2", "cloudy.theme", "cloudy.theme.light", "cloudy.theme.dark"];
 
-/** Pet window (still in the old profile): hand the island's old data to the core, once. */
-export function sendIslandData() {
+/** Only the one-time upgrade splash has access to the legacy profile. */
+export async function exportLegacyData() {
   try {
-    if (localStorage.getItem(DONE)) return;
-    const entries = KEYS.flatMap((k) => {
-      const v = localStorage.getItem(k);
-      return v ? [[k, v] as [string, string]] : [];
+    // Older releases may have moved the island already. Never resurrect
+    // a previously deleted shelf or clock from an obsolete copy.
+    const keys = localStorage.getItem("cloudy.handoff.sent") ? PET : [...PET, ...ISLAND];
+    const entries = keys.flatMap((key) => {
+      const value = localStorage.getItem(key);
+      return value === null ? [] : [[key, value]];
     });
-    void invoke("storage_handoff_put", { entries })
-      .then(() => localStorage.setItem(DONE, "1"))
-      .catch(() => undefined);
+    await invoke("storage_handoff_put", { entries });
   } catch {
-    // non-fatal: the island just starts fresh
+    // No migration marker was written. Retry on the next launch.
   }
 }
 
-/**
- * Island window: take any data still waiting. Reloads once if something
- * arrived, so the shelf, mode and clocks read it from the start.
- */
-export function takeIslandData() {
-  const take = async () => {
-    let got = false;
-    for (const k of KEYS) {
-      if (localStorage.getItem(k) !== null) continue;
-      const v = await invoke<string | null>("storage_handoff_take", { key: k }).catch(() => null);
-      if (v !== null) {
-        localStorage.setItem(k, v);
-        got = true;
+export async function importLegacyData(target: "pet" | "island") {
+  const keys = target === "pet" ? PET : ISLAND;
+  let running = Promise.resolve();
+  const take = () => {
+    running = running.then(async () => {
+      let got = false;
+      for (const key of keys) {
+        const value = await invoke<string | null>("storage_handoff_take", { key });
+        if (value !== null && localStorage.getItem(key) === null) {
+          localStorage.setItem(key, value);
+          got = true;
+        }
       }
-    }
-    if (got) location.reload();
+      if (got) location.reload();
+    }).catch(() => undefined);
   };
-  void take();
-  // The pet may hand over a moment after the island starts.
-  void listen("storage://handoff", () => void take());
+  await listen("storage://handoff", take).catch(() => undefined);
+  take();
 }

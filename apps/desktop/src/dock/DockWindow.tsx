@@ -4,6 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./dock.css";
+import { useLoopsPaused } from "@cloudy/pet-rig";
+import { useSaverMode } from "../lib/perf";
+import { streamGlass } from "../lib/glass";
 import { useSettings } from "../lib/settings";
 import { useT } from "../lib/i18n";
 import { useMedia } from "../lib/media";
@@ -68,13 +71,16 @@ export function DockWindow() {
   const { media, send } = useMedia();
   const stats = useDockStats();
   const reducedMotion = usePrefersReducedMotion();
+  const paused = useLoopsPaused();
+  const saver = useSaverMode();
   const [wallLuma, setWallLuma] = useState(0.4);
   const base = dockTheme(settings["dock.theme"]);
   const artTint = useArtTint(media.artwork);
   const ambience = settings["dock.ambience"] !== "0" && media.available && media.playing ? artTint : null;
-  const theme = withAmbience(glassVariant(base, wallLuma), ambience);
+  const bright = wallLuma > 0.6;
+  const theme = useMemo(() => withAmbience(glassVariant(base, bright ? 1 : 0), ambience), [base, bright, ambience]);
   const autohide = settings["dock.autohide"] === "1";
-  const genieOn = settings["dock.genie"] !== "0" && !reducedMotion;
+  const genieOn = settings["dock.genie"] !== "0" && !reducedMotion && !saver;
   const bulgeOn = settings["dock.bulge"] !== "0" && !reducedMotion;
   const [startWidthLive, setStartWidthLive] = useState<number | null>(null);
   const side = sideOf(settings["dock.position"]);
@@ -377,9 +383,10 @@ export function DockWindow() {
 
   // ------------------------------------------------------------- wallpaper (glass)
   /** True while the live backdrop owns the glass texture. */
+  const glassOn = base.id === "glass" && !fallback;
   const liveRef = useRef(false);
   const loadWallpaper = useCallback(async () => {
-    if (!isTauri()) return;
+    if (!isTauri() || liveRef.current) return;
     try {
       const info = await invoke<WallpaperInfo>("dock_wallpaper");
       const origin = await getCurrentWindow().outerPosition();
@@ -414,6 +421,7 @@ export function DockWindow() {
 
   useEffect(() => {
     if (!isTauri()) return;
+    if (!glassOn || hidden || paused) return;
     const first = window.setTimeout(() => void loadWallpaper(), 0);
     const un = listen("dock://wallpaper", () => void loadWallpaper());
     const unMoved = getCurrentWindow().onMoved(() => void loadWallpaper());
@@ -422,46 +430,31 @@ export function DockWindow() {
       void un.then((f) => f());
       void unMoved.then((f) => f());
     };
-  }, [loadWallpaper]);
+  }, [loadWallpaper, glassOn, hidden, paused, saver]);
 
   // ------------------------------------------------------------- live backdrop (glass)
   // Real refraction of whatever is behind the dock (live wallpapers too).
-  const glassOn = base.id === "glass";
   useEffect(() => {
-    if (!isTauri() || !glassOn || hidden) return;
-    let alive = true;
-    let timer = 0;
-    let n = 0;
+    if (!isTauri() || !glassOn || hidden || paused || saver) return;
     liveRef.current = true;
-    const tick = async () => {
-      const t0 = performance.now();
-      try {
-        const buf = await invoke<ArrayBuffer>("dock_backdrop");
-        if (!alive) return;
-        const v = new DataView(buf);
-        const w = v.getUint32(0, true);
-        const h = v.getUint32(4, true);
-        const px = new Uint8Array(buf, 8);
-        engine.setBackdrop(px, w, h);
-        if (n++ % 15 === 0) setWallLuma(rowLuma(px, w, h, frame.current.side === "bottom" ? (engine.shape.y0 + engine.shape.y1) / 2 / Math.max(1, window.innerHeight) : 0.5));
-      } catch {
-        // Capture unavailable: fall back to the still wallpaper.
-        liveRef.current = false;
-        void loadWallpaper();
-        return;
+    let lastLuma = -Infinity;
+    const stop = streamGlass((buf, w, h) => {
+      const px = new Uint8Array(buf, 8);
+      engine.setBackdrop(px, w, h);
+      if (performance.now() - lastLuma >= 1000) {
+        lastLuma = performance.now();
+        setWallLuma(rowLuma(px, w, h, frame.current.side === "bottom" ? (engine.shape.y0 + engine.shape.y1) / 2 / Math.max(1, window.innerHeight) : 0.5));
       }
-      // shortcut: fixed ~15 fps poll; upgrade to change-driven Windows.Graphics.Capture frames if GPU cost shows up.
-      if (alive) timer = window.setTimeout(() => void tick(), Math.max(0, 66 - (performance.now() - t0)));
-    };
-    void tick();
+    }, () => {
+      liveRef.current = false;
+      void loadWallpaper();
+    });
     return () => {
-      alive = false;
-      window.clearTimeout(timer);
+      stop();
       liveRef.current = false;
       void invoke("dock_backdrop_stop").catch(() => undefined);
-      void loadWallpaper();
     };
-  }, [engine, glassOn, hidden, loadWallpaper]);
+  }, [engine, glassOn, hidden, paused, saver, loadWallpaper]);
 
   // ------------------------------------------------------------- first paint → show
   useEffect(() => {
@@ -616,6 +609,7 @@ export function DockWindow() {
         >
           <div className="mx-[2px] flex shrink-0">
             <StartSlot
+              paused={paused || hidden}
               width={startWidth}
               petKind={settings["pet.main"]}
               image={settings["dock.startImage"]}

@@ -219,6 +219,7 @@ pub fn run() {
             dock::brightness::dock_brightness_set,
             dock::quick::dock_radio_set,
             dock::quick::dock_power,
+            dock::genie::power_saver_changed,
             dock::genie::genie_ready,
             dock::genie::genie_done,
             dock::genie::genie_frame,
@@ -241,6 +242,8 @@ pub fn run() {
                 .map_err(|e| Box::<dyn std::error::Error>::from(format!("database: {e}")))?;
             app.manage(store::Store(std::sync::Mutex::new(conn)));
             settings::migrate(app.handle());
+            windows::create_startup(app.handle())?;
+            windows::release_idle_menus(app.handle().clone());
             if let Some(pet) = app.get_webview_window(PET_LABEL) {
                 // Shown later, once Cloudy Home is closed or skipped.
                 pet_window::place_on_taskbar(&pet)?;

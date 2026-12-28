@@ -26,6 +26,8 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Webview
 
 pub const LABEL: &str = "genie";
 const MAX_CACHED: usize = 8;
+// Eight full-size snapshots can otherwise retain hundreds of MiB.
+const CACHE_BYTES: usize = 32 * 1024 * 1024;
 
 struct Frame {
     hwnd: isize,
@@ -56,6 +58,15 @@ static CURRENT: Mutex<Option<Play>> = Mutex::new(None);
 type IconRects = HashMap<String, Vec<(String, Target)>>;
 static ICON_RECTS: Mutex<Option<IconRects>> = Mutex::new(None);
 static WATCHING: AtomicBool = AtomicBool::new(false);
+static SAVING_POWER: AtomicBool = AtomicBool::new(false);
+
+/// The persistent pet webview also observes battery and hardware changes.
+#[tauri::command]
+pub fn power_saver_changed(window: tauri::Window, active: bool) {
+    if window.label() == crate::pet_window::PET_LABEL {
+        SAVING_POWER.store(active, Ordering::Relaxed);
+    }
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -263,10 +274,15 @@ pub fn prune(alive: &[isize]) {
 
 fn remember(frame: Frame) {
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    insert_snapshot(&mut cache, frame, CACHE_BYTES);
+}
+
+fn insert_snapshot(cache: &mut Vec<Frame>, frame: Frame, limit: usize) {
     cache.retain(|f| f.hwnd != frame.hwnd);
     cache.push(frame);
-    if cache.len() > MAX_CACHED {
-        cache.remove(0);
+    let mut bytes: usize = cache.iter().map(|f| f.pixels.len()).sum();
+    while cache.len() > MAX_CACHED || bytes > limit {
+        bytes -= cache.remove(0).pixels.len();
     }
 }
 
@@ -314,9 +330,6 @@ pub fn watch(app: &AppHandle<Wry>) {
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
-    // Build the overlay now: a cold webview on the first minimise misses the
-    // play event and flashes before its first paint.
-    let _ = ensure(app);
     let app = app.clone();
     let _ = std::thread::Builder::new().name("cloudy-genie-watch".into()).spawn(move || {
         let mut was_down = true;
@@ -325,7 +338,20 @@ pub fn watch(app: &AppHandle<Wry>) {
         loop {
             if checked.is_none_or(|c| c.elapsed() >= Duration::from_secs(1)) {
                 checked = Some(Instant::now());
-                on = super::enabled() && crate::settings::get(&app, "dock.genie") != "0" && platform::animations_on();
+                let enabled = super::enabled() && !SAVING_POWER.load(Ordering::Relaxed)
+                    && crate::settings::get(&app, "dock.genie") != "0" && platform::animations_on();
+                if enabled && !on {
+                    // Warm before the first minimise so its play event isn't lost.
+                    on = ensure(&app).is_ok();
+                } else if !enabled && on && CURRENT.lock().is_ok_and(|p| p.is_none()) {
+                    if let Some(w) = app.get_webview_window(LABEL) {
+                        let _ = w.destroy();
+                    }
+                    if let Ok(mut cache) = CACHE.lock() {
+                        cache.clear();
+                    }
+                    on = false;
+                }
             }
             if !on {
                 was_down = true;
@@ -433,7 +459,7 @@ mod platform {
 
     const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
     /// Largest side we keep; bigger windows are animated from a scaled image.
-    const MAX_SIDE: i32 = 2560;
+    const MAX_SIDE: i32 = 2048;
 
     /// `WM_NCHITTEST` answer for the minimise button.
     const HTMINBUTTON: usize = 8;
@@ -512,7 +538,7 @@ mod platform {
                 fr = wr;
             }
             let (ww, wh) = (wr.right - wr.left, wr.bottom - wr.top);
-            if ww <= 0 || wh <= 0 || ww > 8192 || wh > 8192 {
+            if ww <= 0 || wh <= 0 || ww > 8192 || wh > 8192 || ww * wh > 16 * 1024 * 1024 {
                 return None;
             }
             let screen = GetDC(None);
@@ -630,5 +656,30 @@ mod platform {
     }
     pub fn min_button_at(_: i32, _: i32) -> Option<isize> {
         None
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    fn frame(hwnd: isize, bytes: usize) -> Frame {
+        Frame { hwnd, width: 1, height: 1, pixels: vec![0; bytes], rect: [0; 4] }
+    }
+
+    #[test]
+    fn snapshots_are_bounded_by_bytes_and_count_and_replace_old_frames() {
+        let mut cache = Vec::new();
+        insert_snapshot(&mut cache, frame(1, 8), 10);
+        insert_snapshot(&mut cache, frame(2, 6), 10);
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache[0].hwnd, 2);
+        insert_snapshot(&mut cache, frame(2, 2), 10);
+        assert_eq!(cache.len(), 1);
+        for i in 3..20 {
+            insert_snapshot(&mut cache, frame(i, 1), 10);
+        }
+        assert_eq!(cache.len(), MAX_CACHED);
+        assert_eq!(cache.last().unwrap().hwnd, 19);
     }
 }

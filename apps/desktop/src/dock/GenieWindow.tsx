@@ -130,6 +130,10 @@ export function GenieWindow() {
     };
 
     const clear = () => {
+      // Release the monitor-sized drawing buffer and snapshot between plays.
+      canvas.width = canvas.height = 1;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     };
@@ -182,7 +186,7 @@ export function GenieWindow() {
           if (!ev.restore) clear();
           void invoke("genie_done", { seq: ev.seq }).finally(() => {
             // Restore keeps the last frame until the real window covers it.
-            window.setTimeout(clear, ev.restore ? 120 : 0);
+            window.setTimeout(() => { if (playing === ev.seq) clear(); }, ev.restore ? 120 : 0);
           });
         }
       };

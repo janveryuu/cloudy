@@ -65,11 +65,6 @@ static ANCHOR: std::sync::Mutex<(i32, i32)> = std::sync::Mutex::new((0, 0));
 /// The last open request: a menu page that starts after it was sent picks it up here.
 static PENDING: std::sync::Mutex<Option<OpenPayload>> = std::sync::Mutex::new(None);
 
-/// Build the menu window ahead of time, so the first click opens it at once.
-pub fn prewarm(app: &AppHandle<Wry>) {
-    let _ = ensure_window(app);
-}
-
 fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
     if let Some(w) = app.get_webview_window(LABEL) {
         return Ok(w);

@@ -42,13 +42,18 @@ mod platform {
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, COLORONCOLOR, DIB_RGB_COLORS, HGDIOBJ, SRCCOPY,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindowVisible, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
 
     pub fn capture(hwnd: isize) -> Option<Vec<u8>> {
         // SAFETY: GDI objects are created and released in this scope; the DIB
         // bits are only read while the bitmap is alive.
         unsafe {
             let h = HWND(hwnd as *mut _);
+            // Native visibility can change before the webview receives its
+            // visibility event. An empty frame means wait, not capture failure.
+            if !IsWindowVisible(h).as_bool() {
+                return Some(Vec::new());
+            }
             // Idempotent; without it the capture would contain the dock itself.
             SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE).ok()?;
             let mut r = RECT::default();

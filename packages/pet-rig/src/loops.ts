@@ -21,7 +21,8 @@ export interface FrameBudget {
 export const BUDGETS = {
   // 16 ms caps direct interaction at 60 fps: on a 144-240 Hz screen "every frame" costs 2-4x for no visible gain.
   smooth: { activeMs: 16, workMs: 33, calmMs: 50, sleepMs: 100 },
-  saver: { activeMs: 33, workMs: 66, calmMs: 100, sleepMs: 250 },
+  auto: { activeMs: 16, workMs: 50, calmMs: 100, sleepMs: 200 },
+  saver: { activeMs: 33, workMs: 83, calmMs: 160, sleepMs: 250 },
 } satisfies Record<string, FrameBudget>;
 
 let paused = false;

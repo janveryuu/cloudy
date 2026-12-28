@@ -1,5 +1,5 @@
-import { useCallback, useEffect } from "react";
-import { useSettings } from "./settings";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { readSettings, subscribeSettings } from "./settings";
 import { fil } from "./locales/fil";
 import { es } from "./locales/es";
 import { fr } from "./locales/fr";
@@ -312,8 +312,8 @@ export function translate(lang: Lang, key: StringKey, vars?: Record<string, stri
 
 /** The user's language (follows the setting live). */
 export function useLang(): Lang {
-  const [settings] = useSettings();
-  return resolveLang(settings.lang);
+  const read = () => resolveLang(readSettings().values.lang);
+  return useSyncExternalStore(subscribeSettings, read, read);
 }
 
 /** `t("key", { n: 3 })` in the user's language; follows the setting live. */

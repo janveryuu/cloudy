@@ -81,21 +81,32 @@ export const PetCanvas = memo(function PetCanvas({ engine, paused = false, size 
 
     let raf = 0;
     let timer = 0;
+    let unsubscribe: (() => void) | undefined;
     if (!stopped) {
       let last = performance.now();
       let lastDraw = 0;
+      let input = false;
       const frame = (now: number) => {
+        timer = 0;
         const { scene: s } = live.current;
         engine.setFriend(friendFor(s));
         if (s.reaction !== shown) {
           shown = s.reaction;
           if (shown && slotOf(shown.id) === "friend") engine.friendShow();
         }
-        pose = engine.tick(Math.min(0.1, Math.max(0, now - last) / 1000));
+        // A slower idle cadence must not slow simulation time. Small steps
+        // keep the springs stable after a long sleep or a delayed frame.
+        let elapsed = Math.min(0.3, Math.max(0, now - last) / 1000);
+        while (elapsed > 0.05) {
+          engine.tick(0.05);
+          elapsed -= 0.05;
+        }
+        pose = engine.tick(elapsed);
         last = now;
         // A resting pet looks the same at a lower rate; a key strike draws at once.
         const gap = gapFor(pose, frameBudget(), !!pose.friend || !!s.equipped?.some((id) => slotOf(id) === "aura"));
-        if (engine.takeUrgent() || now - lastDraw >= gap) {
+        if (engine.takeUrgent() || input || now - lastDraw >= gap) {
+          input = false;
           lastDraw = now;
           draw();
         }
@@ -103,9 +114,18 @@ export const PetCanvas = memo(function PetCanvas({ engine, paused = false, size 
         if (wait >= 30) timer = window.setTimeout(() => (raf = requestAnimationFrame(frame)), wait - 10);
         else raf = requestAnimationFrame(frame);
       };
+      unsubscribe = engine.onInput(() => {
+        input = true;
+        if (!timer) return;
+        window.clearTimeout(timer);
+        timer = 0;
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(frame);
+      });
       raf = requestAnimationFrame(frame);
     }
     return () => {
+      unsubscribe?.();
       cancelAnimationFrame(raf);
       window.clearTimeout(timer);
       offImages();

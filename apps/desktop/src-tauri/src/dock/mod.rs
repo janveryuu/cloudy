@@ -79,21 +79,11 @@ pub fn apply_capture_policy_all(app: &AppHandle<Wry>) {
     }
 }
 
-/// WebView2 flags for dock windows: Cloudy's usual lean flags, but with the
-/// GPU on, because liquid glass is drawn with WebGL.
-pub fn dock_browser_args() -> String {
-    crate::windows::BROWSER_ARGS.split_whitespace().filter(|a| *a != "--disable-gpu").collect::<Vec<_>>().join(" ")
-}
-
-/// Builder for dock-family windows (docks, launcher, mini player).
-///
-/// Every webview sharing a WebView2 profile must use identical flags, and the
-/// rest of Cloudy runs with `--disable-gpu`. So dock windows get their own
-/// profile folder: one extra browser process, shared by all dock windows.
+/// All windows use the same flags and WebView2 data directory.
 pub fn dock_webview<'a>(app: &'a AppHandle<Wry>, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, Wry, AppHandle<Wry>> {
-    let mut b = WebviewWindowBuilder::new(app, label, url).additional_browser_args(&dock_browser_args());
-    if let Ok(dir) = app.path().app_local_data_dir() {
-        b = b.data_directory(dir.join("EBWebView-dock"));
+    let mut b = WebviewWindowBuilder::new(app, label, url).additional_browser_args(crate::windows::BROWSER_ARGS);
+    if let Ok(dir) = crate::windows::shared_profile(app) {
+        b = b.data_directory(dir);
     }
     b
 }
@@ -145,7 +135,6 @@ fn enable(app: &AppHandle<Wry>) {
     winkey::start(app.clone());
     refresh_winkey(app);
     genie::watch(app);
-    popover::prewarm(app);
     tray::start(app);
     repark_pet(app);
 }
@@ -399,7 +388,7 @@ fn watch_fullscreen(hwnd: isize) {
 mod tests {
     #[test]
     fn dock_keeps_lean_flags_but_enables_the_gpu() {
-        let args = super::dock_browser_args();
+        let args = crate::windows::BROWSER_ARGS;
         assert!(!args.contains("--disable-gpu"));
         assert!(args.contains("--renderer-process-limit=2"));
     }

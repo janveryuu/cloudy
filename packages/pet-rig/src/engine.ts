@@ -155,6 +155,13 @@ export class PetEngine {
   private nextAgentKey = 0;
   private agentRun = 0;
   private urgent = false;
+  private inputListeners = new Set<() => void>();
+
+  /** Interrupt a sleeping frame timer without polling at the display rate. */
+  onInput(listener: () => void): () => void {
+    this.inputListeners.add(listener);
+    return () => this.inputListeners.delete(listener);
+  }
 
   private nextBlinkAt = 2.5;
   private blinkUntil = 0;
@@ -813,6 +820,7 @@ export class PetEngine {
 
   private touch(): void {
     this.lastActivity = this.time;
+    this.inputListeners.forEach((wake) => wake());
   }
 
   private celebrate(): void {
