@@ -1,19 +1,15 @@
 import { THEME_FADE_MS } from "../../dock/bulge";
 import { hexToRgb, themeVars, type DockTheme } from "../../dock/themes";
-import { epoch, host, rgba, NativePath } from "../canvas";
+import { host, rgba, NativePath, type NativeContext } from "../canvas";
 import { iconPath, type IconName } from "../icons";
-import { Brush } from "../island/pen";
-import { bezier } from "../motion";
+import { Brush, type Memory, type Spot } from "../island/pen";
+import { COLOR_MS, EASE, type Tweens } from "./tween";
 
 /** The dock's colours, fading from one theme into the next, and a pen that writes in Windows' font. */
 
 type Rgba = [number, number, number, number];
 const TOKENS = { well: "--d-well", hover: "--d-hover", text: "--d-text", muted: "--d-muted", divider: "--d-divider", popover: "--d-popover", popoverText: "--d-popover-text" } as const;
 export type Token = keyof typeof TOKENS;
-
-/** dock.css: every colour changes at this pace. */
-export const COLOR_MS = 280;
-export const EASE = bezier(0.22, 1, 0.36, 1);
 
 const text = ([r, g, b, a]: Rgba) => `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${+a.toFixed(3)})`;
 
@@ -110,10 +106,72 @@ export function wide(s: string, size: number, weight: number): number {
   return w;
 }
 
-const bars = new Map<string, NativePath>();
-let barsAt = -1;
+/** One thing on the bar that takes the mouse. */
+export interface Zone extends Spot {
+  /** Right-click; without it nothing happens there. */
+  menu?: () => void;
+  middle?: () => void;
+  wheel?: (up: boolean) => void;
+  /** Shown when the cursor rests on it. */
+  hint?: string;
+}
 
 export class Quill extends Brush {
+  constructor(
+    ctx: NativeContext,
+    scale: number,
+    now: number,
+    memory: Memory,
+    over: string | null,
+    down: boolean,
+    readonly inks: Inks,
+    private readonly tweens: Tweens,
+    /** Right to left. */
+    readonly mirrored: boolean,
+  ) {
+    super(ctx, scale, now, memory, over, down);
+  }
+
+  /** A number that glides to `to`, as a CSS transition of `ms` does. */
+  glide(id: string, to: number, ms: number): number {
+    if (this.calm) return to;
+    const v = this.tweens.go(id, to, this.now, ms);
+    if (v !== to) this.again(0);
+    return v;
+  }
+
+  /** Where something `w` wide goes that sits `o` from the start of a room. */
+  put(room: { x: number; w: number }, o: number, w: number): number {
+    return this.mirrored ? room.x + room.w - o - w : room.x + o;
+  }
+
+  zone(z: Zone): { over: boolean; down: boolean } {
+    return this.spot(z);
+  }
+
+  /** A rounded button that dims a little under the cursor and gives when pressed. */
+  well(z: Zone, r: number, draw: () => void, dim = 0.03): void {
+    const { over, down } = this.zone(z);
+    const [cx, cy] = [z.x + z.w / 2, z.y + z.h / 2];
+    this.at(cx, cy, 1 - 0.03 * this.glide(`press:${z.id}`, down ? 1 : 0, 150), 1, () => {
+      this.box(z.x, z.y, z.w, z.h, r, this.inks.now.well);
+      draw();
+      const k = this.glide(`dim:${z.id}`, over ? 1 : 0, 150);
+      if (k > 0) this.box(z.x, z.y, z.w, z.h, r, `rgba(0,0,0,${(dim * k).toFixed(4)})`);
+    });
+  }
+
+  /** A button without a body: only a wash under the cursor. */
+  bare(z: Zone, r: number, draw: () => void): void {
+    this.wash(z.id, this.zone(z).over, z, r);
+    draw();
+  }
+
+  wash(id: string, over: boolean, z: { x: number; y: number; w: number; h: number }, r: number): void {
+    const k = this.glide(`wash:${id}`, over ? 1 : 0, COLOR_MS);
+    if (k > 0) this.box(z.x, z.y, z.w, z.h, r, this.inks.part("hover", k));
+  }
+
   override width(s: string, size: number, weight: number): number {
     return wide(s, size, weight);
   }
@@ -147,17 +205,8 @@ export class Quill extends Brush {
     g.addColorStop(0.5, light);
     g.addColorStop(1, base);
     c.fillStyle = g;
-    if (barsAt !== epoch) {
-      bars.clear();
-      barsAt = epoch;
-    }
-    const key = `${x}/${y}/${w}/${h}/${r}`;
-    let p = bars.get(key);
-    if (!p) {
-      p = new NativePath();
-      p.roundRect(x, y, w, h, r);
-      if (bars.size < 40) bars.set(key, p);
-    }
+    const p = new NativePath();
+    p.roundRect(x, y, w, h, r);
     c.fill(p);
   }
 }

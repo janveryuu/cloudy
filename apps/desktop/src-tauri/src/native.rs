@@ -222,6 +222,10 @@ struct App {
 
 impl Host for App {
     fn asset(&mut self, path: &str) -> Option<Vec<u8>> {
+        // The user's own picture for the Start button.
+        if let Some(name) = path.strip_prefix("@start-image/") {
+            return crate::dock::start::read(&self.app, name).ok();
+        }
         self.app.asset_resolver().get_for_scheme(path.trim_start_matches('/').to_owned(), false).map(|a| a.bytes)
     }
 

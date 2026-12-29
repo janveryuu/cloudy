@@ -185,12 +185,15 @@ pub async fn dock_pick_start_image(app: AppHandle) -> Result<Option<String>, Str
 // Async: a screen read or image decode must not hold up the UI thread.
 #[tauri::command(async)]
 pub fn dock_start_image(app: AppHandle) -> Result<Response, String> {
-    let name = crate::settings::get(&app, "dock.startImage");
-    if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
+    read(&app, &crate::settings::get(&app, "dock.startImage")).map(Response::new)
+}
+
+/// The stored picture with this file name.
+pub fn read(app: &AppHandle, name: &str) -> Result<Vec<u8>, String> {
+    if name.is_empty() || name.contains(['/', '\\', ':']) || name.contains("..") {
         return Err("No start image.".into());
     }
-    let bytes = std::fs::read(folder(&app)?.join(name)).map_err(|_| "The start image is missing.")?;
-    Ok(Response::new(bytes))
+    std::fs::read(folder(app)?.join(name)).map_err(|_| "The start image is missing.".into())
 }
 
 #[cfg(test)]

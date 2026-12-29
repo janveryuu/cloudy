@@ -1,4 +1,16 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+import { WORDS } from "./src/native/dock/words";
+
+/** Leaves only the texts these scenes show in the bundle: all languages together weigh a lot. */
+const fewWords: Plugin = {
+  name: "few-words",
+  enforce: "pre",
+  transform(code, id) {
+    if (!/[\\/]lib[\\/](strings|locales[\\/]\w+)\.ts$/.test(id)) return null;
+    const keep = new Set<string>(WORDS);
+    return { code: code.replace(/^ {2}"?([\w.]+)"?: "(?:[^"\\]|\\.)*",\n/gm, (line, key: string) => (keep.has(key) ? line : "")), map: null };
+  },
+};
 
 /**
  * The scenes that run without a browser (src/native), as one file for the
@@ -13,6 +25,7 @@ export default defineConfig(({ mode }) => {
     clearScreen: false,
     define: { "process.env.NODE_ENV": '"production"' },
     publicDir: false,
+    plugins: [fewWords],
     build: {
       target: "es2020",
       outDir: shots ? "../../dist/bench/shots" : "dist",

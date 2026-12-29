@@ -1,6 +1,7 @@
 import "./install";
 import { host, tidyStrings } from "./canvas";
 import { dispatch } from "./core";
+import { DockStage } from "./dock";
 import { IslandStage } from "./island";
 import { PetStage } from "./pet";
 import { runTimers } from "./timers";
@@ -9,6 +10,7 @@ import { runTimers } from "./timers";
 
 const pet = new PetStage();
 const island = new IslandStage();
+const docks = new DockStage();
 
 Object.assign(globalThis, {
   __event: dispatch,
@@ -16,7 +18,7 @@ Object.assign(globalThis, {
   __frame: () => {
     const timers = runTimers();
     tidyStrings();
-    const waits = [timers, pet.frame(host().now()), island.frame(host().now())].filter((w) => w >= 0);
+    const waits = [timers, pet.frame(host().now()), island.frame(host().now()), docks.frame(host().now())].filter((w) => w >= 0);
     return waits.length ? Math.min(...waits) : -1;
   },
 });

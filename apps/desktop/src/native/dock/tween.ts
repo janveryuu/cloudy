@@ -1,4 +1,8 @@
-import { EASE } from "./ink";
+import { bezier } from "../motion";
+
+/** dock.css: every colour changes at this pace, and most things move along this curve. */
+export const COLOR_MS = 280;
+export const EASE = bezier(0.22, 1, 0.36, 1);
 
 /** Numbers that glide to where they are told, as CSS transitions do. */
 export class Tweens {
@@ -15,17 +19,8 @@ export class Tweens {
   read(id: string, now: number): number {
     const t = this.all.get(id);
     if (!t) return 0;
-    const k = t.ms > 0 ? EASE((now - t.at) / t.ms) : 1;
-    return t.from + (t.to - t.from) * k;
-  }
-
-  /** Something is still on its way. */
-  busy(now: number): boolean {
-    for (const t of this.all.values()) if (now - t.at < t.ms) return true;
-    return false;
-  }
-
-  forget(id: string): void {
-    this.all.delete(id);
+    const k = (now - t.at) / t.ms;
+    if (!(k < 1)) return t.to;
+    return t.from + (t.to - t.from) * EASE(k);
   }
 }
