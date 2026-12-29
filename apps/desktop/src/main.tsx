@@ -23,7 +23,6 @@ const DockWindow = lazy(() => import("./dock/DockWindow").then((m) => ({ default
 const LauncherWindow = lazy(() => import("./dock/LauncherWindow").then((m) => ({ default: m.LauncherWindow })));
 const DockMenuWindow = lazy(() => import("./dock/DockMenuWindow").then((m) => ({ default: m.DockMenuWindow })));
 const MiniPlayerWindow = lazy(() => import("./dock/MiniPlayerWindow").then((m) => ({ default: m.MiniPlayerWindow })));
-const GenieWindow = lazy(() => import("./dock/GenieWindow").then((m) => ({ default: m.GenieWindow })));
 const WeatherLab = lazy(() => import("./windows/WeatherLab").then((m) => ({ default: m.WeatherLab })));
 
 /**
@@ -64,8 +63,6 @@ function App() {
       return <DockMenuWindow />;
     case "miniplayer":
       return <MiniPlayerWindow />;
-    case "genie":
-      return <GenieWindow />;
     case "wxlab":
       return import.meta.env.DEV ? <WeatherLab /> : null;
     default:

@@ -235,9 +235,6 @@ pub fn run() {
             dock::quick::dock_radio_set,
             dock::quick::dock_power,
             dock::genie::power_saver_changed,
-            dock::genie::genie_ready,
-            dock::genie::genie_done,
-            dock::genie::genie_frame,
             dock::genie::dock_icon_rects,
             dock::tray::dock_tray_icons,
             dock::tray::dock_tray_click

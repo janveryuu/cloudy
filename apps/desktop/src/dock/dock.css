@@ -3,8 +3,7 @@
 html[data-window="dock"] body,
 html[data-window="launcher"] body,
 html[data-window="dockmenu"] body,
-html[data-window="miniplayer"] body,
-html[data-window="genie"] body {
+html[data-window="miniplayer"] body {
   background: transparent;
   overflow: hidden;
 }

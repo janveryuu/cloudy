@@ -14,4 +14,5 @@ pub mod sound;
 pub mod surface;
 
 pub mod color;
+pub mod genie;
 pub mod liquid;

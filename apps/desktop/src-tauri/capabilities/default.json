@@ -13,7 +13,6 @@
     "dock-*",
     "launcher",
     "miniplayer",
-    "genie",
     "dockmenu"
   ],
   "permissions": [

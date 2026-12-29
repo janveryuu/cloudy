@@ -61,6 +61,15 @@ impl Bitmap {
             std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize).to_vec()
         }
     }
+
+    /// The same, to draw into: 0xAARRGGBB.
+    pub fn pixels_mut(&mut self) -> &mut [u32] {
+        // SAFETY: as above; bitmaps are aligned to four bytes, and `self` is borrowed for as long.
+        unsafe {
+            let _ = GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits.cast(), (self.w * self.h) as usize)
+        }
+    }
 }
 
 impl Drop for Bitmap {
