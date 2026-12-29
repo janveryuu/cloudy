@@ -404,11 +404,11 @@ mod tests {
 
     #[test]
     fn lang_ids_match_the_ui() {
-        let ui = include_str!("../../src/lib/i18n.ts");
+        let ui = include_str!("../../src/lib/strings.ts");
         let start = ui.find("export const LANG_IDS = [").expect("LANG_IDS list");
         let list = &ui[start..start + ui[start..].find("] as const").expect("end of LANG_IDS")];
         let ids: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
-        assert_eq!(ids, super::LANG_IDS[1..].to_vec(), "i18n.ts LANG_IDS and settings.rs disagree");
+        assert_eq!(ids, super::LANG_IDS[1..].to_vec(), "strings.ts LANG_IDS and settings.rs disagree");
     }
 
     #[test]
