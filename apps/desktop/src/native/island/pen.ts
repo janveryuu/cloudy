@@ -79,7 +79,8 @@ const shapes = {
   },
 };
 
-export class Pen {
+/** Shapes and movement, in no colours of its own. */
+export class Brush {
   /** Milliseconds until this view changes on its own. */
   wait = Infinity;
   /** Nothing moves on its own: reduced motion. */
@@ -88,15 +89,11 @@ export class Pen {
   constructor(
     readonly ctx: NativeContext,
     readonly scale: number,
-    readonly skin: IslandSkin,
     readonly now: number,
     readonly memory: Memory,
     /** The spot under the cursor, and whether it is pressed. */
     readonly over: string | null,
     readonly down: boolean,
-    /** Where the view's corner is in the window. */
-    readonly x: number,
-    readonly y: number,
   ) {}
 
   // ----------------------------------------------------------- movement
@@ -133,12 +130,6 @@ export class Pen {
   changed(id: string, now: string): { was: string | null; ms: number } {
     const v = this.memory.value(id, now, this.now);
     return { was: v.was, ms: this.calm ? Infinity : this.now - v.at };
-  }
-
-  // ------------------------------------------------------------ colours
-
-  fg(alpha: number): string {
-    return mixed(this.skin.text, alpha);
   }
 
   // ------------------------------------------------------------- shapes
@@ -228,5 +219,27 @@ export class Pen {
     this.memory.spots.push(s);
     const over = this.over === s.id;
     return { over, down: over && this.down };
+  }
+}
+
+/** In the island's colours. */
+export class Pen extends Brush {
+  constructor(
+    ctx: NativeContext,
+    scale: number,
+    readonly skin: IslandSkin,
+    now: number,
+    memory: Memory,
+    over: string | null,
+    down: boolean,
+    /** Where the view's corner is in the window. */
+    readonly x: number,
+    readonly y: number,
+  ) {
+    super(ctx, scale, now, memory, over, down);
+  }
+
+  fg(alpha: number): string {
+    return mixed(this.skin.text, alpha);
   }
 }

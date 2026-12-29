@@ -38,6 +38,17 @@ import { __iconData as watch } from "lucide-react/icons/watch";
 import { __iconData as wifi } from "lucide-react/icons/wifi";
 import { __iconData as wifiOff } from "lucide-react/icons/wifi-off";
 import { __iconData as x } from "lucide-react/icons/x";
+import { __iconData as cable } from "lucide-react/icons/cable";
+import { __iconData as chevronUp } from "lucide-react/icons/chevron-up";
+import { __iconData as cpu } from "lucide-react/icons/cpu";
+import { __iconData as gpu } from "lucide-react/icons/gpu";
+import { __iconData as memory } from "lucide-react/icons/memory-stick";
+import { __iconData as pause } from "lucide-react/icons/pause";
+import { __iconData as play } from "lucide-react/icons/play";
+import { __iconData as search } from "lucide-react/icons/search";
+import { __iconData as skipBack } from "lucide-react/icons/skip-back";
+import { __iconData as skipForward } from "lucide-react/icons/skip-forward";
+import { __iconData as volume } from "lucide-react/icons/volume";
 import type { Page } from "../island/sizes";
 import { NativePath } from "./canvas";
 
@@ -47,6 +58,7 @@ const ICONS = {
   batteryCharging, batteryFull, batteryLow, batteryMedium, bell, bluetooth, bot, calendar, camera, check, clipboard, clock, cloudSun, copy, download, externalLink,
   folderOpen, gamepad, headphones, inbox, keyboard, mic, mouse, music, music2, settings, smartphone, speaker, sliders, stickyNote, sun, timer, toggleRight, volume1,
   volume2, volumeX, watch, wifi, wifiOff, x,
+  cable, chevronUp, cpu, gpu, memory, pause, play, search, skipBack, skipForward, volume,
 };
 export type IconName = keyof typeof ICONS;
 

@@ -132,6 +132,34 @@ impl<R: Runtime> Companion<R> {
         }
     }
 
+    pub fn label(&self) -> &str {
+        match self {
+            #[cfg(windows)]
+            Companion::Native(h) => &h.label,
+            Companion::Page(w) => w.label(),
+        }
+    }
+
+    /// Physical pixels per window unit.
+    pub fn scale(&self) -> Option<f64> {
+        match self {
+            #[cfg(windows)]
+            Companion::Native(h) => native::of(h.hwnd).map(|g| g.scale),
+            Companion::Page(w) => w.scale_factor().ok(),
+        }
+    }
+
+    pub fn hwnd(&self) -> Option<isize> {
+        match self {
+            #[cfg(windows)]
+            Companion::Native(h) => Some(h.hwnd),
+            #[cfg(windows)]
+            Companion::Page(w) => w.hwnd().ok().map(|h| h.0 as isize),
+            #[cfg(not(windows))]
+            Companion::Page(_) => None,
+        }
+    }
+
     pub fn is_visible(&self) -> bool {
         match self {
             #[cfg(windows)]
@@ -193,6 +221,18 @@ impl<R: Runtime> Companion<R> {
             Companion::Page(_) => self.send("overlay://cursor", e),
         }
     }
+}
+
+/// Width and height of a window in pixels, while it exists.
+#[cfg(windows)]
+pub fn window_size(hwnd: isize) -> Option<(i32, i32)> {
+    native::window_rect(hwnd).map(|(_, _, w, h)| (w as i32, h as i32))
+}
+
+/// Top-left corner of a window on screen, in pixels.
+#[cfg(windows)]
+pub fn window_corner(hwnd: isize) -> Option<(i32, i32)> {
+    native::window_rect(hwnd).map(|(x, y, ..)| (x, y))
 }
 
 /// Place the pet just above the taskbar, near the right edge of the primary monitor.

@@ -35,8 +35,8 @@ export function fakeHost(answers: Record<string, unknown>, asked: Record<string,
     /** Text drawn into one layer: which numbers name it, in drawing order. */
     text(surface: number, slot: number): string[] {
       const ops = layers.get(`${surface}/${slot}`) ?? [];
-      // 17: a line of text. Its number follows the paint (kind 0, colour).
-      return ops.flatMap((n, i) => (n === 17 && ops[i + 1] === 0 && lines.has(ops[i + 3]!) ? [lines.get(ops[i + 3]!)!] : []));
+      // 17: a line of text; 20: one in Windows' font. Its number follows the paint (kind 0, colour).
+      return ops.flatMap((n, i) => ((n === 17 || n === 20) && ops[i + 1] === 0 && lines.has(ops[i + 3]!) ? [lines.get(ops[i + 3]!)!] : []));
     },
     end: () => {
       vi.useRealTimers();
@@ -50,6 +50,9 @@ export function fakeHost(answers: Record<string, unknown>, asked: Record<string,
     forget: () => lines.clear(),
     image: () => [1, 64, 64],
     release: () => undefined,
+    soft: () => [2, 64, 64],
+    frames: () => [3, 48, 48, 80, 4, 48, 48, 80],
+    drop: () => undefined,
     live: () => -1,
     tint: () => [200, 100, 50],
     pixels: () => 1,

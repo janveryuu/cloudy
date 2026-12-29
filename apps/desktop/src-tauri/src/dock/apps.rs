@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime, Wry};
 
+use crate::pet_window::Companion;
 use crate::store::Store;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -339,19 +340,23 @@ pub fn dock_apps() -> Vec<DockApp> {
 // Async: building a webview inside a sync (main-thread) command deadlocks WebView2.
 #[tauri::command(async)]
 pub fn dock_app_click(window: tauri::WebviewWindow, id: String, icon: Option<[f64; 4]>, genie: Option<bool>) -> Result<(), String> {
+    let app = window.app_handle().clone();
+    app_click(&Companion::Page(window), &app, &id, icon, genie.unwrap_or(false))
+}
+
+/// The same for a dock drawn either way.
+pub fn app_click(window: &Companion<Wry>, handle: &AppHandle<Wry>, id: &str, icon: Option<[f64; 4]>, genie: bool) -> Result<(), String> {
     let app = LIST.lock().ok().and_then(|l| l.iter().find(|a| a.id == id).cloned()).ok_or("That app is no longer on the dock.")?;
     if app.windows.is_empty() {
-        let target = TARGETS.lock().ok().and_then(|t| t.as_ref().and_then(|m| m.get(&id).cloned())).ok_or("Nothing to open.")?;
+        let target = TARGETS.lock().ok().and_then(|t| t.as_ref().and_then(|m| m.get(id).cloned())).ok_or("Nothing to open.")?;
         return platform::launch(&target);
     }
-    let handle = window.app_handle().clone();
-    let target = icon.filter(|_| genie.unwrap_or(false)).and_then(|r| {
-        let p = window.outer_position().ok()?;
-        let s = window.scale_factor().ok()?;
-        Some(crate::dock::genie::Target { x: p.x as f64 + r[0] * s, y: p.y as f64 + r[1] * s, w: r[2] * s, h: r[3] * s })
+    let target = icon.filter(|_| genie).and_then(|r| {
+        let ((left, top, ..), s) = window.rect().zip(window.scale())?;
+        Some(crate::dock::genie::Target { x: left as f64 + r[0] * s, y: top as f64 + r[1] * s, w: r[2] * s, h: r[3] * s })
     });
     let bring = |h: isize, minimized: bool| {
-        let animated = minimized && target.is_some_and(|t| crate::dock::genie::restore(&handle, h, t));
+        let animated = minimized && target.is_some_and(|t| crate::dock::genie::restore(handle, h, t));
         if !animated {
             platform::activate(h);
         }
@@ -361,7 +366,7 @@ pub fn dock_app_click(window: tauri::WebviewWindow, id: String, icon: Option<[f6
     match hwnds.iter().position(|h| *h == fg) {
         // Focused and alone: minimise. Focused among several: cycle to the next.
         Some(i) if hwnds.len() == 1 && !app.windows[i].minimized => {
-            let animated = target.is_some_and(|t| crate::dock::genie::minimize(&handle, hwnds[i], t));
+            let animated = target.is_some_and(|t| crate::dock::genie::minimize(handle, hwnds[i], t));
             if !animated {
                 platform::minimize(hwnds[i]);
             }

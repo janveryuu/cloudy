@@ -52,8 +52,8 @@ interface Item {
   v: number;
 }
 
-const STIFF = 340;
-const DAMP = 31;
+export const STIFF = 340;
+export const DAMP = 31;
 
 export class Magnifier {
   private items: Item[] = [];

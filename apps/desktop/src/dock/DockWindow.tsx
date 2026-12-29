@@ -11,9 +11,10 @@ import { useSettings } from "../lib/settings";
 import { useT } from "../lib/i18n";
 import { useMedia } from "../lib/media";
 import { isTauri } from "../lib/agents";
-import { dockTheme, glassVariant, hexToRgb, themeVars, type DockTheme } from "./themes";
+import { dockTheme, glassVariant, hexToRgb, themeVars, withAmbience, COLORFUL } from "./themes";
 import { wallMapping, type ShapeState } from "./LiquidShape";
-import { BUMP_LIFT, DockEngine } from "./engine";
+import { BUMP_LIFT } from "./bulge";
+import { DockEngine } from "./engine";
 import { useDockApps, useDockStats, useNetGlyph, useOverlayCursor, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
 import { AppIcon } from "./AppIcon";
 import { ICON as MAG_ICON, LIFT as MAG_LIFT, Magnifier, PEAK, BAR_PEAK, readLevel } from "./magnify";
@@ -30,29 +31,6 @@ const HIDE_SHIFT = BAR_H + BOTTOM_GAP + 24;
 const HIDE_DELAY_MS = 600;
 /** How far the music pill must be dragged before it detaches (CSS px). */
 const DETACH_PX = 8;
-
-/** Mix two #rrggbb colours (t = share of b). */
-function mixHex(a: string, b: [number, number, number], t: number): string {
-  const [r, g, bl] = hexToRgb(a).map((c) => c * 255);
-  const m = (x: number, y: number) => Math.round(x + (y - x) * t);
-  const hex = (n: number) => n.toString(16).padStart(2, "0");
-  return `#${hex(m(r!, b[0]))}${hex(m(g!, b[1]))}${hex(m(bl!, b[2]))}`;
-}
-
-/**
- * Music ambience: while something plays, the bar takes on a little of the
- * cover art's colour. Dark themes take a deeper share (white ink stays
- * legible); light themes a pastel one (dark ink stays legible).
- */
-function withAmbience(t: DockTheme, art: [number, number, number] | null): DockTheme {
-  if (!art || t.id === "glass") return t;
-  if (t.dark) {
-    const deep: [number, number, number] = [art[0] * 0.55, art[1] * 0.55, art[2] * 0.55];
-    return { ...t, fill: mixHex(t.fill, deep, 0.42), well: mixHex(t.well, deep, 0.42), hover: mixHex(t.hover, deep, 0.36) };
-  }
-  const pastel: [number, number, number] = [art[0] * 0.35 + 255 * 0.65, art[1] * 0.35 + 255 * 0.65, art[2] * 0.35 + 255 * 0.65];
-  return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
-}
 
 type MenuKind = "app" | "start" | "bar" | "tray" | "more" | "calendar" | "volume" | "stats" | "weather";
 
@@ -565,7 +543,7 @@ export function DockWindow() {
     [set, engine],
   );
 
-  const colorfulStats = theme.id === "oat" || theme.id === "porcelain" || theme.id === "obsidian" || theme.id === "glass";
+  const colorfulStats = COLORFUL.has(theme.id);
   const vars = { ...themeVars(theme), "--d-upright": uprightTransform(side) } as CSSProperties;
   // Tooltip: just beyond the bar's inner face, beside the icon.
   const tipLift = 14 + (bulgeOn ? BUMP_LIFT : 0) + (magnifyOn ? 26 : 0);

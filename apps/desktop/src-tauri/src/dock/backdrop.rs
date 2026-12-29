@@ -20,7 +20,7 @@ pub fn dock_backdrop(window: tauri::WebviewWindow) -> Result<Response, String> {
 /// Glass is off: go back to the user's own capture choice for the dock.
 #[tauri::command]
 pub fn dock_backdrop_stop(window: tauri::WebviewWindow) {
-    super::apply_capture_policy(&window);
+    super::apply_page_capture_policy(&window);
 }
 
 /// BGRA (top-down) → header + RGBA, opaque.
@@ -62,15 +62,12 @@ mod platform {
     }
 
     /// What is behind part of a window (left, top, width, height in its pixels),
-    /// `step` times smaller. BGRA rows, top to bottom.
+    /// `step` times smaller. BGRA rows, top to bottom. It may be hidden still.
     pub fn part(hwnd: isize, at: [i32; 4], step: i32) -> Option<(u32, u32, Vec<u8>)> {
         // SAFETY: GDI objects are created and released in this scope; the DIB
         // bits are only read while the bitmap is alive.
         unsafe {
             let h = HWND(hwnd as *mut _);
-            if !IsWindowVisible(h).as_bool() {
-                return None;
-            }
             // Idempotent; without it the capture would contain the dock itself.
             SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE).ok()?;
             let mut r = RECT::default();

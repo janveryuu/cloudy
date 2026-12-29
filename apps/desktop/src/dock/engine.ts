@@ -1,10 +1,7 @@
+import { BAR_RADIUS, BUMP_HALF_W, BUMP_LIFT, FOLLOW, RISE, THEME_FADE_MS, clampBump, overBar } from "./bulge";
 import { LiquidShape, type ShapeState, type WallMapping } from "./LiquidShape";
 import { hexToRgb, type DockTheme } from "./themes";
 import { Spring } from "./useDock";
-
-export const BUMP_HALF_W = 48;
-export const BUMP_LIFT = 9;
-const THEME_FADE_MS = 300;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -23,7 +20,7 @@ export class DockEngine {
     y0: 0,
     x1: 0,
     y1: 0,
-    radius: 24,
+    radius: BAR_RADIUS,
     bumpX: 0,
     bumpAmt: 0,
     bumpHalfW: BUMP_HALF_W,
@@ -34,8 +31,8 @@ export class DockEngine {
     shadow: 0.22,
   };
   private renderer: LiquidShape | null = null;
-  private x = new Spring(0, 420, 36);
-  private amt = new Spring(0, 260, 30);
+  private x = new Spring(0, FOLLOW.stiffness, FOLLOW.damping);
+  private amt = new Spring(0, RISE.stiffness, RISE.damping);
   private fade: { t0: number; from: Look; to: Look } | null = null;
   private raf = 0;
   private last = 0;
@@ -108,7 +105,7 @@ export class DockEngine {
     s.y0 = y0;
     s.x1 = x1;
     s.y1 = y1;
-    this.x.target = this.clampBump(this.x.target);
+    this.x.target = clampBump(this.x.target, s);
     this.draw();
     this.updateBulge();
   }
@@ -139,21 +136,14 @@ export class DockEngine {
     return this.amt.target > 0;
   }
 
-  /** Keep the bulge over the straight top edge so it never spills past the rounded ends. */
-  private clampBump(x: number): number {
-    const s = this.shape;
-    const inset = s.radius + BUMP_HALF_W * 0.9;
-    return s.x1 - s.x0 > inset * 2 ? Math.min(Math.max(x, s.x0 + inset), s.x1 - inset) : (s.x0 + s.x1) / 2;
-  }
-
   private updateBulge() {
     const s = this.shape;
     const c = this.cursor;
     const px = this.resizeX ?? c?.x ?? null;
-    const over = this.resizeX !== null || (!!c && c.x >= s.x0 - 6 && c.x <= s.x1 + 6 && c.y >= s.y0 - 22 && c.y <= s.y1 + 10);
+    const over = this.resizeX !== null || (!!c && overBar(c, s));
     const want = this.bulgeEnabled && over && !this.suppressed && s.x1 > s.x0;
     if (want && px !== null) {
-      const clamped = this.clampBump(px);
+      const clamped = clampBump(px, s);
       // Rising from flat: start under the cursor instead of sliding in.
       if (this.amt.value < 0.04) this.x.snap(clamped);
       this.x.target = clamped;

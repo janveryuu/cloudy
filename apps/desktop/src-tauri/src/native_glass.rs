@@ -1,68 +1,124 @@
-//! Live glass for the native island: what is on screen behind it, blurred.
+//! Glass for the native island and docks: what is on screen behind them.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
-
 use crate::native::Handle;
 
-/// Captured at a quarter of the size: the blur hides it, and reading it back stays cheap.
+/// The island: captured at a quarter of the size, as its blur hides that, and reading it back stays cheap.
 const STEP: i32 = 4;
 /// As the page's `blur(16px) saturate(1.8)`.
 const BLUR: f64 = 16.0;
 const SATURATE: f32 = 1.8;
+/// A dock bends what it shows instead of blurring it.
+const DOCK_STEP: i32 = 2;
 
 /// Width, height and straight RGBA of the latest look.
 type Look = (u32, u32, Vec<u8>);
-static LATEST: Mutex<Option<Look>> = Mutex::new(None);
-/// The last raw capture, to notice that nothing moved.
-static SEEN: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-static LOOKING: AtomicBool = AtomicBool::new(false);
 
-pub fn take() -> Option<Look> {
-    LATEST.lock().ok()?.take()
+#[derive(Default)]
+struct Glass {
+    latest: Option<Look>,
+    /// The last raw capture, to notice that nothing moved.
+    seen: Vec<u8>,
+    looking: bool,
+    on: bool,
+}
+/// By window label.
+static ALL: Mutex<BTreeMap<String, Glass>> = Mutex::new(BTreeMap::new());
+
+fn with<T>(label: &str, f: impl FnOnce(&mut Glass) -> T) -> T {
+    let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    if !all.contains_key(label) {
+        all.insert(label.to_owned(), Glass::default());
+    }
+    f(all.get_mut(label).expect("just added"))
+}
+
+pub fn take(label: &str) -> Option<Look> {
+    ALL.lock().ok()?.get_mut(label)?.latest.take()
+}
+
+/// Screenshots may see the window again.
+fn show_in_captures(window: &Handle) {
+    if crate::dock::is_dock_label(&window.label) {
+        crate::dock::apply_capture_policy(window.hwnd);
+    } else {
+        crate::dock::quick::set_capture_excluded(window.hwnd, false);
+    }
 }
 
 /// `{ x, y, w, h, scale }` in window units, or `{ stop: true }`. Ends in a
-/// `glass://look` event saying whether anything changed.
+/// `glass://look` event saying whether anything changed, and how bright it is.
+/// `still`: the wallpaper alone, which needs no looking at the screen.
 pub fn look(window: Arc<Handle>, args: Value) {
+    let label = window.label.clone();
     if args["stop"].as_bool().unwrap_or(false) {
-        crate::dock::quick::set_capture_excluded(window.hwnd, false);
-        if let Ok(mut s) = SEEN.lock() {
-            *s = Vec::new();
-        }
-        return;
+        with(&label, |g| {
+            g.on = false;
+            g.seen = Vec::new();
+        });
+        return show_in_captures(&window);
     }
-    if LOOKING.swap(true, Ordering::SeqCst) {
+    let still = args["still"].as_bool().unwrap_or(false);
+    let busy = with(&label, |g| {
+        g.on = !still;
+        std::mem::replace(&mut g.looking, true)
+    });
+    if busy {
         return;
     }
     std::thread::spawn(move || {
+        let dock = crate::dock::is_dock_label(&label);
         let scale = args["scale"].as_f64().unwrap_or(1.0);
         let px = |k: &str| (args[k].as_f64().unwrap_or(0.0) * scale).round() as i32;
         let part = [px("x"), px("y"), px("w"), px("h")];
-        let state = match crate::dock::backdrop::part(window.hwnd, part, STEP) {
+        let got = if still {
+            crate::dock::wallpaper::behind(window.hwnd, part, DOCK_STEP)
+        } else {
+            crate::dock::backdrop::part(window.hwnd, part, if dock { DOCK_STEP } else { STEP })
+        };
+        let mut light = 0.0;
+        let state = match got {
             Some((w, h, bgra)) => {
-                let same = SEEN.lock().is_ok_and(|mut s| {
-                    let same = *s == bgra;
-                    if !same {
-                        s.clone_from(&bgra);
-                    }
-                    same
-                });
+                light = brightness(&bgra);
+                let same = with(&label, |g| g.seen == bgra);
                 if !same {
-                    let rgba = frost(&bgra, w as usize, h as usize, (BLUR * scale / STEP as f64) as f32);
-                    if let Ok(mut l) = LATEST.lock() {
-                        *l = Some((w, h, rgba));
-                    }
+                    let rgba = if dock { opaque(&bgra) } else { frost(&bgra, w as usize, h as usize, (BLUR * scale / STEP as f64) as f32) };
+                    with(&label, |g| {
+                        g.latest = Some((w, h, rgba));
+                        g.seen = bgra;
+                    });
                 }
                 if same { "same" } else { "new" }
             }
             None => "none",
         };
-        LOOKING.store(false, Ordering::SeqCst);
-        window.send("glass://look", &json!({ "state": state, "x": args["x"], "y": args["y"], "w": args["w"], "h": args["h"] }));
+        // Switched off in the meantime: capturing must not keep it out of screenshots.
+        let on = with(&label, |g| {
+            g.looking = false;
+            g.on
+        });
+        if !on && !still {
+            show_in_captures(&window);
+        }
+        window.send_own("glass://look", &json!({ "state": state, "light": light, "still": still, "x": args["x"], "y": args["y"], "w": args["w"], "h": args["h"] }));
     });
+}
+
+fn opaque(bgra: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bgra.len());
+    for p in bgra.chunks_exact(4) {
+        out.extend([p[2], p[1], p[0], 255]);
+    }
+    out
+}
+
+/// 0 black .. 1 white, on average.
+fn brightness(bgra: &[u8]) -> f32 {
+    let sum: u64 = bgra.chunks_exact(4).map(|p| (p[2] as u64 * 2126 + p[1] as u64 * 7152 + p[0] as u64 * 722) / 10_000).sum();
+    sum as f32 / (bgra.len() / 4).max(1) as f32 / 255.0
 }
 
 /// Three box blurs (as good as a real one) and stronger colours. BGRA in, opaque RGBA out.
@@ -106,7 +162,14 @@ fn slide(from: &[[f32; 3]], to: &mut [[f32; 3]], start: usize, step: usize, n: u
 
 #[cfg(test)]
 mod tests {
-    use super::frost;
+    use super::{brightness, frost};
+
+    #[test]
+    fn brightness_follows_the_eye() {
+        assert!(brightness(&[255, 255, 255, 0]) > 0.99 && brightness(&[0, 0, 0, 0]) == 0.0);
+        assert!(brightness(&[0, 255, 0, 0]) > 3.0 * brightness(&[0, 0, 255, 0]));
+        assert_eq!(brightness(&[]), 0.0);
+    }
 
     #[test]
     fn frost_softens_edges_and_keeps_flat_colours() {

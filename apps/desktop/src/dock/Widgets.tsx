@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Cable, ChevronUp, Cpu, Gpu, MemoryStick, Pause, Play, Search, SkipBack, SkipForward, Volume, Volume1, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { isRtl, useLang, useT } from "../lib/i18n";
 import { useLivePosition, type MediaCommand, type MediaState } from "../lib/media";
+import { tintToBase } from "./themes";
 import { useMinuteClock, type DockStats } from "./useDock";
 import { WeatherGlyph } from "../components/weather/WeatherGlyph";
 import { dayPart, describe, temp, unitFor, useWeather } from "../lib/weather";
@@ -61,15 +62,6 @@ export function useArtTint(art: string | null): [number, number, number] | null 
     };
   }, [art]);
   return art ? tint : null;
-}
-
-/** Deep, legible base colour from an art tint. */
-export function tintToBase(t: [number, number, number] | null): string {
-  if (!t) return "rgb(38 40 48)";
-  const [r, g, b] = t;
-  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  const k = l > 90 ? 90 / l : 1; // keep it dark enough for white text
-  return `rgb(${Math.round(r * k * 0.85)} ${Math.round(g * k * 0.85)} ${Math.round(b * k * 0.85)})`;
 }
 
 interface MusicPillProps {

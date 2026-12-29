@@ -197,7 +197,7 @@ export class IslandStage {
       this.whole = true;
       if (!visible && !this.away) this.fold();
     });
-    on<Parameters<IslandStage["seen"]>[0]>("glass://look", (g) => this.seen(g));
+    on<Parameters<IslandStage["seen"]>[0]>("rest:glass://look", (g) => this.seen(g));
     this.panels();
     this.pointer();
   }
@@ -907,7 +907,7 @@ export class IslandStage {
     const g = this.glass;
     g.same = state === "new" ? 0 : g.same + 1;
     if (!g.on || state !== "new") return;
-    const id = host().live("glass", g.id);
+    const id = host().live("island-rest", g.id);
     if (id < 0) return;
     [g.id, g.at] = [id, [x, y, w, h]];
     this.moved = true;

@@ -7,7 +7,8 @@ import "./dock.css";
 import { useLivePosition, useMedia } from "../lib/media";
 import { isTauri } from "../lib/agents";
 import { useT } from "../lib/i18n";
-import { tintToBase, useArtTint } from "./Widgets";
+import { useArtTint } from "./Widgets";
+import { tintToBase } from "./themes";
 
 /** Card position inside the window (matches player.rs). */
 const CARD = { x: 12, y: 12, w: 300, h: 64 };

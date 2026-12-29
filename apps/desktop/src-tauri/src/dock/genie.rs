@@ -117,7 +117,7 @@ fn ensure(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
         .build()
         .map_err(|e| e.to_string())?;
     let _ = w.set_ignore_cursor_events(true);
-    super::apply_capture_policy(&w);
+    super::apply_page_capture_policy(&w);
     Ok(w)
 }
 
@@ -296,12 +296,17 @@ fn insert_snapshot(cache: &mut Vec<Frame>, frame: Frame, limit: usize) {
 /// as if the dock were showing).
 #[tauri::command]
 pub fn dock_icon_rects(window: tauri::WebviewWindow, rects: Vec<(String, [f64; 4])>) {
-    let (Ok(p), Ok(s)) = (window.outer_position(), window.scale_factor()) else { return };
+    set_icon_rects(&crate::pet_window::Companion::Page(window), rects);
+}
+
+/// The same for a dock drawn either way.
+pub fn set_icon_rects(window: &crate::pet_window::Companion<Wry>, rects: Vec<(String, [f64; 4])>) {
+    let Some(((left, top, ..), s)) = window.rect().zip(window.scale()) else { return };
     let list = rects
         .into_iter()
         .take(64)
         .filter(|(_, r)| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0)
-        .map(|(id, r)| (id, Target { x: p.x as f64 + r[0] * s, y: p.y as f64 + r[1] * s, w: r[2] * s, h: r[3] * s }))
+        .map(|(id, r)| (id, Target { x: left as f64 + r[0] * s, y: top as f64 + r[1] * s, w: r[2] * s, h: r[3] * s }))
         .collect();
     let mut all = ICON_RECTS.lock().unwrap_or_else(|e| e.into_inner());
     all.get_or_insert_with(HashMap::new).insert(window.label().to_owned(), list);

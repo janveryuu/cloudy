@@ -26,6 +26,7 @@ use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use crate::pet_window::Companion;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, Wry};
 
 /// Tag on keyboard input Cloudy injects itself, so its own hooks ignore it.
@@ -63,10 +64,14 @@ pub fn refresh_winkey(app: &AppHandle<Wry>) {
 
 /// "Visible in captures" off: dock windows are left out of screenshots,
 /// recordings and screen sharing.
-pub fn apply_capture_policy(w: &tauri::WebviewWindow) {
+pub fn apply_capture_policy(hwnd: isize) {
     let hidden = app().map(|a| crate::settings::get(a, "dock.capture") == "0").unwrap_or(false);
+    quick::set_capture_excluded(hwnd, hidden);
+}
+
+pub fn apply_page_capture_policy(w: &tauri::WebviewWindow) {
     if let Ok(h) = w.hwnd() {
-        quick::set_capture_excluded(h.0 as isize, hidden);
+        apply_capture_policy(h.0 as isize);
     }
 }
 
@@ -74,9 +79,22 @@ pub fn apply_capture_policy(w: &tauri::WebviewWindow) {
 pub fn apply_capture_policy_all(app: &AppHandle<Wry>) {
     for (label, w) in app.webview_windows() {
         if is_dock_label(&label) || label == launcher::LABEL || label == player::LABEL {
-            apply_capture_policy(&w);
+            apply_page_capture_policy(&w);
         }
     }
+    native_docks().iter().filter_map(Companion::hwnd).for_each(apply_capture_policy);
+}
+
+/// Docks the core draws itself.
+fn native_docks() -> Vec<Companion<Wry>> {
+    crate::native::labels().iter().filter(|l| is_dock_label(l)).filter_map(|l| crate::native::handle(l)).map(Companion::Native).collect()
+}
+
+/// Every open dock, however it is drawn.
+pub fn docks(app: &AppHandle<Wry>) -> Vec<Companion<Wry>> {
+    let mut all = native_docks();
+    all.extend(app.webview_windows().into_iter().filter(|(l, _)| is_dock_label(l)).map(|(_, w)| Companion::Page(w)));
+    all
 }
 
 /// All windows use the same flags and WebView2 data directory.
@@ -149,11 +167,7 @@ fn disable(app: &AppHandle<Wry>) {
     ENABLED.store(false, Ordering::SeqCst);
     winkey::set_active(false);
     tray::stop();
-    for (label, w) in app.webview_windows() {
-        if is_dock_label(&label) {
-            close_dock(&w);
-        }
-    }
+    docks(app).iter().for_each(close_dock);
     player::close(app);
     if let Some(l) = app.get_webview_window(launcher::LABEL) {
         let _ = l.hide();
@@ -184,14 +198,27 @@ pub fn shutdown() {
     }
 }
 
-fn close_dock(w: &tauri::WebviewWindow) {
-    genie::forget_rects(w.label());
-    if let Ok(h) = w.hwnd() {
-        let hwnd = h.0 as isize;
-        appbar::release(hwnd);
-        let _ = w.run_on_main_thread(move || appbar::unsubclass(hwnd));
+fn close_dock(d: &Companion<Wry>) {
+    genie::forget_rects(d.label());
+    match d {
+        Companion::Native(h) => crate::native::close_dock(&h.label),
+        Companion::Page(w) => {
+            if let Ok(h) = w.hwnd() {
+                let hwnd = h.0 as isize;
+                appbar::release(hwnd);
+                let _ = w.run_on_main_thread(move || appbar::unsubclass(hwnd));
+            }
+            let _ = w.destroy();
+        }
     }
-    let _ = w.destroy();
+}
+
+/// The core stopped drawing docks itself: pages take their places.
+pub fn resync(app: &AppHandle<Wry>) {
+    let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    if enabled() {
+        sync_windows(app);
+    }
 }
 
 fn repark_pet(app: &AppHandle<Wry>) {
@@ -232,6 +259,20 @@ fn sync_windows(app: &AppHandle<Wry>) {
         let depth = (WINDOW_CSS * scale).round() as u32;
         let (width, height) = if edge.vertical() { (depth, m.size().height) } else { (m.size().width, depth) };
         let (x, y) = appbar::place(mon, edge, width as i32, height as i32);
+        // Auto-hide: keep a 1 px registration (for full-screen notices) and give
+        // apps the whole screen; the dock slides in when the cursor reaches the edge.
+        let autohide = crate::settings::get(app, "dock.autohide") == "1";
+        let reserve = if autohide { 1 } else { (RESERVE_CSS * scale).round() as i32 };
+        if app.get_webview_window(&label).is_none() && crate::native::handle(crate::pet_window::PET_LABEL).is_some() {
+            match crate::native::open_dock(i, appbar::Rect { left: x, top: y, right: x + width as i32, bottom: y + height as i32 }) {
+                Ok(h) => {
+                    appbar::reserve(h.hwnd, mon, reserve, edge);
+                    appbar::pin_to_edge(h.hwnd);
+                    continue;
+                }
+                Err(e) => log::error!("native dock: {e}; using a page"),
+            }
+        }
         let window = match app.get_webview_window(&label) {
             Some(w) => w,
             None => {
@@ -252,7 +293,7 @@ fn sync_windows(app: &AppHandle<Wry>) {
                     .build();
                 match built {
                     Ok(w) => {
-                        apply_capture_policy(&w);
+                        apply_page_capture_policy(&w);
                         if let Ok(h) = w.hwnd() {
                             let hwnd = h.0 as isize;
                             let _ = w.run_on_main_thread(move || appbar::subclass(hwnd));
@@ -266,10 +307,6 @@ fn sync_windows(app: &AppHandle<Wry>) {
                 }
             }
         };
-        // Auto-hide: keep a 1 px registration (for full-screen notices) and give
-        // apps the whole screen; the dock slides in when the cursor reaches the edge.
-        let autohide = crate::settings::get(app, "dock.autohide") == "1";
-        let reserve = if autohide { 1 } else { (RESERVE_CSS * scale).round() as i32 };
         if let Ok(h) = window.hwnd() {
             appbar::reserve(h.0 as isize, mon, reserve, edge);
         }
@@ -281,11 +318,9 @@ fn sync_windows(app: &AppHandle<Wry>) {
         }
     }
     // Remove windows for monitors that went away.
-    for (label, w) in app.webview_windows() {
-        if let Some(n) = label.strip_prefix("dock-").and_then(|n| n.parse::<usize>().ok()) {
-            if n >= mons.len() {
-                close_dock(&w);
-            }
+    for d in docks(app) {
+        if d.label().strip_prefix("dock-").and_then(|n| n.parse::<usize>().ok()).is_some_and(|n| n >= mons.len()) {
+            close_dock(&d);
         }
     }
 }
@@ -341,13 +376,11 @@ pub fn on_wallpaper_changed() {
 /// A full-screen app took over (or left) the monitor of dock window `hwnd`.
 pub fn on_fullscreen(hwnd: isize, entering: bool) {
     let Some(app) = app() else { return };
-    for (label, w) in app.webview_windows() {
-        if !is_dock_label(&label) {
-            continue;
-        }
-        if w.hwnd().map(|h| h.0 as isize).ok() == Some(hwnd) || !entering {
-            let _ = if entering { w.hide() } else { w.show() };
-        }
+    // Native docks hear this on the thread that draws them: only their own are looked at there.
+    if crate::native::is_dock(hwnd) {
+        native_docks().iter().filter(|d| !entering || d.hwnd() == Some(hwnd)).for_each(|d| d.show(!entering));
+    } else {
+        docks(app).iter().filter(|d| !entering || d.hwnd() == Some(hwnd)).for_each(|d| d.show(!entering));
     }
     if entering {
         watch_fullscreen(hwnd);
@@ -367,14 +400,7 @@ fn watch_fullscreen(hwnd: isize) {
         }
         WATCHING.store(false, Ordering::SeqCst);
         if let Some(app) = app() {
-            let a = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                for (label, w) in a.webview_windows() {
-                    if is_dock_label(&label) && w.hwnd().map(|h| h.0 as isize).ok() == Some(hwnd) && enabled() {
-                        let _ = w.show();
-                    }
-                }
-            });
+            docks(app).iter().filter(|d| enabled() && d.hwnd() == Some(hwnd)).for_each(|d| d.show(true));
         }
     });
 }

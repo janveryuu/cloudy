@@ -15,14 +15,20 @@ export interface Host {
   release(src: string): void;
   /** The newest picture the app makes as it goes, taking the place of `old`. -1: nothing new. */
   live(name: string, old: number): number;
+  /** A picture so blurred that only its colours are left. As `image`; `release` lets it go too. */
+  soft(src: string): number[];
+  /** A moving picture: number, width, height and milliseconds of every frame. */
+  frames(src: string, most: number): number[];
+  /** Lets one picture go by its number: a frame, `pixels` or a `live` one. */
+  drop(id: number): void;
   /** Main colour of a picture: r, g, b. */
   tint(src: string): number[];
   pixels(w: number, h: number, data: Uint8Array): number;
   layer(surface: number, slot: number, ops: Float32Array, n: number): void;
   present(surface: number, l: number, t: number, r: number, b: number): void;
   measure(text: string, size: number, weight: number): number;
-  /** Width of a line drawn with `NativeContext.line`. */
-  width(text: string, size: number, weight: number, even: boolean): number;
+  /** Width of a line drawn with `NativeContext.line`. `system`: in Windows' own font. */
+  width(text: string, size: number, weight: number, even: boolean, system?: boolean): number;
   invoke(name: string, args: string): string;
   log(message: string): void;
 }
@@ -30,7 +36,7 @@ declare const __host: Host;
 export const host = (): Host => __host;
 
 const SAVE = 1, RESTORE = 2, TRANSLATE = 3, ROTATE = 4, SCALE = 5, TRANSFORM = 6, SET_TRANSFORM = 7, ALPHA = 8;
-const IMAGE = 9, FILL_RECT = 10, FILL = 11, STROKE = 12, CLIP = 13, TEXT = 14, FILL_EVEN_ODD = 15, ART_PIXEL = 16, LINE_OF_TEXT = 17, SHADOW = 18;
+const IMAGE = 9, FILL_RECT = 10, FILL = 11, STROKE = 12, CLIP = 13, TEXT = 14, FILL_EVEN_ODD = 15, ART_PIXEL = 16, LINE_OF_TEXT = 17, SHADOW = 18, LIQUID = 19, SYSTEM_LINE = 20;
 const SVG = 0, RECT = 1, ROUND_RECT = 2, ELLIPSE = 3, MOVE = 4, LINE = 5, CLOSE = 6;
 
 /** Area and opacity of the layer come first. */
@@ -125,7 +131,8 @@ class Gradient {
   }
 }
 
-const rgba = (c: string): [number, number, number, number] => {
+/** r, g, b in 0..255 and opacity of a CSS colour. */
+export const rgba = (c: string): [number, number, number, number] => {
   if (c.startsWith("#")) {
     const n = parseInt(c.length === 4 ? c.replace(/#(.)(.)(.)/, "$1$1$2$2$3$3") : c.slice(1), 16);
     return [n >> 16, (n >> 8) & 255, n & 255, 1];
@@ -198,6 +205,27 @@ class SoftCanvas {
 const CAPS: Record<string, number> = { butt: 0, round: 1, square: 2 };
 const JOINS: Record<string, number> = { miter: 0, round: 1, bevel: 2 };
 const ALIGN: Record<string, number> = { left: 0, start: 0, center: 1, right: 2, end: 2 };
+
+export interface LiquidBar {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  bumpX: number;
+  /** 0 flat .. 1 fully risen. */
+  bump: number;
+  /** 0 to 1 each. */
+  fill: readonly [number, number, number];
+  glass: number;
+  highlight: number;
+  shadow: number;
+  /** 0 bottom, 1 left, 2 right. */
+  side: number;
+  scale: number;
+  /** The picture glass bends (-1: none), and where it is: left, top, width, height. */
+  behind: number;
+  at: readonly [number, number, number, number];
+}
 
 /** One saved state. `sent`: Direct2D was told to save too, with this opacity. */
 interface Saved {
@@ -548,14 +576,24 @@ export class NativeContext {
   /**
    * One line of the interface's own text, centred on `middle`. Letters the font
    * lacks come from Windows' fonts; past `most` (0: any width) it ends in "…".
-   * `even`: digits all take the same room.
+   * `even`: digits all take the same room. `system`: in Windows' own font.
    */
-  line(s: string, x: number, middle: number, size: number, weight: number, color: string, most = 0, even = false): void {
+  line(s: string, x: number, middle: number, size: number, weight: number, color: string, most = 0, even = false, system = false): void {
     if (!s) return;
     this.opacity();
-    this.ops[this.n++] = LINE_OF_TEXT;
+    this.ops[this.n++] = system ? SYSTEM_LINE : LINE_OF_TEXT;
     this.paint(color);
     this.put(idOf(2, s), x, middle, size, weight, most, even ? 1 : 0);
+  }
+
+  /**
+   * A dock's body (crates/cloudy-stage, liquid.rs). Everything is in window units
+   * laid out as at the bottom, whatever this context was moved or turned to;
+   * only `at`, the part of the window the picture shows, is in pixels.
+   */
+  liquid(key: number, b: LiquidBar): void {
+    this.opacity();
+    this.put(LIQUID, key, b.behind, ...b.at, b.x0, b.y0, b.x1, b.y1, b.bumpX, b.bump, ...b.fill, b.glass, b.highlight, b.shadow, b.side, b.scale);
   }
 
   /** The soft shadow of a box; `blur` as in CSS. */

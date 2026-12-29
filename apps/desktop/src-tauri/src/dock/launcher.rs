@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, Wry};
 
+use crate::pet_window::Companion;
+
 pub const LABEL: &str = "launcher";
 const W: f64 = 400.0;
 const H: f64 = 540.0;
@@ -39,9 +41,15 @@ static START: Mutex<std::collections::BTreeMap<String, (f64, f64)>> = Mutex::new
 /// The dock reports where its Start button sits, so the Win key opens the menu there.
 #[tauri::command]
 pub fn dock_start_anchor(window: tauri::WebviewWindow, x: f64, y: f64) {
-    if super::is_dock_label(window.label()) && x.is_finite() && y.is_finite() {
+    if super::is_dock_label(window.label()) {
+        start_at(window.label(), x, y);
+    }
+}
+
+pub fn start_at(dock: &str, x: f64, y: f64) {
+    if x.is_finite() && y.is_finite() {
         if let Ok(mut m) = START.lock() {
-            m.insert(window.label().to_string(), (x, y));
+            m.insert(dock.to_owned(), (x, y));
         }
     }
 }
@@ -64,39 +72,35 @@ fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
         .visible(false)
         .inner_size(W, H)
         .build()
-        .inspect(super::apply_capture_policy)
+        .inspect(super::apply_page_capture_policy)
         .map_err(|e| e.to_string())
 }
 
 /// Open (or close) the launcher beside a dock's Start button. `anchor` is a
 /// point in the dock window (CSS px); `None` uses the Start button (Win key).
-pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor: Option<(f64, f64)>) -> Result<bool, String> {
+pub fn toggle(app: &AppHandle<Wry>, dock: Option<&Companion<Wry>>, anchor: Option<(f64, f64)>) -> Result<bool, String> {
     let w = ensure_window(app)?;
     if w.is_visible().unwrap_or(false) {
         w.hide().map_err(|e| e.to_string())?;
         set_open(app, false);
         return Ok(false);
     }
-    // Which dock: the caller, else the one on the monitor under the cursor.
-    let dock = match dock {
-        Some(d) => Some(d.clone()),
+    // Which dock: the caller, else the one under the cursor.
+    let found = match dock {
+        Some(_) => None,
         None => {
             let cursor = app.cursor_position().ok();
-            app.webview_windows().into_iter().filter(|(l, _)| super::is_dock_label(l)).map(|(_, w)| w).find(|d| {
-                match (cursor, d.outer_position(), d.outer_size()) {
-                    (Some(c), Ok(p), Ok(s)) => {
-                        c.x >= p.x as f64 && c.x < (p.x + s.width as i32) as f64 && c.y >= p.y as f64 && c.y < (p.y + s.height as i32) as f64
-                    }
-                    _ => false,
-                }
+            super::docks(app).into_iter().find(|d| match (cursor, d.rect()) {
+                (Some(c), Some((x, y, w, h))) => c.x >= x as f64 && c.x < (x + w as i32) as f64 && c.y >= y as f64 && c.y < (y + h as i32) as f64,
+                _ => false,
             })
         }
     };
-    let placed = dock.and_then(|d| {
-        let (p, scale) = (d.outer_position().ok()?, d.scale_factor().ok()?);
+    let placed = dock.or(found.as_ref()).and_then(|d| {
+        let ((left, top, ..), scale) = d.rect().zip(d.scale())?;
         let (ax, ay) = anchor.or_else(|| START.lock().ok().and_then(|m| m.get(d.label()).copied()))?;
-        let pt = (p.x + (ax * scale) as i32, p.y + (ay * scale) as i32);
-        let (mon, scale) = super::popover::monitor_at(&d, pt)?;
+        let pt = (left + (ax * scale) as i32, top + (ay * scale) as i32);
+        let (mon, scale) = super::popover::monitor_at(app, pt)?;
         let size = ((W * scale) as i32, (H * scale) as i32);
         Some(super::popover::place_popup(super::edge(app), mon, pt, size, (12.0 * scale) as i32, (8.0 * scale) as i32, true))
     });
@@ -123,7 +127,7 @@ pub fn toggle(app: &AppHandle<Wry>, dock: Option<&tauri::WebviewWindow>, anchor:
 
 #[tauri::command]
 pub async fn dock_toggle_launcher(app: AppHandle, window: tauri::WebviewWindow, x: Option<f64>, y: Option<f64>) -> Result<bool, String> {
-    let dock = super::is_dock_label(window.label()).then_some(window);
+    let dock = super::is_dock_label(window.label()).then_some(Companion::Page(window));
     let anchor = x.zip(y).filter(|(x, y)| x.is_finite() && y.is_finite());
     toggle(&app, dock.as_ref(), anchor)
 }

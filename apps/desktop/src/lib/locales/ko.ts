@@ -1,4 +1,4 @@
-import type { StringKey } from "../i18n";
+import type { StringKey } from "../strings";
 
 export const ko: Record<StringKey, string> = {
   "splash.waking": "Cloudy가 일어나는 중",

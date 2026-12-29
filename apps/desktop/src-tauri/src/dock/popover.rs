@@ -6,6 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, Wry};
 
 use super::appbar::{Edge, Rect};
+use crate::pet_window::Companion;
 
 pub const LABEL: &str = "dockmenu";
 const GAP: f64 = 10.0;
@@ -38,8 +39,8 @@ pub fn popup_room(edge: Edge, mon: Rect, ay: i32, gap: i32, margin: i32) -> i32 
 }
 
 /// The monitor containing a physical point.
-pub fn monitor_at(w: &tauri::WebviewWindow, (x, y): (i32, i32)) -> Option<(Rect, f64)> {
-    let m = w
+pub fn monitor_at(app: &AppHandle<Wry>, (x, y): (i32, i32)) -> Option<(Rect, f64)> {
+    let m = app
         .available_monitors()
         .ok()?
         .into_iter()
@@ -47,7 +48,7 @@ pub fn monitor_at(w: &tauri::WebviewWindow, (x, y): (i32, i32)) -> Option<(Rect,
             let (mx, my) = (m.position().x, m.position().y);
             x >= mx && x < mx + m.size().width as i32 && y >= my && y < my + m.size().height as i32
         })
-        .or_else(|| w.primary_monitor().ok().flatten())?;
+        .or_else(|| app.primary_monitor().ok().flatten())?;
     let r = Rect { left: m.position().x, top: m.position().y, right: m.position().x + m.size().width as i32, bottom: m.position().y + m.size().height as i32 };
     Some((r, m.scale_factor()))
 }
@@ -80,7 +81,7 @@ fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
         .visible(false)
         .inner_size(240.0, 200.0)
         .build()
-        .inspect(super::apply_capture_policy)
+        .inspect(super::apply_page_capture_policy)
         .map_err(|e| e.to_string())
 }
 
@@ -94,13 +95,18 @@ fn set_open(app: &AppHandle<Wry>, on: bool) {
 // Async: building a webview inside a sync (main-thread) command deadlocks WebView2.
 #[tauri::command(async)]
 pub fn dock_menu_open(app: AppHandle, window: tauri::WebviewWindow, kind: String, x: f64, y: f64, app_id: Option<String>) -> Result<(), String> {
+    open_menu(&app, &Companion::Page(window), kind, (x, y), app_id)
+}
+
+/// The same for a dock drawn either way.
+pub fn open_menu(app: &AppHandle<Wry>, window: &Companion<Wry>, kind: String, (x, y): (f64, f64), app_id: Option<String>) -> Result<(), String> {
     if !matches!(kind.as_str(), "bar" | "start" | "app" | "tray" | "more" | "calendar" | "volume" | "stats" | "weather") || !x.is_finite() || !y.is_finite() {
         return Err("Unknown menu.".into());
     }
-    let w = ensure_window(&app)?;
-    let (p, scale) = (window.outer_position().map_err(|e| e.to_string())?, window.scale_factor().map_err(|e| e.to_string())?);
+    let w = ensure_window(app)?;
+    let ((left, top, ..), scale) = window.rect().zip(window.scale()).ok_or("The dock is gone.")?;
     if let Ok(mut a) = ANCHOR.lock() {
-        *a = (p.x + (x * scale) as i32, p.y + (y * scale) as i32);
+        *a = (left + (x * scale) as i32, top + (y * scale) as i32);
     }
     let dock = window.label().to_string();
     let payload = OpenPayload { kind, app_id, dock };
@@ -108,7 +114,7 @@ pub fn dock_menu_open(app: AppHandle, window: tauri::WebviewWindow, kind: String
         *p = Some(payload.clone());
     }
     let _ = w.emit_to(LABEL, "dockmenu://open", payload);
-    set_open(&app, true);
+    set_open(app, true);
     Ok(())
 }
 
@@ -117,7 +123,7 @@ pub fn dock_menu_open(app: AppHandle, window: tauri::WebviewWindow, kind: String
 pub fn dock_menu_fit(app: AppHandle, width: f64, height: f64) -> Result<f64, String> {
     let w = app.get_webview_window(LABEL).ok_or("No menu.")?;
     let anchor = ANCHOR.lock().map(|a| *a).unwrap_or_default();
-    let (mon, scale) = monitor_at(&w, anchor).ok_or("No screen.")?;
+    let (mon, scale) = monitor_at(&app, anchor).ok_or("No screen.")?;
     let edge = super::edge(&app);
     let (gap, margin) = ((GAP * scale) as i32, (MARGIN * scale) as i32);
     // Never taller than the room beside the dock: the content scrolls instead.

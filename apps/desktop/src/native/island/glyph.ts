@@ -1,6 +1,5 @@
 import type { Sky } from "../../lib/weather";
-import { NativePath } from "../canvas";
-import type { Pen } from "./pen";
+import { NativePath, type NativeContext } from "../canvas";
 
 /** The weather icon of components/weather/WeatherGlyph.tsx, standing still. */
 
@@ -26,7 +25,7 @@ const RAYS = lines(
 const DROPS = [11, 16, 21].map((x) => [x, 26.5, x - 1, 29.5]);
 const FOG = lines([[6, 12, 24, 12], [9, 17, 27, 17], [5, 22, 21, 22]]);
 
-export function weatherGlyph(pen: Pen, sky: Sky, night: boolean, x: number, y: number, size: number): void {
+export function weatherGlyph(pen: { ctx: NativeContext }, sky: Sky, night: boolean, x: number, y: number, size: number): void {
   const c = pen.ctx;
   c.save();
   c.translate(x - size / 2, y - size / 2);
