@@ -17,7 +17,7 @@ import { BUMP_LIFT } from "./bulge";
 import { DockEngine } from "./engine";
 import { useDockApps, useDockStats, useNetGlyph, useOverlayCursor, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
 import { AppIcon } from "./AppIcon";
-import { ICON as MAG_ICON, LIFT as MAG_LIFT, Magnifier, PEAK, BAR_PEAK, readLevel } from "./magnify";
+import { ICON as MAG_ICON, LIFT as MAG_LIFT, Magnifier, PEAK, BAR_PEAK, readLevel, tipLift } from "./magnify";
 import { StartSlot } from "./StartSlot";
 import { Clock, MusicPill, NetGlyph, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint, WeatherChip } from "./Widgets";
 import { boxToPhys, frameTransform, layoutBox, logicalSize, sideId, sideOf, toLogical, toPhys, uprightTransform, type Side } from "./orient";
@@ -546,9 +546,9 @@ export function DockWindow() {
   const colorfulStats = COLORFUL.has(theme.id);
   const vars = { ...themeVars(theme), "--d-upright": uprightTransform(side) } as CSSProperties;
   // Tooltip: just beyond the bar's inner face, beside the icon.
-  const tipLift = 14 + (bulgeOn ? BUMP_LIFT : 0) + (magnifyOn ? 26 : 0);
-  const [tipX, tipY] = tip ? toPhys(side, lh, tip.x, barTop - tipLift) : [0, 0];
-  const tipShift = side === "left" ? "translate(0, -50%)" : side === "right" ? "translate(-100%, -50%)" : "translate(-50%, -100%)";
+  const lift = tipLift(magnifyOn ? Math.min(PEAK[magLevel], bar ? BAR_PEAK : Infinity) : 1, bulgeOn ? BUMP_LIFT : 0);
+  const [tipX, tipY] = tip ? toPhys(side, lh, tip.x, barTop - lift) : [0, 0];
+  const tipShift = side === "left" ? "0 -50%" : side === "right" ? "-100% -50%" : "-50% -100%";
 
   return (
     <div

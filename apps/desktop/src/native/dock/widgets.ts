@@ -238,8 +238,8 @@ export function tray(p: Quill, room: Room, y: number, s: Scene): void {
 export function clock(p: Quill, room: Room, y: number, s: Scene): void {
   const mid = (t: string, size: number, weight: number, line: number, color: string) => p.text(t, room.x + (room.w - Math.min(room.w, wide(t, size, weight))) / 2, y + line, size, weight, color, room.w);
   p.bare(zone("clock", room, y, { click: () => s.act.menu("calendar", room) }), 12, () => {
-    mid(clockText(s.data.machine.clock, new Date()), 12, 600, 17.5, p.inks.now.text);
-    mid(s.data.date, 10.5, 400, 31.5, p.inks.now.muted);
+    mid(clockText(s.data.machine.clock, new Date()), 12, 600, 15.5, p.inks.now.text);
+    mid(s.data.date, 10.5, 400, 33.5, p.inks.now.muted);
   });
 }
 

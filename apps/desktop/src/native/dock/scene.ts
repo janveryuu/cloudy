@@ -1,6 +1,6 @@
 import { BUDGETS, PetEngine, PetPlay, type PetKind } from "@cloudy/pet-rig";
 import { BUMP_LIFT, FOLLOW, RISE, clampBump, overBar } from "../../dock/bulge";
-import { BAR_PEAK, ICON, LIFT, PEAK, SLOT, readLevel } from "../../dock/magnify";
+import { BAR_PEAK, ICON, LIFT, PEAK, SLOT, readLevel, tipLift } from "../../dock/magnify";
 import { boxToPhys, logicalSize, sideId, sideOf, toLogical, toPhys, type Box, type Side } from "../../dock/orient";
 import { COLORFUL, dockTheme, glassVariant, withAmbience } from "../../dock/themes";
 import type { DockApp } from "../../dock/useDock";
@@ -1011,7 +1011,7 @@ export class DockScene {
     const show = (t: { text: string; extra: string }, x: number, alpha: number, grow: number) => {
       const [tw, ew] = [wide(t.text, 12, 600), wide(t.extra, 12, 600)];
       const [w, h] = [tw + ew + 20, 28];
-      const lift = 14 + (this.s["dock.bulge"] !== "0" && !this.calm ? BUMP_LIFT : 0) + (this.peak > 1 ? 26 : 0);
+      const lift = tipLift(this.peak, this.s["dock.bulge"] !== "0" && !this.calm ? BUMP_LIFT : 0);
       const [px, py] = toPhys(this.side, this.frameSize[1], x, this.y0 - lift);
       const [ww, wh] = this.size;
       const keep = (v: number, most: number) => Math.max(4, Math.min(most - 4, v));

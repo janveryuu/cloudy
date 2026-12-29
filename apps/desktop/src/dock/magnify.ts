@@ -38,6 +38,12 @@ export function scaleAt(d: number, peak: number, reach = REACH_SLOTS * SLOT): nu
   return 1 + (peak - 1) * (0.5 + 0.5 * Math.cos(Math.PI * t));
 }
 
+/** How far above the bar a name floats: clear of the bulge and of the swollen icon. */
+export function tipLift(peak: number, bulge: number): number {
+  const top = (peak - 1) * (LIFT + ICON) - (48 - 10 - ICON);
+  return Math.max(14 + bulge, top + 12);
+}
+
 /** Extra slot width for a scale, keeping the gap between icons constant. */
 export function spreadFor(k: number): number {
   return Math.max(0, (k - 1) * ICON);

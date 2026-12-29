@@ -1,0 +1,40 @@
+{
+  "answers": {
+    "settings_get": {"pet.main": "cloudy", "pet.classic": "vanilla", "dock.enabled": "1", "dock.theme": "oat", "dock.bulge": "1", "dock.startWidth": "48", "dock.startImage": "", "dock.startFit": "fill", "dock.playerDetached": "0", "dock.autohide": "0", "dock.ambience": "1", "dock.genie": "1", "dock.maxApps": "0", "dock.magnify": "1", "dock.position": "bottom", "dock.layout": "bar", "dock.weather": "1", "weather.units": "c", "perf.mode": "smooth", "island.enabled": "1", "app.mode": "both", "lang": "en"},
+    "agents_snapshot": {"sessions": [], "focus": [], "usage": []},
+    "dock_apps": [{"id": "explorer", "name": "File Explorer", "icon": "i-explorer", "pinned": true, "running": false, "active": false, "windows": []}, {"id": "edge", "name": "Edge", "icon": "i-edge", "pinned": true, "running": true, "active": true, "windows": [{"hwnd": 1, "title": "a", "minimized": false}]}, {"id": "mail", "name": "Mail", "icon": "i-mail", "pinned": true, "running": false, "active": false, "windows": []}, {"id": "photos", "name": "Photos", "icon": "i-photos", "pinned": true, "running": true, "active": false, "windows": [{"hwnd": 1, "title": "a", "minimized": false}]}, {"id": "notepad", "name": "Notepad", "icon": "i-notepad", "pinned": false, "running": true, "active": false, "windows": [{"hwnd": 1, "title": "a", "minimized": false}]}, {"id": "term", "name": "Terminal", "icon": "i-term", "pinned": false, "running": true, "active": false, "windows": [{"hwnd": 1, "title": "a", "minimized": false}]}],
+    "dock_stats": {"cpu": 7, "ram": 41, "gpu": 3, "volume": 60, "muted": false},
+    "dock_icon": "@art",
+    "media_state": {"available": false, "title": "", "artist": "", "album": "", "app": "", "playing": false, "shuffle": null, "repeat": null, "positionMs": 0, "durationMs": 0, "sampledAt": 0, "artwork": null},
+    "weather_get": {"place": null, "status": "ok", "forecast": {"place": {"name": "Manila", "admin": "", "country": "", "lat": 0, "lon": 0}, "fetchedAt": 0, "utcOffset": 0, "current": {"temp": 28.4, "feels": 0, "humidity": 0, "code": 2, "isDay": true, "wind": 0, "precip": 0}, "hours": [], "days": [], "aqi": null}},
+    "net_wifi": {"available": true, "on": true, "connected": {"signal": 80}, "wired": false}
+  },
+  "shots": [
+    {"name": "bar", "events": []},
+    {"name": "theme-obsidian", "settings": {"dock.theme": "obsidian"}, "events": [["media://state", {"available": true, "title": "Golden Hour", "artist": "JVKE", "album": "", "app": "Spotify", "playing": false, "shuffle": null, "repeat": null, "positionMs": 90000, "durationMs": 200000, "sampledAt": 0, "artwork": "@art"}]]},
+    {"name": "theme-porcelain", "settings": {"dock.theme": "porcelain"}, "events": []},
+    {"name": "theme-cobalt", "settings": {"dock.theme": "cobalt"}, "events": []},
+    {"name": "theme-amethyst", "settings": {"dock.theme": "amethyst"}, "events": []},
+    {"name": "theme-teal", "settings": {"dock.theme": "teal"}, "events": []},
+    {"name": "theme-lagoon", "settings": {"dock.theme": "lagoon"}, "events": []},
+    {"name": "theme-rose", "settings": {"dock.theme": "rose"}, "events": [["media://state", {"available": true, "title": "Golden Hour", "artist": "JVKE", "album": "", "app": "Spotify", "playing": false, "shuffle": null, "repeat": null, "positionMs": 90000, "durationMs": 200000, "sampledAt": 0, "artwork": "@art"}]]},
+    {"name": "theme-tangerine", "settings": {"dock.theme": "tangerine"}, "events": []},
+    {"name": "music", "events": [["media://state", {"available": true, "title": "Golden Hour", "artist": "JVKE", "album": "", "app": "Spotify", "playing": false, "shuffle": null, "repeat": null, "positionMs": 90000, "durationMs": 200000, "sampledAt": 0, "artwork": "@art"}]]},
+    {"name": "music-ambience", "settings": {"dock.theme": "obsidian"}, "events": [["media://state", {"available": true, "title": "Golden Hour", "artist": "JVKE", "album": "", "app": "Spotify", "playing": true, "shuffle": null, "repeat": null, "positionMs": 0, "durationMs": 200000, "sampledAt": "@in:0", "artwork": "@art"}]]},
+    {"name": "music-plain", "events": [["media://state", {"available": true, "title": "A song whose name goes on and on and on", "artist": "Somebody with a long name too", "album": "", "app": "Spotify", "playing": false, "shuffle": null, "repeat": null, "positionMs": 90000, "durationMs": 200000, "sampledAt": 0, "artwork": null}]]},
+    {"name": "magnified", "mouse": [430, 138], "events": []},
+    {"name": "magnified-large-icons", "settings": {"dock.layout": "mac", "dock.magnify": "large"}, "mouse": [750, 138], "events": []},
+    {"name": "bulge-plain", "settings": {"dock.magnify": "0"}, "mouse": [620, 120], "events": []},
+    {"name": "hover-search", "mouse": [640, 138], "events": []},
+    {"name": "icons-only", "settings": {"dock.layout": "mac"}, "events": []},
+    {"name": "left", "size": [170, 900], "settings": {"dock.position": "left"}, "events": []},
+    {"name": "right", "size": [170, 900], "settings": {"dock.position": "right", "dock.theme": "obsidian"}, "events": []},
+    {"name": "left-hover", "size": [170, 900], "settings": {"dock.position": "left"}, "mouse": [32, 450], "events": []},
+    {"name": "muted-offline", "events": [["dock://stats", {"cpu": 7, "ram": 41, "gpu": null, "volume": 60, "muted": true}]], "answers": {"net_wifi": {"available": true, "on": true, "connected": null, "wired": false}, "weather_get": {"place": null, "status": "noplace", "forecast": null}}},
+    {"name": "weak-wifi", "answers": {"net_wifi": {"available": true, "on": true, "connected": {"signal": 30}, "wired": false}, "weather_get": {"place": null, "status": "ok", "forecast": {"place": {"name": "Manila", "admin": "", "country": "", "lat": 0, "lon": 0}, "fetchedAt": 0, "utcOffset": 0, "current": {"temp": -4, "feels": 0, "humidity": 0, "code": 63, "isDay": true, "wind": 0, "precip": 0}, "hours": [], "days": [], "aqi": null}}}, "events": []},
+    {"name": "overflow", "settings": {"dock.maxApps": "3"}, "events": []},
+    {"name": "wide-start", "settings": {"dock.startWidth": "160"}, "events": []},
+    {"name": "french", "settings": {"lang": "fr"}, "events": [["media://state", {"available": true, "title": "Golden Hour", "artist": "JVKE", "album": "", "app": "Spotify", "playing": false, "shuffle": null, "repeat": null, "positionMs": 90000, "durationMs": 200000, "sampledAt": 0, "artwork": "@art"}]]},
+    {"name": "arabic", "settings": {"lang": "ar"}, "events": [["media://state", {"available": true, "title": "Golden Hour", "artist": "JVKE", "album": "", "app": "Spotify", "playing": false, "shuffle": null, "repeat": null, "positionMs": 90000, "durationMs": 200000, "sampledAt": 0, "artwork": "@art"}]]}
+  ]
+}

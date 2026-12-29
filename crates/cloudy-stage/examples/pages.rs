@@ -1,5 +1,5 @@
-//! Draws the resting island in every state of scripts/island-shots.json.
-//! See scripts/island-shots.mjs. Usage: island <dist> <script> <output folder>
+//! Draws the resting island or the dock in every state of a script.
+//! See scripts/page-shots.mjs. Usage: pages <dist> <script> <output folder>
 
 #[cfg(windows)]
 fn main() {
@@ -48,8 +48,9 @@ fn main() {
     let font = std::fs::read_dir(args[0].join("assets")).unwrap().flatten().find(|f| f.file_name().to_string_lossy().starts_with("nunito-latin-wght-normal")).unwrap();
     let font = std::fs::read(font.path()).unwrap();
     std::fs::create_dir_all(&args[2]).unwrap();
-    const SCALE: f64 = 1.5;
-    let (w, h) = ((680.0 * SCALE) as i32, (200.0 * SCALE) as i32);
+    let scale = script["scale"].as_f64().unwrap();
+    let surface = script["surface"].as_u64().unwrap() as u32;
+    let px = |v: &Value| (v.as_f64().unwrap() * scale).round() as i32;
     // Each picture waits out its animations: draw several at a time.
     let shots = script["shots"].as_array().unwrap();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -60,8 +61,11 @@ fn main() {
                     let asked = Rc::new(RefCell::new(Vec::new()));
                     let stage = Stage::new(&bundle, Box::new(App { from: args[0].clone(), answers: shot["answers"].clone(), asked: asked.clone() })).unwrap();
                     stage.font(&font).unwrap();
-                    stage.add_surface(2, Surface::new(None, w, (520.0 * SCALE) as i32).unwrap());
-                    stage.event("rest:window://state", &json!({ "scale": SCALE, "visible": true }).to_string()).unwrap();
+                    let (w, h) = (px(&shot["size"][0]), px(&shot["shown"]));
+                    stage.add_surface(surface, Surface::new(None, w, px(&shot["size"][1])).unwrap());
+                    for (event, payload) in shot["start"].as_object().unwrap() {
+                        stage.event(event, &payload.to_string()).unwrap();
+                    }
                     let run = |ms: u64| {
                         let end = Instant::now() + Duration::from_millis(ms);
                         while Instant::now() < end {
@@ -77,8 +81,12 @@ fn main() {
                         stage.event(e[0].as_str().unwrap(), &timed(&e[1].to_string())).unwrap();
                         run(60);
                     }
+                    if let [Some(x), Some(y)] = [0, 1].map(|i| shot["mouse"][i].as_f64()) {
+                        stage.event("dock-0:overlay://cursor", &json!({ "x": x, "y": y, "inside": true, "down": false }).to_string()).unwrap();
+                        stage.event("dock-0:pointer://hover", &json!({ "x": x, "y": y, "inX": x, "inY": y }).to_string()).unwrap();
+                    }
                     run(shot["after"].as_u64().unwrap_or(1800));
-                    let mut px = stage.surface(2, |s| s.bitmap.pixels()).unwrap();
+                    let mut px = stage.surface(surface, |s| s.bitmap.pixels()).unwrap();
                     px.truncate((w * h * 4) as usize);
                     for p in px.chunks_exact_mut(4) {
                         let a = p[3].max(1) as u32;
