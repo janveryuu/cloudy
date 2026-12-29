@@ -340,7 +340,7 @@ mod platform {
                 Err(e) => {
                     log::debug!("media session: {e}");
                     self.now = None;
-                    self.manager.GetCurrentSession().map_or_else(|e| e.code().is_ok(), |_| false).then(|| (MediaState::default(), false))
+                    self.manager.GetCurrentSession().is_err_and(|e| e.code().is_ok()).then_some((MediaState::default(), false))
                 }
             }
         }

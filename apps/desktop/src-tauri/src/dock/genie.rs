@@ -291,6 +291,13 @@ fn on_press(app: &AppHandle<Wry>, x: f64, y: f64) {
     }
 }
 
+/// Is (x, y) on the first of the three title-bar buttons in `all` (left, top, right, bottom)?
+#[cfg_attr(not(windows), allow(dead_code))]
+fn first_of_three(all: [i32; 4], x: i32, y: i32) -> bool {
+    let [l, t, r, b] = all;
+    x >= l && x < l + (r - l) / 3 && y >= t && y < b
+}
+
 #[cfg(windows)]
 mod platform {
     use super::{playing, Frame, Play, CANCEL, WAIT};
@@ -299,7 +306,7 @@ mod platform {
     use std::time::Duration;
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, RECT};
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
         DIB_RGB_COLORS, HGDIOBJ,
@@ -309,9 +316,9 @@ mod platform {
     use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetAncestor, GetWindowRect, GetWindowThreadProcessId, IsIconic, SendMessageTimeoutW, ShowWindow, SystemParametersInfoW, WindowFromPoint,
-        GA_ROOT, SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETCLIENTAREAANIMATION, SW_MINIMIZE, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-        WM_NCHITTEST,
+        GetAncestor, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, SendMessageTimeoutW, ShowWindow, SystemParametersInfoW, WindowFromPoint,
+        GA_ROOT, GWL_STYLE, SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETCLIENTAREAANIMATION, SW_MINIMIZE, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        WM_NCHITTEST, WS_MINIMIZEBOX,
     };
 
     const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
@@ -369,6 +376,7 @@ mod platform {
 
     /// `WM_NCHITTEST` answer for the minimise button.
     const HTMINBUTTON: usize = 8;
+    const HTCAPTION: usize = 2;
 
     fn set_transitions(h: HWND, enabled: bool) {
         let v = BOOL(if enabled { 0 } else { 1 });
@@ -426,8 +434,18 @@ mod platform {
             let lp = LPARAM((((y as i16 as u16 as u32) << 16) | (x as i16 as u16 as u32)) as isize);
             let mut hit = 0usize;
             let ok = SendMessageTimeoutW(root, WM_NCHITTEST, WPARAM(0), lp, SMTO_ABORTIFHUNG | SMTO_BLOCK, 40, Some(&mut hit));
-            (ok.0 != 0 && hit == HTMINBUTTON).then_some(root.0 as isize)
+            (ok.0 != 0 && (hit == HTMINBUTTON || hit == HTCAPTION && drawn_min_button(root, x, y))).then_some(root.0 as isize)
         }
+    }
+
+    /// Windows' own title bars answer the hit test with the buttons' old, narrower places.
+    /// This asks where they are drawn. Apps with a title bar of their own have none here.
+    unsafe fn drawn_min_button(h: HWND, x: i32, y: i32) -> bool {
+        let (mut wr, mut all) = (RECT::default(), RECT::default());
+        GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_MINIMIZEBOX.0 != 0
+            && GetWindowRect(h, &mut wr).is_ok()
+            && DwmGetWindowAttribute(h, DWMWA_CAPTION_BUTTON_BOUNDS, &mut all as *mut RECT as _, std::mem::size_of::<RECT>() as u32).is_ok()
+            && super::first_of_three([all.left, all.top, all.right, all.bottom], x - wr.left, y - wr.top)
     }
 
     pub fn capture(hwnd: isize) -> Option<Frame> {
@@ -581,5 +599,18 @@ mod cache_tests {
         }
         assert_eq!(cache.len(), MAX_CACHED);
         assert_eq!(cache.last().unwrap().hwnd, 19);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_minimise_button_counts() {
+        let all = [563, 0, 709, 30];
+        let on = |x, y| super::first_of_three(all, x, y);
+        assert!(on(563, 5) && on(593, 20) && on(610, 29));
+        assert!(!on(562, 5) && !on(612, 5) && !on(700, 5) && !on(593, 30));
+        // An app that draws its own title bar.
+        assert!(!super::first_of_three([1911, 0, 1911, 30], 1911, 5));
     }
 }
