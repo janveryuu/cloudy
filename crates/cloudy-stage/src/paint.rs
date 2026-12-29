@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 
 use kurbo::{Arc, BezPath, PathEl};
-use windows::core::{w, Interface, Result, HSTRING};
+use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -18,6 +18,7 @@ use windows::Win32::Graphics::Gdi::HDC;
 use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::color::{self, Rgba};
+use crate::liquid::{Bar, Behind};
 
 mod op {
     pub const SAVE: i32 = 1;
@@ -38,6 +39,8 @@ mod op {
     pub const ART_PIXEL: i32 = 16;
     pub const LINE_OF_TEXT: i32 = 17;
     pub const SHADOW: i32 = 18;
+    pub const LIQUID: i32 = 19;
+    pub const SYSTEM_LINE: i32 = 20;
 }
 
 mod seg {
@@ -51,6 +54,8 @@ mod seg {
 
 /// Premultiplied BGRA pixels.
 struct Picture {
+    /// No other picture ever has this one, unlike its number.
+    stamp: u32,
     w: u32,
     h: u32,
     pixels: Vec<u8>,
@@ -93,16 +98,32 @@ pub struct Painter {
     write: IDWriteFactory6,
     font: Option<IDWriteFontResource>,
     faces: HashMap<u32, IDWriteFontFace5>,
+    /// Windows' own interface font.
+    system: PCWSTR,
     /// The app's font for whole lines of text, and its family name.
     family: Option<(IDWriteFontCollection2, HSTRING)>,
     lines: HashMap<LineKey, IDWriteTextLayout>,
     /// Small rectangles waiting to be drawn together.
     tiles: Tiles,
     sheet: Option<ID2D1Bitmap>,
+    /// Dock bodies as last drawn, by dock.
+    bars: HashMap<u32, Body>,
+    stamps: u32,
+    /// The window being drawn, in pixels.
+    window: [u32; 2],
 }
 
-/// Text, size, weight, widest it may get, and whether digits share one width.
-type LineKey = (u32, u32, u32, u32, bool);
+/// A dock's body, kept until something about it changes.
+struct Body {
+    bar: Bar,
+    behind: u32,
+    /// Left, top, width, height in pixels.
+    at: [u32; 4],
+    bitmap: ID2D1Bitmap,
+}
+
+/// Text, size, weight, widest it may get, whether digits share one width, and whose font.
+type LineKey = (u32, u32, u32, u32, bool, bool);
 
 fn v(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
@@ -141,6 +162,7 @@ impl Painter {
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = rt.CreateSolidColorBrush(&d2d([0.0; 4]), None)?;
             let write: IDWriteFactory6 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED)?;
+            let system = system_font(&write);
             Ok(Self {
                 factory,
                 rt,
@@ -155,9 +177,13 @@ impl Painter {
                 font: None,
                 faces: HashMap::new(),
                 family: None,
+                system,
                 lines: HashMap::new(),
                 tiles: Tiles::default(),
                 sheet: None,
+                bars: HashMap::new(),
+                stamps: 0,
+                window: [0; 2],
             })
         }
     }
@@ -195,7 +221,8 @@ impl Painter {
             let k = |c: u8| ((c as u32 * a + 127) / 255) as u8;
             (p[0], p[1], p[2]) = (k(p[2]), k(p[1]), k(p[0]));
         }
-        let made = Some(Picture { w, h, pixels, levels: Vec::new() });
+        self.stamps += 1;
+        let made = Some(Picture { stamp: self.stamps, w, h, pixels, levels: Vec::new() });
         let at = self.pictures.iter().position(Option::is_none).unwrap_or(self.pictures.len());
         if at == self.pictures.len() {
             self.pictures.push(made);
@@ -250,6 +277,7 @@ impl Painter {
     /// Draws the layers into `dirty` (left, top, right, bottom) of a w x h bitmap.
     pub fn paint(&mut self, dc: HDC, w: i32, h: i32, dirty: [i32; 4], under: &[(D2D_RECT_F, Rgba)], layers: &[Layer]) -> Result<()> {
         // SAFETY: `dc` holds a 32-bit bitmap of at least w x h; calls stay on this thread.
+        self.window = [w as u32, h as u32];
         unsafe {
             self.rt.BindDC(dc, &RECT { left: 0, top: 0, right: w, bottom: h })?;
             self.rt.BeginDraw();
@@ -290,7 +318,7 @@ impl Painter {
             let code = ops[i] as i32;
             let a = &ops[i + 1..];
             // Rectangles pile up until something else is drawn over them.
-            if matches!(code, op::IMAGE | op::FILL | op::FILL_EVEN_ODD | op::STROKE | op::CLIP | op::TEXT | op::LINE_OF_TEXT | op::SHADOW) || (code == op::RESTORE && saved.last().is_some_and(|s| s.clips < clips.len())) {
+            if matches!(code, op::IMAGE | op::FILL | op::FILL_EVEN_ODD | op::STROKE | op::CLIP | op::TEXT | op::LINE_OF_TEXT | op::SYSTEM_LINE | op::SHADOW | op::LIQUID) || (code == op::RESTORE && saved.last().is_some_and(|s| s.clips < clips.len())) {
                 self.lay_tiles(&now.m);
             }
             let turn = |s: &mut State, m: Matrix3x2| {
@@ -399,12 +427,13 @@ impl Painter {
                     }
                     n + 7
                 }
-                op::LINE_OF_TEXT => {
+                op::LINE_OF_TEXT | op::SYSTEM_LINE => {
                     let (brush, n) = self.paint_of(a, now.alpha * layer.alpha);
                     // text, left, middle, size, weight, widest (0: any), equally wide digits
                     if let (Some(b), Some(&[id, x, y, size, weight, widest, even])) = (brush, a.get(n..n + 7)) {
-                        if let Ok(line) = self.line(id as u32, size, weight as u32, widest, even > 0.0) {
-                            self.rt.DrawTextLayout(v(x, y - size * LINE / 2.0), &line, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                        let own = code == op::LINE_OF_TEXT;
+                        if let Ok(line) = self.line(id as u32, size, weight as u32, widest, even > 0.0, own) {
+                            self.rt.DrawTextLayout(v(x, y - size * measures(own).0 / 2.0), &line, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
                         }
                     }
                     n + 7
@@ -414,6 +443,11 @@ impl Painter {
                         self.shadow([a[1], a[2], a[3], a[4]], a[5], [c[0], c[1], c[2], c[3] * (now.alpha * layer.alpha).clamp(0.0, 1.0)], &now.m);
                     }
                     6
+                }
+                op::LIQUID if a.len() >= 20 => {
+                    self.liquid(&a[..20]);
+                    self.rt.SetTransform(&now.m);
+                    20
                 }
                 // Unknown or cut short: the rest can't be read either.
                 _ => break,
@@ -707,8 +741,8 @@ impl Painter {
     }
 
     /// One line in the app's font, or Windows' own where that has no such letter. Too long: it ends in "…".
-    unsafe fn line(&mut self, id: u32, size: f32, weight: u32, widest: f32, even: bool) -> Result<IDWriteTextLayout> {
-        let key = (id, size.to_bits(), weight, widest.to_bits(), even);
+    unsafe fn line(&mut self, id: u32, size: f32, weight: u32, widest: f32, even: bool, own: bool) -> Result<IDWriteTextLayout> {
+        let key = (id, size.to_bits(), weight, widest.to_bits(), even, own);
         if let Some(l) = self.lines.get(&key) {
             return Ok(l.clone());
         }
@@ -717,21 +751,25 @@ impl Painter {
             self.lines.clear();
         }
         let text: Vec<u16> = self.texts.get(&id).map(|t| t.encode_utf16().collect()).unwrap_or_default();
-        let made = self.lay_out(&text, size, weight, widest, even)?;
+        let made = self.lay_out(&text, size, weight, widest, even, own)?;
         self.lines.insert(key, made.clone());
         Ok(made)
     }
 
-    unsafe fn lay_out(&self, text: &[u16], size: f32, weight: u32, widest: f32, even: bool) -> Result<IDWriteTextLayout> {
-        let axis = [DWRITE_FONT_AXIS_VALUE { axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT, value: weight as f32 }];
-        let format = match &self.family {
-            Some((all, name)) => self.write.CreateTextFormat(name, all, &axis, size, w!(""))?,
-            None => self.write.CreateTextFormat(w!("Segoe UI"), None, &axis, size, w!(""))?,
+    unsafe fn lay_out(&self, text: &[u16], size: f32, weight: u32, widest: f32, even: bool, own: bool) -> Result<IDWriteTextLayout> {
+        // The optical size of "Segoe UI Variable Text"; fonts without that axis ignore it.
+        let axis = [
+            DWRITE_FONT_AXIS_VALUE { axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT, value: weight as f32 },
+            DWRITE_FONT_AXIS_VALUE { axisTag: DWRITE_FONT_AXIS_TAG_OPTICAL_SIZE, value: 10.5 },
+        ];
+        let format = match self.family.as_ref().filter(|_| own) {
+            Some((all, name)) => self.write.CreateTextFormat(name, all, &axis[..1], size, w!(""))?,
+            None => self.write.CreateTextFormat(self.system, None, &axis, size, w!(""))?,
         };
         format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
         // Letters from another font must not push the line up or down.
-        format.cast::<IDWriteTextFormat>()?.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, size * LINE, size * ASCENT)?;
-        let line = self.write.CreateTextLayout(text, &format, if widest > 0.0 { widest } else { 10_000.0 }, size * LINE)?;
+        format.cast::<IDWriteTextFormat>()?.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, size * measures(own).0, size * measures(own).1)?;
+        let line = self.write.CreateTextLayout(text, &format, if widest > 0.0 { widest } else { 10_000.0 }, size * measures(own).0)?;
         if widest > 0.0 {
             let dots = self.write.CreateEllipsisTrimmingSign(&format)?;
             line.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &dots)?;
@@ -744,17 +782,54 @@ impl Painter {
         Ok(line)
     }
 
-    /// Width of a line drawn with LINE_OF_TEXT.
-    pub fn measure_line(&self, text: &str, size: f32, weight: u32, even: bool) -> f32 {
+    /// Width of a line drawn with LINE_OF_TEXT (`own`) or SYSTEM_LINE.
+    pub fn measure_line(&self, text: &str, size: f32, weight: u32, even: bool, own: bool) -> f32 {
         let text: Vec<u16> = text.encode_utf16().collect();
         let mut m = DWRITE_TEXT_METRICS::default();
         // SAFETY: plain layout calls on this thread; `m` outlives them.
         unsafe {
-            match self.lay_out(&text, size, weight, 0.0, even) {
+            match self.lay_out(&text, size, weight, 0.0, even, own) {
                 Ok(l) if l.GetMetrics(&mut m).is_ok() => m.widthIncludingTrailingWhitespace,
                 _ => 0.0,
             }
         }
+    }
+
+    /// dock, picture behind (-1: none), where that picture sits (4), the bar (4), bulge middle and
+    /// height, colour (3), glass, highlight, shadow, side, scale. All in pixels of the window but
+    /// the bar and its bulge, which are in units, and nothing here is turned or moved by the drawing around it.
+    unsafe fn liquid(&mut self, a: &[f32]) {
+        let bar = Bar {
+            rect: [a[6], a[7], a[8], a[9]],
+            bump_x: a[10],
+            bump: a[11],
+            fill: [a[12], a[13], a[14]],
+            glass: a[15],
+            highlight: a[16],
+            shadow: a[17],
+            side: a[18] as u8,
+            scale: a[19],
+            window: self.window,
+        };
+        let pic = if a[1] < 0.0 { None } else { self.pictures.get(a[1] as usize).and_then(Option::as_ref) };
+        let behind = pic.map_or(0, |p| p.stamp);
+        let id = a[0] as u32;
+        if !self.bars.get(&id).is_some_and(|b| b.bar == bar && b.behind == behind) {
+            let behind_it = pic.map(|p| Behind { w: p.w, h: p.h, pixels: &p.pixels, at: [a[2], a[3], a[4], a[5]] });
+            let Some(at) = bar.draw(behind_it.as_ref(), &mut self.tiles.pixels) else { return };
+            let size = D2D_SIZE_U { width: at[2], height: at[3] };
+            // A bulge moves many times a second: keep the bitmap while its size stays.
+            let same = self.bars.remove(&id).map(|b| b.bitmap).filter(|b| b.GetPixelSize() == size);
+            let Some(bitmap) = same.or_else(|| self.rt.CreateBitmap(size, None, 0, &BITMAP).ok()) else { return };
+            if bitmap.CopyFromMemory(None, self.tiles.pixels.as_ptr().cast(), at[2] * 4).is_err() {
+                return;
+            }
+            self.bars.insert(id, Body { bar, behind, at, bitmap });
+        }
+        let Some(b) = self.bars.get(&id) else { return };
+        let [l, t, w, h] = b.at.map(|n| n as f32);
+        self.rt.SetTransform(&Matrix3x2::identity());
+        self.rt.DrawBitmap(&b.bitmap, Some(&rect(l, t, w, h)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
     }
 
     /// The soft shadow of a box: x, y, w, h and how far it spreads (a CSS blur is twice that).
@@ -850,9 +925,23 @@ fn halve(from: &[u8], w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-/// Height of a line and of its letters above the baseline, in font sizes (Nunito's own).
-const LINE: f32 = 1.364;
-const ASCENT: f32 = 1.011;
+/// Windows 11's variable font, or the one before it.
+fn system_font(write: &IDWriteFactory6) -> PCWSTR {
+    let new = w!("Segoe UI Variable");
+    let (mut at, mut there) = (0, windows::core::BOOL(0));
+    // SAFETY: plain queries with out-pointers that outlive the calls.
+    unsafe {
+        if let Ok(all) = write.GetSystemFontCollection(false, DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC) {
+            let _ = all.FindFamilyName(new, &mut at, &mut there);
+        }
+    }
+    if there.as_bool() { new } else { w!("Segoe UI") }
+}
+
+/// Height of a line and of its letters above the baseline, in font sizes: the app's font's, or Windows'.
+fn measures(own: bool) -> (f32, f32) {
+    if own { (1.364, 1.011) } else { (1.330, 1.079) }
+}
 
 /// How much of a soft edge at 0 has filled in at `x` (the normal distribution).
 fn edge(x: f32) -> f32 {
@@ -1158,14 +1247,43 @@ mod tests {
     fn lines_use_the_app_font_at_every_weight() {
         let mut p = Painter::new().unwrap();
         let Some(font) = nunito() else { return };
-        let fallback = p.measure_line("Reading a file", 13.0, 700, false);
+        let fallback = p.measure_line("Reading a file", 13.0, 700, false, true);
         p.font(&font).unwrap();
-        let widths: Vec<f32> = [400, 600, 700, 800].map(|w| p.measure_line("Reading a file", 13.0, w, false)).to_vec();
+        let widths: Vec<f32> = [400, 600, 700, 800].map(|w| p.measure_line("Reading a file", 13.0, w, false, true)).to_vec();
         assert!(widths.windows(2).all(|w| w[1] > w[0] + 0.2), "{widths:?}");
         assert!((widths[2] - fallback).abs() > 0.5, "still in Segoe UI");
         // The same letters measured one by one, for the pet's own labels.
         assert!((widths[2] - p.measure("Reading a file", 13.0, 700)).abs() < 1.5);
-        assert_eq!(p.measure_line("11:11", 13.0, 700, true), p.measure_line("08:08", 13.0, 700, true));
+        assert_eq!(p.measure_line("11:11", 13.0, 700, true, true), p.measure_line("08:08", 13.0, 700, true, true));
+    }
+
+    #[test]
+    fn system_lines_leave_the_app_font_alone() {
+        let mut p = Painter::new().unwrap();
+        let before = p.measure_line("Search or open", 12.5, 400, true, false);
+        if let Some(font) = nunito() {
+            p.font(&font).unwrap();
+        }
+        assert_eq!(p.measure_line("Search or open", 12.5, 400, true, false), before);
+        assert!(p.measure_line("Search or open", 12.5, 700, true, false) > before + 1.0);
+        assert_eq!(p.measure_line("11%", 12.0, 600, true, false), p.measure_line("80%", 12.0, 600, true, false));
+    }
+
+    #[test]
+    fn a_dock_body_is_redrawn_when_what_is_behind_it_changes() {
+        let mut p = Painter::new().unwrap();
+        let s = crate::surface::Bitmap::new(200, 60).unwrap();
+        let shot = |p: &mut Painter, picture: u32| {
+            let ops = vec![19.0, 0.0, picture as f32, 0.0, 0.0, 200.0, 60.0, 10.0, 6.0, 190.0, 54.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+            p.paint(s.dc(), 200, 60, [0, 0, 200, 60], &[], &[Layer { area: [0.0, 0.0, 200.0, 60.0], alpha: 1.0, ops }]).unwrap();
+            s.pixels()[(30 * 200 + 100) * 4]
+        };
+        let black = p.picture(1, 1, vec![0, 0, 0, 255]).unwrap();
+        assert!(shot(&mut p, black) < 30);
+        p.release_picture(black);
+        let white = p.picture(1, 1, vec![255; 4]).unwrap();
+        assert_eq!(white, black, "the number is used again");
+        assert!(shot(&mut p, white) > 240);
     }
 
     #[test]

@@ -239,14 +239,67 @@ fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<RefCell<Shared>>) -> rquickjs::Resul
         }),
     )?;
 
+    // A picture so blurred that only its colours are left: number, width, height.
+    let s = shared.clone();
+    host.set(
+        "soft",
+        Function::new(ctx.clone(), move |src: String| -> Vec<u32> {
+            let s = &mut *s.borrow_mut();
+            let key = format!("{SOFT}{src}");
+            if let Some((id, w, h)) = s.pictures.get(&key) {
+                return vec![*id, *w, *h];
+            }
+            let Some(img) = bytes(s, &src).and_then(|raw| image::load_from_memory(&raw).ok()) else { return Vec::new() };
+            let small = img.thumbnail_exact(16, 16).to_rgb8();
+            let mut soft = image::DynamicImage::ImageRgb8(image::imageops::resize(&small, 64, 64, image::imageops::FilterType::Gaussian)).to_rgba8();
+            for p in soft.pixels_mut() {
+                // As the page's `saturate(1.3)`.
+                let [r, g, b, _] = p.0.map(f32::from);
+                let grey = 0.213 * r + 0.715 * g + 0.072 * b;
+                for (to, from) in p.0.iter_mut().zip([r, g, b]) {
+                    *to = (grey + (from - grey) * 1.3).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+            let Some(id) = s.painter.picture(64, 64, soft.into_raw()) else { return Vec::new() };
+            s.pictures.insert(key, (id, 64, 64));
+            vec![id, 64, 64]
+        }),
+    )?;
+
+    // A moving picture, each frame no larger than `most`: number, width, height, milliseconds, and so on.
+    // The caller lets the frames go by number (`drop`).
+    let s = shared.clone();
+    host.set(
+        "frames",
+        Function::new(ctx.clone(), move |src: String, most: u32| -> Vec<u32> {
+            let s = &mut *s.borrow_mut();
+            let raw = bytes(s, &src).unwrap_or_default();
+            let mut out = Vec::new();
+            for (img, ms) in frames(&raw, most) {
+                let (w, h) = img.dimensions();
+                if let Some(id) = s.painter.picture(w, h, img.into_raw()) {
+                    out.extend([id, w, h, ms]);
+                }
+            }
+            if out.is_empty() {
+                s.host.log("missing moving picture");
+            }
+            out
+        }),
+    )?;
+    let s = shared.clone();
+    host.set("drop", Function::new(ctx.clone(), move |id: u32| s.borrow_mut().painter.release_picture(id)))?;
+
     // For pictures that come and go: album art, app icons, thumbnails.
     let s = shared.clone();
     host.set(
         "release",
         Function::new(ctx.clone(), move |src: String| {
             let s = &mut *s.borrow_mut();
-            if let Some((id, ..)) = s.pictures.remove(&src) {
-                s.painter.release_picture(id);
+            for key in [format!("{SOFT}{src}"), src] {
+                if let Some((id, ..)) = s.pictures.remove(&key) {
+                    s.painter.release_picture(id);
+                }
             }
         }),
     )?;
@@ -314,7 +367,9 @@ fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<RefCell<Shared>>) -> rquickjs::Resul
     let s = shared.clone();
     host.set(
         "width",
-        Function::new(ctx.clone(), move |text: String, size: f64, weight: u32, even: bool| s.borrow().painter.measure_line(&text, size as f32, weight, even) as f64),
+        Function::new(ctx.clone(), move |text: String, size: f64, weight: u32, even: bool, system: rquickjs::function::Opt<bool>| {
+            s.borrow().painter.measure_line(&text, size as f32, weight, even, !system.0.unwrap_or(false)) as f64
+        }),
     )?;
 
     let s = shared.clone();
@@ -343,6 +398,39 @@ fn bytes(s: &mut Shared, src: &str) -> Option<Vec<u8>> {
         Some((_, b)) => base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).ok(),
         None => s.host.asset(src),
     }
+}
+
+/// Marks the blurred copy of a picture.
+const SOFT: &str = "soft:";
+/// All frames of a moving picture together take no more than this.
+const FRAMES_ROOM: usize = 24 << 20;
+
+/// The frames of a GIF (or the one of any other picture), and how long each stays.
+fn frames(raw: &[u8], most: u32) -> Vec<(image::RgbaImage, u32)> {
+    use image::AnimationDecoder;
+    let fit = |img: image::RgbaImage| {
+        let side = img.width().max(img.height());
+        if most == 0 || side <= most {
+            return img;
+        }
+        let to = |n: u32| (n * most / side).max(1);
+        image::imageops::thumbnail(&img, to(img.width()), to(img.height()))
+    };
+    if !raw.starts_with(b"GIF8") {
+        return image::load_from_memory(raw).ok().map(|i| (fit(i.to_rgba8()), 0)).into_iter().collect();
+    }
+    let Ok(gif) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(raw)) else { return Vec::new() };
+    let (mut out, mut room) = (Vec::new(), FRAMES_ROOM);
+    for f in gif.into_frames().map_while(Result::ok) {
+        let (n, d) = f.delay().numer_denom_ms();
+        // Browsers slow down the ones that ask for no pause at all.
+        let ms = if n / d.max(1) < 20 { 100 } else { n / d.max(1) };
+        let img = fit(f.into_buffer());
+        let Some(left) = room.checked_sub(img.as_raw().len()) else { break };
+        room = left;
+        out.push((img, ms));
+    }
+    out
 }
 
 /// `most`: the longest side worth keeping (0: all of it).
@@ -407,6 +495,22 @@ mod tests {
         let stage = Stage::new("globalThis.__event = () => { for (;;) {} }; globalThis.__frame = () => -1;", Box::<Quiet>::default()).unwrap();
         assert!(stage.event("x", "{}").is_err());
         assert!(stage.frame().is_ok());
+    }
+
+    #[test]
+    fn moving_pictures_come_apart_into_frames() {
+        use image::{codecs::gif::GifEncoder, Delay, Frame, Rgba, RgbaImage};
+        let mut gif = Vec::new();
+        {
+            let mut enc = GifEncoder::new(&mut gif);
+            for (n, ms) in [(10u8, 0), (200, 80)] {
+                enc.encode_frame(Frame::from_parts(RgbaImage::from_pixel(40, 20, Rgba([n, n, n, 255])), 0, 0, Delay::from_numer_denom_ms(ms, 1))).unwrap();
+            }
+        }
+        let got = frames(&gif, 20);
+        assert_eq!(got.iter().map(|(i, ms)| (i.dimensions(), *ms)).collect::<Vec<_>>(), [((20, 10), 100), ((20, 10), 80)]);
+        assert!(got[1].0.get_pixel(5, 5).0[0] > 180);
+        assert!(frames(b"GIF89a broken", 20).is_empty() && frames(b"", 0).is_empty());
     }
 
     #[test]
