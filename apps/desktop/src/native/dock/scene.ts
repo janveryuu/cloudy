@@ -31,6 +31,10 @@ const PET = 34;
 const DETACH = 8;
 const PICK_UP = 3;
 const MUSIC = { stiffness: 420, damping: 38 };
+/** How long the cursor rests before a page is started, so passing by starts nothing. */
+const WARM_MS = 120;
+/** What opens a page when clicked, and which. Apps don't: they mostly just start. */
+const OPENS: Record<string, "launcher" | "menu"> = { start: "launcher", search: "launcher", weather: "menu", cpu: "menu", gpu: "menu", ram: "menu", volume: "menu", net: "menu", tray: "menu", clock: "menu" };
 const TIP = { wait: 420, warm: 600, out: 80 };
 /** Room around the bar that the glass bends into view. */
 const AROUND = { side: 28, above: 32, below: 8 };
@@ -132,6 +136,7 @@ export class DockScene {
   private tip: { zone: string; text: string; extra: string; at: number } | null = null;
   private oldTip: { text: string; extra: string; x: number; left: number } | null = null;
   private tipTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  private warmTimer: ReturnType<typeof setTimeout> | 0 = 0;
   private tipLeft = -1e9;
 
   private readonly glass = { id: -1, at: [0, 0, 0, 0] as Area, same: 0, timer: 0 as ReturnType<typeof setTimeout> | 0, on: false, still: false, blind: false, seen: false, bright: false, judged: -1e9 };
@@ -154,7 +159,7 @@ export class DockScene {
   }
 
   close(): void {
-    [this.hideTimer, this.tipTimer, this.glass.timer, this.iconsTimer].forEach((t) => clearTimeout(t));
+    [this.hideTimer, this.tipTimer, this.warmTimer, this.glass.timer, this.iconsTimer].forEach((t) => clearTimeout(t));
     this.picture?.release();
     if (this.glass.id >= 0) host().drop(this.glass.id);
   }
@@ -394,6 +399,14 @@ export class DockScene {
     this.under = id;
     this.touched = true;
     this.hint(zone);
+    this.warm(id);
+  }
+
+  /** The cursor rests on something that opens a page: have the page ready by the time it is pressed. */
+  private warm(id: string | null): void {
+    clearTimeout(this.warmTimer);
+    const what = id === null ? undefined : OPENS[id];
+    if (what && !this.menu && !this.launcher) this.warmTimer = setTimeout(() => this.send("dock_warm", { what }), WARM_MS);
   }
 
   /** The bulge and the swelling icons go after the cursor. */

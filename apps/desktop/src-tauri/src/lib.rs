@@ -241,6 +241,9 @@ pub fn run() {
         ])
         // Closing Cloudy Home (however it's closed) brings out the companions.
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Focused(_)) {
+                windows::used(window.label());
+            }
             if window.label() == companions::HOME_LABEL && matches!(event, tauri::WindowEvent::Destroyed) {
                 companions::launch(window.app_handle());
             }

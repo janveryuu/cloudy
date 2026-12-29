@@ -1,6 +1,6 @@
 # Light Cloudy: 50-100 MB while resting
 
-Status: **option B approved 2026-12-28**. A slower first open is accepted. There is no low-end PC to test on, so phase 5 is a simulation. Phases 1 and 2 are built (branch `feat/native-rest`), neither installed yet.
+Status: **option B approved 2026-12-28**. A slower first open is accepted. There is no low-end PC to test on, so phase 5 is a simulation. Phases 1 to 4 are built (branch `feat/native-rest`).
 
 ## Goal
 
@@ -88,8 +88,26 @@ Each phase ships by itself behind a setting, so the current version stays one sw
 - Glass is the open question. Try the capture with a small CPU blur first, because a graphics device may cost tens of MB. Matte themes do not need either.
 - Gate: a full dock checklist, taskbar recovery after a crash, and glass that looks right to the owner.
 
+*Phase 3 result, 2026-12-29 (test build, everything on, this PC):*
+
+- 26 of 26 dock states match the page; the worst differs in 1.32% of its pixels.
+- Pet, island and dock together rest at **51-59 MB private (36-45 MB in RAM), 2 processes, no browser**. CPU 1-2% while an agent works.
+- A hover redraws only what moved: 7-10 million cycles a frame, from 15-27.
+- The genie effect is native too, and starts from the whole minimise button on Windows' own title bars.
+- Tried in the running app with a real pointer: hover, names, menus, drag and drop, Start, clock, load, auto-hide on the left, right side, matte and glass, genie from the dock and from the title bar.
+- Taskbar back 0.12 s after the core was killed.
+- Not tested: a second monitor, a change of display scale, file drops, right-to-left in the running app.
+
+*A leak found on the way.* Every 0.9 s Cloudy opened a new connection to Windows' media service. After 13-16 hours the installed app held 17,000 threads and 1.3 GB, Windows' service another 16,000 and 1.4 GB. Cloudy now keeps one connection, is told about changes, gives up on a stuck service after 4 s and asks it less and less. Only checked against a clogged service so far, not yet over a long run with a healthy one.
+
 **4. Let the browser go.** Close WebView2 completely about 30 s after the last page closes. Start it early when the pointer heads for the island. Make the genie effect native or start it on demand.
 - Gate: **resting at 100 MB or less**, no browser processes left, and 50 open and close cycles without growth.
+
+*Phase 4 result, 2026-12-29:* gate met.
+
+- No browser at rest. It is gone 1.3-1.7 s after its last page, which goes 30-40 s after it was last used.
+- 57 menus opened and closed: the core stayed at 80-81 MB, about 900 handles and 73 threads.
+- A menu takes 0.5-0.6 s without the browser (1.3 s once, up to 1.8 s in the moment the old one is closing) and about 0.17 s after that. Resting the pointer on Start or a widget starts the page ahead of the click.
 
 **5. Low-end pass.** Test on a real 4 GB or dual-core PC, on battery, with a 24-hour run and the scripted mouse test.
 - Gate: resting under 2% CPU on that PC and memory growth under 10%.

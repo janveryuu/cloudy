@@ -208,7 +208,10 @@ fn watch(rx: Receiver<Msg>, mut show: impl FnMut(MediaState, bool, bool)) {
                 fails += 1;
                 link = None;
                 due = looked + backoff(fails);
-                show(MediaState::default(), false, force);
+                // One missed answer is no reason to take the song off the dock.
+                if fails > 2 {
+                    show(MediaState::default(), false, force);
+                }
             }
         }
     }

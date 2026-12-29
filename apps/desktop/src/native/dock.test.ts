@@ -20,7 +20,7 @@ const core = fakeHost(
     media_state: { ...song, available: false, title: "" },
     weather_get: { status: "ok", place: null, forecast: { place: { name: "Manila" }, fetchedAt: 0, utcOffset: 0, current: { temp: 28.4, code: 2, isDay: true }, hours: [], days: [], aqi: null } },
     net_wifi: { available: true, on: true, connected: { signal: 80 }, wired: false },
-    dock_menu_open: null, dock_app_click: null, dock_toggle_launcher: null, dock_pins_reorder: null, dock_volume: null, dock_show_desktop: null, settings_set: null, dock_player_detach: null, media_command: null,
+    dock_menu_open: null, dock_warm: null, dock_app_click: null, dock_toggle_launcher: null, dock_pins_reorder: null, dock_volume: null, dock_show_desktop: null, settings_set: null, dock_player_detach: null, media_command: null,
   },
 );
 const { calls, names, send, run } = core;
@@ -113,6 +113,25 @@ async function rested() {
   await run(100);
   return hitbox()?.[0];
 }
+
+it("gets a page ready when the cursor rests on what opens it", async () => {
+  const { x, width } = (await rested())!;
+  calls.length = 0;
+  mouse("hover", icons.edge!);
+  await run(300);
+  expect(ask("dock_warm")).toBeUndefined();
+  mouse("hover", x + width - 40);
+  await run(60);
+  expect(ask("dock_warm")).toBeUndefined();
+  await run(120);
+  expect(ask("dock_warm")).toEqual({ n: 0, what: "menu" });
+  calls.length = 0;
+  mouse("hover", x + width - 41);
+  await run(300);
+  expect(ask("dock_warm")).toBeUndefined();
+  feed(300, 10, false);
+  await run(900);
+});
 
 it("names an app after a moment, and the next one at once", async () => {
   mouse("hover", icons.edge!);

@@ -66,7 +66,16 @@ static ANCHOR: std::sync::Mutex<(i32, i32)> = std::sync::Mutex::new((0, 0));
 /// The last open request: a menu page that starts after it was sent picks it up here.
 static PENDING: std::sync::Mutex<Option<OpenPayload>> = std::sync::Mutex::new(None);
 
+/// The cursor rests on something that opens a menu: have the page ready, still hidden.
+pub fn warm(app: &AppHandle<Wry>) -> Result<(), String> {
+    crate::windows::used(LABEL);
+    ensure_window(app).map(drop)
+}
+
 fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
+    // A click may come while the page is being made for the hover before it.
+    static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(w) = app.get_webview_window(LABEL) {
         return Ok(w);
     }
@@ -154,6 +163,10 @@ pub fn dock_menu_pending() -> Option<OpenPayload> {
 pub fn dock_menu_hide(app: AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.hide();
+    }
+    // Over with: a page made for a hover later must not open it again.
+    if let Ok(mut p) = PENDING.lock() {
+        *p = None;
     }
     set_open(&app, false);
 }

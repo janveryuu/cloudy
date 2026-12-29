@@ -57,7 +57,16 @@ pub fn start_at(dock: &str, x: f64, y: f64) {
 static INDEX: Mutex<Option<(Instant, Vec<IndexedApp>)>> = Mutex::new(None);
 const INDEX_TTL: Duration = Duration::from_secs(90);
 
+/// The cursor rests on something that opens this: have it ready, still hidden.
+pub fn warm(app: &AppHandle<Wry>) -> Result<(), String> {
+    crate::windows::used(LABEL);
+    ensure_window(app).map(drop)
+}
+
 fn ensure_window(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
+    // A click may come while the page is being made for the hover before it.
+    static MAKING: Mutex<()> = Mutex::new(());
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(w) = app.get_webview_window(LABEL) {
         return Ok(w);
     }

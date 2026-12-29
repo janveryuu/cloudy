@@ -63,6 +63,20 @@ pub fn open_pet_page(app: &AppHandle, visible: bool) {
     }
 }
 
+/// When a page was last shown, hidden or asked for ahead of time.
+static USED: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// Starts the wait before a hidden page is released anew.
+pub fn used(label: &str) {
+    let mut all = USED.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(l, _)| l != label);
+    all.push((label.to_owned(), std::time::Instant::now()));
+}
+
+fn unused_for(label: &str) -> Option<std::time::Duration> {
+    USED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(l, _)| l == label).map(|(_, at)| at.elapsed())
+}
+
 /// Keep recent menus for fast repeat clicks, but never keep an unused
 /// renderer alive for the rest of the day. Home and editors are excluded.
 pub fn release_idle_menus(app: AppHandle) {
@@ -77,7 +91,9 @@ pub fn release_idle_menus(app: AppHandle) {
                     hidden_since.remove(label);
                     continue;
                 }
-                if hidden_since.entry(label).or_insert_with(Instant::now).elapsed() < Duration::from_secs(30) {
+                // A menu opened and closed between two looks counts as used too.
+                let hidden = hidden_since.entry(label).or_insert_with(Instant::now).elapsed();
+                if unused_for(label).map_or(hidden, |u| u.min(hidden)) < Duration::from_secs(30) {
                     continue;
                 }
                 hidden_since.remove(label);

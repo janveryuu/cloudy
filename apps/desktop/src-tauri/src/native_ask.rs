@@ -62,6 +62,13 @@ async fn answer(app: &AppHandle, name: &str, args: &Value) -> Result<Value, Stri
             let icon = serde_json::from_value(args["icon"].clone()).ok();
             value(dock::apps::app_click(&dock_in(app, args)?, app, &text("id"), icon, args["genie"].as_bool().unwrap_or(false))?)
         }
+        "dock_warm" => {
+            match args["what"].as_str() {
+                Some("launcher") => dock::launcher::warm(app)?,
+                _ => dock::popover::warm(app)?,
+            }
+            Ok(Value::Null)
+        }
         "dock_menu_open" => {
             let at = (args["x"].as_f64().unwrap_or(f64::NAN), args["y"].as_f64().unwrap_or(f64::NAN));
             value(dock::popover::open_menu(app, &dock_in(app, args)?, text("kind"), at, args["appId"].as_str().map(str::to_owned))?)
