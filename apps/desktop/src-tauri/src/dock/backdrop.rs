@@ -20,7 +20,7 @@ pub fn dock_backdrop(window: tauri::WebviewWindow) -> Result<Response, String> {
 /// Glass is off: go back to the user's own capture choice for the dock.
 #[tauri::command]
 pub fn dock_backdrop_stop(window: tauri::WebviewWindow) {
-    super::apply_capture_policy(&window);
+    super::apply_page_capture_policy(&window);
 }
 
 /// BGRA (top-down) → header + RGBA, opaque.
@@ -35,6 +35,9 @@ fn pack(bgra: &[u8], w: u32, h: u32) -> Vec<u8> {
 }
 
 #[cfg(windows)]
+pub use platform::part;
+
+#[cfg(windows)]
 mod platform {
     use super::{pack, STEP};
     use windows::Win32::Foundation::{HWND, RECT};
@@ -42,9 +45,25 @@ mod platform {
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, COLORONCOLOR, DIB_RGB_COLORS, HGDIOBJ, SRCCOPY,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindowVisible, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
 
     pub fn capture(hwnd: isize) -> Option<Vec<u8>> {
+        let h = HWND(hwnd as *mut _);
+        // SAFETY: a plain query. Native visibility can change before the webview
+        // receives its visibility event: an empty frame means wait, not failure.
+        if !unsafe { IsWindowVisible(h) }.as_bool() {
+            return Some(Vec::new());
+        }
+        let mut r = RECT::default();
+        // SAFETY: fills the RECT.
+        unsafe { GetWindowRect(h, &mut r) }.ok()?;
+        let (w, h, bgra) = part(hwnd, [0, 0, r.right - r.left, r.bottom - r.top], STEP)?;
+        Some(pack(&bgra, w, h))
+    }
+
+    /// What is behind part of a window (left, top, width, height in its pixels),
+    /// `step` times smaller. BGRA rows, top to bottom. It may be hidden still.
+    pub fn part(hwnd: isize, at: [i32; 4], step: i32) -> Option<(u32, u32, Vec<u8>)> {
         // SAFETY: GDI objects are created and released in this scope; the DIB
         // bits are only read while the bitmap is alive.
         unsafe {
@@ -53,11 +72,11 @@ mod platform {
             SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE).ok()?;
             let mut r = RECT::default();
             GetWindowRect(h, &mut r).ok()?;
-            let (sw, sh) = (r.right - r.left, r.bottom - r.top);
+            let (left, top, sw, sh) = (r.left + at[0], r.top + at[1], at[2], at[3]);
             if sw <= 0 || sh <= 0 || sw > 16384 || sh > 4096 {
                 return None;
             }
-            let (w, hgt) = ((sw / STEP).max(1), (sh / STEP).max(1));
+            let (w, hgt) = ((sw / step).max(1), (sh / step).max(1));
             let screen = GetDC(None);
             let dc = CreateCompatibleDC(Some(screen));
             let info = BITMAPINFO {
@@ -77,9 +96,9 @@ mod platform {
             if let Ok(bmp) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
                 let old = SelectObject(dc, HGDIOBJ(bmp.0));
                 SetStretchBltMode(dc, COLORONCOLOR);
-                if StretchBlt(dc, 0, 0, w, hgt, Some(screen), r.left, r.top, sw, sh, SRCCOPY).as_bool() && !bits.is_null() {
+                if StretchBlt(dc, 0, 0, w, hgt, Some(screen), left, top, sw, sh, SRCCOPY).as_bool() && !bits.is_null() {
                     let src = std::slice::from_raw_parts(bits as *const u8, (w * hgt * 4) as usize);
-                    out = Some(pack(src, w as u32, hgt as u32));
+                    out = Some((w as u32, hgt as u32, src.to_vec()));
                 }
                 SelectObject(dc, old);
                 let _ = DeleteObject(HGDIOBJ(bmp.0));

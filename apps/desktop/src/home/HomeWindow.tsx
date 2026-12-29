@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -20,9 +20,10 @@ import { PetPage } from "./pages/PetPage";
 import { FocusPage } from "./pages/FocusPage";
 import { AppearancePage, SettingsPage } from "./pages/SettingsPages";
 import { AccountPage, AgentsPage, DataPage, HelpPage, RemindersPage } from "./pages/SimplePages";
-import { StoreWindow } from "../windows/StoreWindow";
-import { FarmWindow } from "../windows/FarmWindow";
-import { PetLab } from "../windows/PetLab";
+
+const StoreWindow = lazy(() => import("../windows/StoreWindow").then((m) => ({ default: m.StoreWindow })));
+const FarmWindow = lazy(() => import("../windows/FarmWindow").then((m) => ({ default: m.FarmWindow })));
+const PetLab = lazy(() => import("../windows/PetLab").then((m) => ({ default: m.PetLab })));
 
 const STILL = new PetEngine().tick(0);
 
@@ -73,7 +74,7 @@ export function HomeWindow() {
         {stage === "loading" && <LoadingShell />}
         {stage === "signin" && <SignIn onDone={() => set("onboarding.step", "kind")} />}
         {stage === "setup" && <Setup />}
-        {stage === "app" && <Dashboard section={section} go={setSection} />}
+        {stage === "app" && <Suspense fallback={<LoadingShell />}><Dashboard section={section} go={setSection} /></Suspense>}
       </div>
     </div>
   );

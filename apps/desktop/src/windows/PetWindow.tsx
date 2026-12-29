@@ -1,26 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { availableMonitors, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { LivePet, anchorsOf, lookFor, usePetController, type PetKind } from "@cloudy/pet-rig";
-import { SessionsCard, UsageCard } from "../components/AgentCards";
-import { ReminderBubble, type ReminderKind } from "../components/ReminderBubble";
-import { focusFor, useAgentSnapshot, type PetFocus } from "../lib/agents";
+import { LivePet, usePetController, type PetKind } from "@cloudy/pet-rig";
+import { PetSides } from "../components/PetSides";
+import type { ReminderKind } from "../components/ReminderBubble";
+import { useAgentSnapshot, type PetFocus } from "../lib/agents";
+import { PET_BOX, bodyOf, rosterOf } from "../lib/petRoster";
 import { useShop } from "../lib/shop";
-import { PET_AGENT, useSettings, petName } from "../lib/settings";
+import { useSettings, petName } from "../lib/settings";
 import { play, type Sfx } from "../lib/sfx";
 import { useTheme } from "../lib/theme";
 
 const PET_SIZE = 220;
-/** Pet body bounds in viewBox units (viewBox is -26 -30 52 46). */
-/** Grab area around the pet's sprite, in pet units (with room for its float and bounce). */
-function bodyOf(kind: PetKind, classic: string) {
-  const b = anchorsOf(lookFor(kind, classic)).box;
-  return { x0: b.x - 1, x1: b.x + b.w + 1, y0: b.y - 3, y1: b.y + b.h + 1 };
-}
-const VB = { x: -26, y: -30, w: 52, h: 46 };
+const VB = PET_BOX;
 const DRAG_THRESHOLD = 4;
 const HOVER_OPEN_MS = 260;
 const HOVER_CLOSE_MS = 420;
@@ -53,21 +47,7 @@ export function PetWindow() {
   const [settings] = useSettings();
   const mainKind = settings["pet.main"];
   const classic = settings["pet.classic"];
-  const mainAgent = PET_AGENT[mainKind];
-  const busy = (f: PetFocus) => f.status !== "idle" || f.workingCount > 0;
-  const geminiFocus = [focusFor(snapshot, "gemini"), focusFor(snapshot, "antigravity")].find(busy) ?? focusFor(snapshot, "gemini");
-  const byKind: Record<"cloudy" | "puff" | "nova", PetFocus> = {
-    cloudy: focusFor(snapshot, "claude"),
-    puff: focusFor(snapshot, "codex"),
-    nova: geminiFocus,
-  };
-  // Mochi follows whichever agent most needs attention.
-  const rank = (f: PetFocus) => ({ "needs-you": 6, error: 5, done: 4 } as Record<string, number>)[f.status] ?? (f.workingCount > 0 ? 3 : 1);
-  const focus = mainAgent === null ? Object.values(byKind).sort((a, b) => rank(b) - rank(a))[0]! : byKind[mainKind as "cloudy" | "puff" | "nova"];
-  // Other agents get their own small pets while they have something going on.
-  const companions: { kind: PetKind; focus: PetFocus }[] = (["cloudy", "puff", "nova"] as const)
-    .filter((k) => k !== mainKind && mainAgent !== null && busy(byKind[k]))
-    .map((k) => ({ kind: k, focus: byKind[k] }));
+  const { focus, companions } = rosterOf(snapshot, mainKind);
   const engine = usePetController({ agentStatus: focus.status, effort: focus.effort });
   const soundOn = settings["sounds.enabled"] === "1";
   const sfx = useCallback((s: Sfx) => soundOn && play(s), [soundOn]);
@@ -285,43 +265,20 @@ export function PetWindow() {
     }
   };
 
-  const card = (side: "left" | "right") => ({
-    initial: { opacity: 0, scale: 0.94, x: side === "left" ? 14 : -14 },
-    animate: { opacity: 1, scale: 1, x: 0 },
-    exit: { opacity: 0, scale: 0.96, x: side === "left" ? 8 : -8 },
-    transition: { type: "spring" as const, stiffness: 520, damping: 34, mass: 0.7 },
-    style: { transformOrigin: side === "left" ? "right center" : "left center" },
-    onAnimationComplete: sendHitboxes,
-  });
-
   return (
-    <div className="flex h-full w-full items-end justify-center gap-1 pb-1">
-      <div className="flex h-full w-[200px] items-end justify-end pb-6">
-        <AnimatePresence mode="popLayout" onExitComplete={sendHitboxes}>
-          {reminder ? (
-            <motion.div key="reminder" {...card("left")}>
-              <ReminderBubble ref={bubbleRef} kind={reminder} onDone={() => answer("done")} onSnooze={() => answer("snooze")} />
-            </motion.div>
-          ) : cardsOpen ? (
-            <motion.div key="usage" {...card("left")}>
-              <UsageCard ref={usageRef} usage={snapshot.usage} />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="companions"
-              className="flex items-end gap-1"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 10 }}
-              transition={{ type: "spring", stiffness: 420, damping: 30 }}
-            >
-              {companions.map((c) => (
-                <Companion key={c.kind} kind={c.kind} focus={c.focus} name={petName(settings, c.kind)} />
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+    <PetSides
+      snapshot={snapshot}
+      cardsOpen={cardsOpen}
+      reminder={reminder}
+      onAnswer={answer}
+      onSettled={sendHitboxes}
+      usageRef={usageRef}
+      sessionsRef={sessionsRef}
+      bubbleRef={bubbleRef}
+      companions={companions.map((c) => (
+        <Companion key={c.kind} kind={c.kind} focus={c.focus} name={petName(settings, c.kind)} />
+      ))}
+    >
       <div
         ref={svgWrap}
         className="shrink-0 cursor-grab touch-none"
@@ -338,16 +295,7 @@ export function PetWindow() {
       >
         <LivePet engine={engine} size={PET_SIZE} equipped={shop.equipped} kind={mainKind} classic={classic} title={petName(settings)} />
       </div>
-      <div className="flex h-full w-[200px] items-end justify-start pb-6">
-        <AnimatePresence onExitComplete={sendHitboxes}>
-          {cardsOpen && (
-            <motion.div key="sessions" {...card("right")}>
-              <SessionsCard ref={sessionsRef} sessions={snapshot.sessions} />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-    </div>
+    </PetSides>
   );
 }
 

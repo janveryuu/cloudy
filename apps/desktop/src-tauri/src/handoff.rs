@@ -1,17 +1,14 @@
-//! One-time move of the island's saved browser data (shelf, notch/floating
-//! mode, world clocks) when the island moved to the GPU web profile.
-//!
-//! Browser storage belongs to a profile, so the island can't read what it
-//! saved in the old one. The pet window still lives there: it hands the
-//! values to the core, and the island takes them once.
+//! The first upgrade splash reads the old profile. Store only whitelisted
+//! preferences until the pet and island can import them in the shared profile.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::store::Store;
 
-/// Keys the island may hand over (nothing else is accepted).
-pub const KEYS: &[&str] = &["cloudy.island.shelf", "cloudy.island.mode", "cloudy.clocks"];
+/// Only these browser preferences can cross the profile boundary.
+pub const KEYS: &[&str] = &["cloudy.island.shelf", "cloudy.island.mode", "cloudy.clocks",
+    "cloudy.pet.position.v2", "cloudy.theme", "cloudy.theme.light", "cloudy.theme.dark"];
 const MAX_VALUE: usize = 64 * 1024;
 
 fn ensure(conn: &Connection) -> rusqlite::Result<()> {
@@ -37,14 +34,20 @@ pub fn take(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
 }
 
 #[tauri::command(async)]
-pub fn storage_handoff_put(app: AppHandle, entries: Vec<(String, String)>) -> Result<(), String> {
+pub fn storage_handoff_put(app: AppHandle, window: tauri::Window, entries: Vec<(String, String)>) -> Result<(), String> {
     let store = app.try_state::<Store>().ok_or("Cloudy is still starting up.")?;
+    if window.label() != "splash" {
+        return Err("Only the upgrade splash can export settings.".into());
+    }
     let mut any = false;
     {
         let conn = store.0.lock().map_err(|e| e.to_string())?;
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         for (k, v) in entries.iter().take(KEYS.len()) {
-            any |= put(&conn, k, v).map_err(|e| e.to_string())?;
+            any |= put(&tx, k, v).map_err(|e| e.to_string())?;
         }
+        crate::store::set_setting(&tx, "migrated.sharedProfile", "1").map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
     }
     if any {
         let _ = app.emit("storage://handoff", ());

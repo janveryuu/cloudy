@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use crate::{island::ISLAND_LABEL, pet_window::PET_LABEL, settings};
+use crate::settings;
 
 pub const HOME_LABEL: &str = "home";
 
@@ -51,11 +51,10 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>) {
     }
     if LAUNCHED.load(Ordering::Relaxed) {
         let (pet, island) = visible_for(&settings::get(app, "app.mode"));
-        for (label, on) in [(PET_LABEL, pet), (ISLAND_LABEL, island)] {
-            if let Some(w) = app.get_webview_window(label) {
-                let _ = if on { w.show() } else { w.hide() };
-            }
+        if let Some(p) = crate::pet_window::pet(app) {
+            p.show(pet);
         }
+        crate::island::show(app, island);
         if !pet {
             if let Some(menu) = app.get_webview_window(crate::island::MENU_LABEL) {
                 let _ = menu.hide();

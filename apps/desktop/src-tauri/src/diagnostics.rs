@@ -137,8 +137,7 @@ fn windows_version() -> String {
 #[tauri::command(async)]
 pub fn diagnostics_report(app: AppHandle) -> String {
     let monitors = app
-        .get_webview_window(crate::pet_window::PET_LABEL)
-        .and_then(|w| w.available_monitors().ok())
+        .available_monitors()
         .map(|ms| ms.iter().map(|m| format!("{}x{} @{:.0}%", m.size().width, m.size().height, m.scale_factor() * 100.0)).collect::<Vec<_>>().join(", "))
         .unwrap_or_default();
     let agents = crate::agents::installer::hooks_status()

@@ -5,79 +5,20 @@ import { LivePet, usePetController, type ClassicLook, type PetKind } from "@clou
 import { AgentMark } from "../components/AgentCards";
 import { useMinuteClock } from "../dock/useDock";
 import { useSettings } from "../lib/settings";
-import { AGENT_LABEL, type AgentSession, type AgentSnapshot, type PetFocus } from "../lib/agents";
+import { AGENT_LABEL, type AgentSession, type PetFocus } from "../lib/agents";
+import { projectName, shortElapsed, stepLabel, workedFor, workKey, type Activity } from "./activity";
 import { formatClock, useRemaining, type FocusState } from "../lib/focus";
 import type { MediaState } from "../lib/media";
-import type { Popup } from "./popups";
 import { PopupView } from "./PopupViews";
+import { paintAlert, paintBars, paintRing, useSteps } from "./steps";
 import { WeatherGlyph } from "../components/weather/WeatherGlyph";
 import { dayPart, describe, temp, unitFor, useWeather } from "../lib/weather";
 
-export type Activity =
-  | { kind: "popup"; popup: Popup }
-  | { kind: "needs-you"; focus: PetFocus }
-  | { kind: "focus"; state: FocusState }
-  | { kind: "working"; focus: PetFocus; session: AgentSession | null }
-  | { kind: "done"; focus: PetFocus; session: AgentSession | null }
-  | { kind: "music"; media: MediaState }
-  | { kind: "none" };
-
-/** What the collapsed pill shows, most urgent first. An urgent popup (volume HUD, mic) beats everything. */
-export function pickActivity(snapshot: AgentSnapshot, focus: FocusState, media: MediaState, popup: Popup | null = null): Activity {
-  if (popup && popup.priority === 2) return { kind: "popup", popup };
-  const session = (f: PetFocus) => snapshot.sessions.find((s) => s.id === f.sessionId && s.agent === f.agent) ?? null;
-  const needs = snapshot.focus.find((f) => f.status === "needs-you");
-  if (needs) return { kind: "needs-you", focus: needs };
-  if (popup) return { kind: "popup", popup };
-  if (focus.running) return { kind: "focus", state: focus };
-  const done = snapshot.focus.find((f) => f.status === "done");
-  if (done) return { kind: "done", focus: done, session: session(done) };
-  const working = snapshot.focus.find((f) => f.workingCount > 0);
-  if (working) return { kind: "working", focus: working, session: session(working) };
-  if (media.available && media.playing && media.title) return { kind: "music", media };
-  return { kind: "none" };
-}
-
-/** Agent tool name → what the user sees ("Edit" → "Editing"). */
-export function stepLabel(tool: string | null | undefined): string {
-  const t = (tool ?? "").toLowerCase();
-  if (!t) return "Thinking";
-  if (/(edit|write|patch|apply|replace)/.test(t)) return "Editing";
-  if (/(bash|shell|exec|command|run|powershell|terminal)/.test(t)) return "Running a command";
-  if (/(read|view|open|cat)/.test(t)) return "Reading";
-  if (/(grep|glob|search|find|ls|list)/.test(t)) return "Searching";
-  if (/(web|fetch|browse|url)/.test(t)) return "Browsing";
-  if (/(task|agent|delegate|spawn)/.test(t)) return "Delegating";
-  if (/(todo|plan)/.test(t)) return "Planning";
-  return "Working";
-}
-
-/** Short elapsed time: "42s", "4m", "1h 05m". */
-export function shortElapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
-}
-
-// When each session started its current run of work (UTC ms), kept across pill re-mounts.
-const workStart = new Map<string, number>();
-const workEnd = new Map<string, number>();
-
-function useWorkClock(key: string, working: boolean): number | null {
+function useWorkClock(focus: PetFocus, working: boolean): number | null {
   const [elapsed, setElapsed] = useState<number | null>(null);
+  const key = workKey(focus);
   useEffect(() => {
-    const tick = () => {
-      // A new run after a finished one starts the clock again.
-      if (working && (!workStart.has(key) || workEnd.has(key))) {
-        workStart.set(key, Date.now());
-        workEnd.delete(key);
-      }
-      if (!working && workStart.has(key) && !workEnd.has(key)) workEnd.set(key, Date.now());
-      const start = workStart.get(key);
-      setElapsed(start === undefined ? null : (workEnd.get(key) ?? Date.now()) - start);
-    };
+    const tick = () => setElapsed(workedFor(key, working));
     tick();
     if (!working) return;
     const id = window.setInterval(tick, 1000);
@@ -108,7 +49,7 @@ export function LiveActivity({ activity, pet, popup, lyric = null }: { activity:
         <Row>
           <AgentFace focus={activity.focus} pet={pet} />
           <span className="truncate">{AGENT_LABEL[activity.focus.agent]} needs you</span>
-          <span className="ml-auto h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#ff4d5e]" aria-hidden />
+          <AlertDot />
         </Row>
       );
     case "focus":
@@ -169,8 +110,8 @@ function MusicRow({ media, line }: { media: MediaState; line: string | null }) {
 }
 
 function WorkingRow({ focus, session, pet }: { focus: PetFocus; session: AgentSession | null; pet: PillPet | null }) {
-  const elapsed = useWorkClock(`${focus.agent}:${focus.sessionId ?? ""}`, true);
-  const name = focus.project ?? AGENT_LABEL[focus.agent];
+  const elapsed = useWorkClock(focus, true);
+  const name = projectName(focus);
   return (
     <Row>
       <AgentFace focus={focus} pet={pet} />
@@ -192,12 +133,12 @@ function WorkingRow({ focus, session, pet }: { focus: PetFocus; session: AgentSe
 }
 
 function DoneRow({ focus, pet }: { focus: PetFocus; pet: PillPet | null }) {
-  const elapsed = useWorkClock(`${focus.agent}:${focus.sessionId ?? ""}`, false);
+  const elapsed = useWorkClock(focus, false);
   return (
     <Row>
       <AgentFace focus={focus} pet={pet} />
       <span className="truncate">
-        {focus.project ?? AGENT_LABEL[focus.agent]} is done{elapsed !== null && elapsed > 1000 ? ` · ${shortElapsed(elapsed)}` : ""}
+        {projectName(focus)} is done{elapsed !== null && elapsed > 1000 ? ` · ${shortElapsed(elapsed)}` : ""}
       </span>
       <motion.span
         className="relative ml-auto grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#3ccf7a] text-white"
@@ -265,6 +206,7 @@ export function restingTime(d: Date, locale?: string): string {
  */
 function IdleRow() {
   const [settings] = useSettings();
+  const ring = useSteps<HTMLSpanElement>(250, paintRing);
   const now = useMinuteClock();
   const w = useWeather();
   const f = w.forecast;
@@ -275,7 +217,7 @@ function IdleRow() {
   return (
     <div className="grid h-full w-full grid-cols-[1fr_auto_1fr] items-center px-3 text-[0.82rem] font-bold text-[var(--island-text)]">
       <span className="flex items-center justify-start">
-        <span className="island-ring h-[13px] w-[13px] rounded-full border-[2.5px] border-[#30d158]" role="img" aria-label="All quiet" />
+        <span ref={ring} className="island-ring h-[13px] w-[13px] rounded-full border-[2.5px] border-[#30d158]" role="img" aria-label="All quiet" />
       </span>
       <time className="whitespace-nowrap tabular-nums tracking-[0.01em]" dateTime={now.toISOString()} aria-label={now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}>
         {time}
@@ -317,14 +259,19 @@ function Row({ children }: { children: ReactNode }) {
   );
 }
 
+function AlertDot() {
+  const dot = useSteps<HTMLSpanElement>(200, paintAlert);
+  return <span ref={dot} className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[#ff4d5e]" aria-hidden />;
+}
+
 function WorkingBars({ className = "ml-auto" }: { className?: string }) {
+  const bars = useSteps<HTMLSpanElement>(160, paintBars);
   return (
-    <span className={`${className} flex h-3 shrink-0 items-end gap-[2px]`} aria-hidden>
+    <span ref={bars} className={`${className} flex h-3 shrink-0 items-end gap-[2px]`} aria-hidden>
       {[0, 1, 2, 3].map((i) => (
         <span
           key={i}
           className="island-eq w-[2.5px] rounded-full bg-fg"
-          style={{ animationDelay: `${i * -0.17}s` }}
         />
       ))}
     </span>

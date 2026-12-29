@@ -36,7 +36,7 @@ fn ensure(app: &AppHandle<Wry>) -> Result<tauri::WebviewWindow, String> {
         .inner_size(W, H)
         .build()
         .map_err(|e| e.to_string())?;
-    super::apply_capture_policy(&w);
+    super::apply_page_capture_policy(&w);
     Ok(w)
 }
 
@@ -70,15 +70,13 @@ fn clamp_on_screen(app: &AppHandle<Wry>, x: i32, y: i32, scale: f64) -> (i32, i3
 
 /// Is this screen point over a dock bar (the reserved strip at the bottom of a dock's monitor)?
 fn over_dock(app: &AppHandle<Wry>, x: f64, y: f64) -> bool {
-    app.webview_windows().into_iter().filter(|(l, _)| super::is_dock_label(l)).any(|(_, d)| {
-        match (d.outer_position(), d.outer_size(), d.scale_factor()) {
-            (Ok(p), Ok(s), Ok(sc)) => {
-                let bottom = (p.y + s.height as i32) as f64;
-                let top = bottom - super::RESERVE_CSS * sc - 24.0 * sc;
-                x >= p.x as f64 && x < (p.x + s.width as i32) as f64 && y >= top && y <= bottom
-            }
-            _ => false,
+    super::docks(app).iter().any(|d| match d.rect().zip(d.scale()) {
+        Some(((left, top, w, h), sc)) => {
+            let bottom = (top + h as i32) as f64;
+            let bar = bottom - super::RESERVE_CSS * sc - 24.0 * sc;
+            x >= left as f64 && x < (left + w as i32) as f64 && y >= bar && y <= bottom
         }
+        None => false,
     })
 }
 

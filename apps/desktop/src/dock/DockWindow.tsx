@@ -4,16 +4,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./dock.css";
+import { useLoopsPaused } from "@cloudy/pet-rig";
+import { useSaverMode } from "../lib/perf";
+import { streamGlass } from "../lib/glass";
 import { useSettings } from "../lib/settings";
 import { useT } from "../lib/i18n";
 import { useMedia } from "../lib/media";
 import { isTauri } from "../lib/agents";
-import { dockTheme, glassVariant, hexToRgb, themeVars, type DockTheme } from "./themes";
+import { dockTheme, glassVariant, hexToRgb, themeVars, withAmbience, COLORFUL } from "./themes";
 import { wallMapping, type ShapeState } from "./LiquidShape";
-import { BUMP_LIFT, DockEngine } from "./engine";
+import { BUMP_LIFT } from "./bulge";
+import { DockEngine } from "./engine";
 import { useDockApps, useDockStats, useNetGlyph, useOverlayCursor, usePrefersReducedMotion, type CursorPayload, type DockApp } from "./useDock";
 import { AppIcon } from "./AppIcon";
-import { ICON as MAG_ICON, LIFT as MAG_LIFT, Magnifier, PEAK, BAR_PEAK, readLevel } from "./magnify";
+import { ICON as MAG_ICON, LIFT as MAG_LIFT, Magnifier, PEAK, BAR_PEAK, readLevel, tipLift } from "./magnify";
 import { StartSlot } from "./StartSlot";
 import { Clock, MusicPill, NetGlyph, SearchField, ShowDesktop, StatPills, TrayButton, useArtTint, WeatherChip } from "./Widgets";
 import { boxToPhys, frameTransform, layoutBox, logicalSize, sideId, sideOf, toLogical, toPhys, uprightTransform, type Side } from "./orient";
@@ -27,29 +31,6 @@ const HIDE_SHIFT = BAR_H + BOTTOM_GAP + 24;
 const HIDE_DELAY_MS = 600;
 /** How far the music pill must be dragged before it detaches (CSS px). */
 const DETACH_PX = 8;
-
-/** Mix two #rrggbb colours (t = share of b). */
-function mixHex(a: string, b: [number, number, number], t: number): string {
-  const [r, g, bl] = hexToRgb(a).map((c) => c * 255);
-  const m = (x: number, y: number) => Math.round(x + (y - x) * t);
-  const hex = (n: number) => n.toString(16).padStart(2, "0");
-  return `#${hex(m(r!, b[0]))}${hex(m(g!, b[1]))}${hex(m(bl!, b[2]))}`;
-}
-
-/**
- * Music ambience: while something plays, the bar takes on a little of the
- * cover art's colour. Dark themes take a deeper share (white ink stays
- * legible); light themes a pastel one (dark ink stays legible).
- */
-function withAmbience(t: DockTheme, art: [number, number, number] | null): DockTheme {
-  if (!art || t.id === "glass") return t;
-  if (t.dark) {
-    const deep: [number, number, number] = [art[0] * 0.55, art[1] * 0.55, art[2] * 0.55];
-    return { ...t, fill: mixHex(t.fill, deep, 0.42), well: mixHex(t.well, deep, 0.42), hover: mixHex(t.hover, deep, 0.36) };
-  }
-  const pastel: [number, number, number] = [art[0] * 0.35 + 255 * 0.65, art[1] * 0.35 + 255 * 0.65, art[2] * 0.35 + 255 * 0.65];
-  return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
-}
 
 type MenuKind = "app" | "start" | "bar" | "tray" | "more" | "calendar" | "volume" | "stats" | "weather";
 
@@ -68,13 +49,16 @@ export function DockWindow() {
   const { media, send } = useMedia();
   const stats = useDockStats();
   const reducedMotion = usePrefersReducedMotion();
+  const paused = useLoopsPaused();
+  const saver = useSaverMode();
   const [wallLuma, setWallLuma] = useState(0.4);
   const base = dockTheme(settings["dock.theme"]);
   const artTint = useArtTint(media.artwork);
   const ambience = settings["dock.ambience"] !== "0" && media.available && media.playing ? artTint : null;
-  const theme = withAmbience(glassVariant(base, wallLuma), ambience);
+  const bright = wallLuma > 0.6;
+  const theme = useMemo(() => withAmbience(glassVariant(base, bright ? 1 : 0), ambience), [base, bright, ambience]);
   const autohide = settings["dock.autohide"] === "1";
-  const genieOn = settings["dock.genie"] !== "0" && !reducedMotion;
+  const genieOn = settings["dock.genie"] !== "0" && !reducedMotion && !saver;
   const bulgeOn = settings["dock.bulge"] !== "0" && !reducedMotion;
   const [startWidthLive, setStartWidthLive] = useState<number | null>(null);
   const side = sideOf(settings["dock.position"]);
@@ -377,9 +361,10 @@ export function DockWindow() {
 
   // ------------------------------------------------------------- wallpaper (glass)
   /** True while the live backdrop owns the glass texture. */
+  const glassOn = base.id === "glass" && !fallback;
   const liveRef = useRef(false);
   const loadWallpaper = useCallback(async () => {
-    if (!isTauri()) return;
+    if (!isTauri() || liveRef.current) return;
     try {
       const info = await invoke<WallpaperInfo>("dock_wallpaper");
       const origin = await getCurrentWindow().outerPosition();
@@ -414,6 +399,7 @@ export function DockWindow() {
 
   useEffect(() => {
     if (!isTauri()) return;
+    if (!glassOn || hidden || paused) return;
     const first = window.setTimeout(() => void loadWallpaper(), 0);
     const un = listen("dock://wallpaper", () => void loadWallpaper());
     const unMoved = getCurrentWindow().onMoved(() => void loadWallpaper());
@@ -422,46 +408,31 @@ export function DockWindow() {
       void un.then((f) => f());
       void unMoved.then((f) => f());
     };
-  }, [loadWallpaper]);
+  }, [loadWallpaper, glassOn, hidden, paused, saver]);
 
   // ------------------------------------------------------------- live backdrop (glass)
   // Real refraction of whatever is behind the dock (live wallpapers too).
-  const glassOn = base.id === "glass";
   useEffect(() => {
-    if (!isTauri() || !glassOn || hidden) return;
-    let alive = true;
-    let timer = 0;
-    let n = 0;
+    if (!isTauri() || !glassOn || hidden || paused || saver) return;
     liveRef.current = true;
-    const tick = async () => {
-      const t0 = performance.now();
-      try {
-        const buf = await invoke<ArrayBuffer>("dock_backdrop");
-        if (!alive) return;
-        const v = new DataView(buf);
-        const w = v.getUint32(0, true);
-        const h = v.getUint32(4, true);
-        const px = new Uint8Array(buf, 8);
-        engine.setBackdrop(px, w, h);
-        if (n++ % 15 === 0) setWallLuma(rowLuma(px, w, h, frame.current.side === "bottom" ? (engine.shape.y0 + engine.shape.y1) / 2 / Math.max(1, window.innerHeight) : 0.5));
-      } catch {
-        // Capture unavailable: fall back to the still wallpaper.
-        liveRef.current = false;
-        void loadWallpaper();
-        return;
+    let lastLuma = -Infinity;
+    const stop = streamGlass((buf, w, h) => {
+      const px = new Uint8Array(buf, 8);
+      engine.setBackdrop(px, w, h);
+      if (performance.now() - lastLuma >= 1000) {
+        lastLuma = performance.now();
+        setWallLuma(rowLuma(px, w, h, frame.current.side === "bottom" ? (engine.shape.y0 + engine.shape.y1) / 2 / Math.max(1, window.innerHeight) : 0.5));
       }
-      // shortcut: fixed ~15 fps poll; upgrade to change-driven Windows.Graphics.Capture frames if GPU cost shows up.
-      if (alive) timer = window.setTimeout(() => void tick(), Math.max(0, 66 - (performance.now() - t0)));
-    };
-    void tick();
+    }, () => {
+      liveRef.current = false;
+      void loadWallpaper();
+    });
     return () => {
-      alive = false;
-      window.clearTimeout(timer);
+      stop();
       liveRef.current = false;
       void invoke("dock_backdrop_stop").catch(() => undefined);
-      void loadWallpaper();
     };
-  }, [engine, glassOn, hidden, loadWallpaper]);
+  }, [engine, glassOn, hidden, paused, saver, loadWallpaper]);
 
   // ------------------------------------------------------------- first paint → show
   useEffect(() => {
@@ -572,12 +543,12 @@ export function DockWindow() {
     [set, engine],
   );
 
-  const colorfulStats = theme.id === "oat" || theme.id === "porcelain" || theme.id === "obsidian" || theme.id === "glass";
+  const colorfulStats = COLORFUL.has(theme.id);
   const vars = { ...themeVars(theme), "--d-upright": uprightTransform(side) } as CSSProperties;
   // Tooltip: just beyond the bar's inner face, beside the icon.
-  const tipLift = 14 + (bulgeOn ? BUMP_LIFT : 0) + (magnifyOn ? 26 : 0);
-  const [tipX, tipY] = tip ? toPhys(side, lh, tip.x, barTop - tipLift) : [0, 0];
-  const tipShift = side === "left" ? "translate(0, -50%)" : side === "right" ? "translate(-100%, -50%)" : "translate(-50%, -100%)";
+  const lift = tipLift(magnifyOn ? Math.min(PEAK[magLevel], bar ? BAR_PEAK : Infinity) : 1, bulgeOn ? BUMP_LIFT : 0);
+  const [tipX, tipY] = tip ? toPhys(side, lh, tip.x, barTop - lift) : [0, 0];
+  const tipShift = side === "left" ? "0 -50%" : side === "right" ? "-100% -50%" : "-50% -100%";
 
   return (
     <div
@@ -616,6 +587,7 @@ export function DockWindow() {
         >
           <div className="mx-[2px] flex shrink-0">
             <StartSlot
+              paused={paused || hidden}
               width={startWidth}
               petKind={settings["pet.main"]}
               image={settings["dock.startImage"]}

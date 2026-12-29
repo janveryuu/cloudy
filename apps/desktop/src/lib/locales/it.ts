@@ -1,4 +1,4 @@
-import type { StringKey } from "../i18n";
+import type { StringKey } from "../strings";
 
 export const it: Record<StringKey, string> = {
   "splash.waking": "Cloudy si sta svegliando",

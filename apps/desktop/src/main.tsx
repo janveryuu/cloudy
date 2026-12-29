@@ -1,20 +1,7 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense, useEffect } from "react";
 import { MotionConfig } from "motion/react";
 import { createRoot } from "react-dom/client";
 import "./styles/app.css";
-import { PetLab } from "./windows/PetLab";
-import { PetWindow } from "./windows/PetWindow";
-import { IslandWindow } from "./windows/IslandWindow";
-import { CutInWindow } from "./windows/CutInWindow";
-import { MenuWindow } from "./windows/MenuWindow";
-import { SplashWindow } from "./windows/SplashWindow";
-import { HomeWindow } from "./home/HomeWindow";
-import { DockWindow } from "./dock/DockWindow";
-import { LauncherWindow } from "./dock/LauncherWindow";
-import { DockMenuWindow } from "./dock/DockMenuWindow";
-import { MiniPlayerWindow } from "./dock/MiniPlayerWindow";
-import { GenieWindow } from "./dock/GenieWindow";
-import { WeatherLab } from "./windows/WeatherLab";
 import { RecoveringBoundary } from "./components/RecoveringBoundary";
 import { setLoopsPaused } from "@cloudy/pet-rig";
 import { invoke } from "@tauri-apps/api/core";
@@ -22,10 +9,24 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "./lib/agents";
 import { startPerfMode } from "./lib/perf";
 import { useDocumentLang } from "./lib/i18n";
-import { sendIslandData, takeIslandData } from "./lib/handoff";
+import { exportLegacyData, handOverPlaces, importLegacyData } from "./lib/handoff";
+
+const PetLab = lazy(() => import("./windows/PetLab").then((m) => ({ default: m.PetLab })));
+const PetWindow = lazy(() => import("./windows/PetWindow").then((m) => ({ default: m.PetWindow })));
+const PetCards = lazy(() => import("./windows/PetCards").then((m) => ({ default: m.PetCards })));
+const IslandWindow = lazy(() => import("./windows/IslandWindow").then((m) => ({ default: m.IslandWindow })));
+const CutInWindow = lazy(() => import("./windows/CutInWindow").then((m) => ({ default: m.CutInWindow })));
+const MenuWindow = lazy(() => import("./windows/MenuWindow").then((m) => ({ default: m.MenuWindow })));
+const SplashWindow = lazy(() => import("./windows/SplashWindow").then((m) => ({ default: m.SplashWindow })));
+const HomeWindow = lazy(() => import("./home/HomeWindow").then((m) => ({ default: m.HomeWindow })));
+const DockWindow = lazy(() => import("./dock/DockWindow").then((m) => ({ default: m.DockWindow })));
+const LauncherWindow = lazy(() => import("./dock/LauncherWindow").then((m) => ({ default: m.LauncherWindow })));
+const DockMenuWindow = lazy(() => import("./dock/DockMenuWindow").then((m) => ({ default: m.DockMenuWindow })));
+const MiniPlayerWindow = lazy(() => import("./dock/MiniPlayerWindow").then((m) => ({ default: m.MiniPlayerWindow })));
+const WeatherLab = lazy(() => import("./windows/WeatherLab").then((m) => ({ default: m.WeatherLab })));
 
 /**
- * One bundle serves every window. Each Tauri window loads `index.html?window=<name>`;
+ * Each window imports its own screen on demand. Each Tauri window loads `index.html?window=<name>`;
  * the browser dev server defaults to the pet lab.
  */
 // Set on <html> by public/window-name.js, before the styles load.
@@ -33,9 +34,17 @@ const windowName = document.documentElement.dataset.window ?? "lab";
 
 function App() {
   useDocumentLang();
+  // Suspense commits this effect only after the window's chunk has loaded.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const id = window.setTimeout(() => void invoke("boot_ready").catch(() => undefined), 60);
+    return () => window.clearTimeout(id);
+  }, []);
   switch (windowName) {
     case "pet":
       return <PetWindow />;
+    case "petcards":
+      return <PetCards />;
     case "island":
       return <IslandWindow />;
     case "cutin":
@@ -54,8 +63,6 @@ function App() {
       return <DockMenuWindow />;
     case "miniplayer":
       return <MiniPlayerWindow />;
-    case "genie":
-      return <GenieWindow />;
     case "wxlab":
       return import.meta.env.DEV ? <WeatherLab /> : null;
     default:
@@ -66,17 +73,27 @@ function App() {
 // Hidden or minimised windows (menu, Home…) stop animating pets.
 if (isTauri()) {
   startPerfMode();
-  if (windowName === "pet") sendIslandData();
-  if (windowName === "island") takeIslandData();
+  if (windowName === "splash" && new URLSearchParams(location.search).has("legacy")) void exportLegacyData();
+  if (windowName === "pet" || windowName === "island") void importLegacyData(windowName);
+  // Any page that opens early: the pet and the island may have none of their own.
+  if (["splash", "island", "dock"].includes(windowName)) handOverPlaces();
   const win = getCurrentWindow();
-  const check = () =>
-    void win
-      .isVisible()
-      .then((v) => setLoopsPaused(!v || document.visibilityState === "hidden"))
-      .catch(() => undefined);
-  check();
-  window.setInterval(check, 700);
-  document.addEventListener("visibilitychange", check);
+  // WebView2 can keep a hidden native window's document visible. Use a
+  // native fallback for windows hosting animations or screen capture.
+  if (["pet", "island", "home", "dock", "miniplayer", "menu"].includes(windowName)) {
+    let generation = 0;
+    const check = async () => {
+      const current = ++generation;
+      if (document.hidden) return setLoopsPaused(true);
+      const visible = await win.isVisible().catch(() => true);
+      const minimized = windowName === "home" && await win.isMinimized().catch(() => false);
+      if (current === generation) setLoopsPaused(!visible || minimized || document.hidden);
+    };
+    void check();
+    window.setInterval(check, 1200);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+  }
 
   // Home in the background: pause its endless decorative CSS loops (home.css).
   if (windowName === "home") {
@@ -93,11 +110,9 @@ if (root) {
     <StrictMode>
       <MotionConfig reducedMotion="user">
         <RecoveringBoundary>
-          <App />
+          <Suspense fallback={null}><App /></Suspense>
         </RecoveringBoundary>
       </MotionConfig>
     </StrictMode>,
   );
-  // Tell the splash this window's page is up (after its first frame is laid out).
-  if (isTauri()) window.setTimeout(() => void invoke("boot_ready").catch(() => undefined), 60);
 }

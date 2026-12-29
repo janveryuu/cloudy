@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortElapsed, stepLabel } from "./LiveActivity";
+import { shortElapsed, stepLabel } from "./activity";
 
 describe("agent live activity", () => {
   it("names the step in plain words", () => {

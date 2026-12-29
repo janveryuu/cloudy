@@ -245,3 +245,38 @@ export function hexToRgb(hex: string): [number, number, number] {
   if (!m) return [1, 1, 1];
   return [parseInt(m[1]!, 16) / 255, parseInt(m[2]!, 16) / 255, parseInt(m[3]!, 16) / 255];
 }
+
+/** Mix two #rrggbb colours (t = share of b). */
+function mixHex(a: string, b: [number, number, number], t: number): string {
+  const [r, g, bl] = hexToRgb(a).map((c) => c * 255);
+  const m = (x: number, y: number) => Math.round(x + (y - x) * t);
+  const hex = (n: number) => n.toString(16).padStart(2, "0");
+  return `#${hex(m(r!, b[0]))}${hex(m(g!, b[1]))}${hex(m(bl!, b[2]))}`;
+}
+
+/**
+ * Music ambience: while something plays, the bar takes on a little of the
+ * cover art's colour. Dark themes take a deeper share (white ink stays
+ * legible); light themes a pastel one (dark ink stays legible).
+ */
+export function withAmbience(t: DockTheme, art: [number, number, number] | null): DockTheme {
+  if (!art || t.id === "glass") return t;
+  if (t.dark) {
+    const deep: [number, number, number] = [art[0] * 0.55, art[1] * 0.55, art[2] * 0.55];
+    return { ...t, fill: mixHex(t.fill, deep, 0.42), well: mixHex(t.well, deep, 0.42), hover: mixHex(t.hover, deep, 0.36) };
+  }
+  const pastel: [number, number, number] = [art[0] * 0.35 + 255 * 0.65, art[1] * 0.35 + 255 * 0.65, art[2] * 0.35 + 255 * 0.65];
+  return { ...t, fill: mixHex(t.fill, pastel, 0.5), well: mixHex(t.well, pastel, 0.4), hover: mixHex(t.hover, pastel, 0.34) };
+}
+
+/** Deep, legible base colour from an art tint. */
+export function tintToBase(t: [number, number, number] | null): string {
+  if (!t) return "rgb(38 40 48)";
+  const [r, g, b] = t;
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const k = l > 90 ? 90 / l : 1; // keep it dark enough for white text
+  return `rgb(${Math.round(r * k * 0.85)} ${Math.round(g * k * 0.85)} ${Math.round(b * k * 0.85)})`;
+}
+
+/** Bars whose stat pills carry their own colours. */
+export const COLORFUL: ReadonlySet<DockThemeId> = new Set<DockThemeId>(["oat", "porcelain", "obsidian", "glass"]);

@@ -31,6 +31,7 @@ const SYNC_EVERY: Duration = Duration::from_secs(600);
 /// Ledger rows older than this aren't needed elsewhere (totals live in progress).
 const LEDGER_DAYS: i64 = 45;
 const KEYRING_SERVICE: &str = "Cloudy";
+const RELEASED: &str = "app.cloudy.desktop";
 const KEYRING_USER: &str = "supabase-refresh";
 
 #[derive(Clone)]
@@ -272,12 +273,22 @@ fn session_from(t: TokenResponse) -> Session {
     }
 }
 
-fn keyring_entry() -> Option<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).ok()
+/// Refresh tokens work once, so two builds sharing one would sign each other
+/// out. Only the released app uses the plain name; test builds get their own.
+fn keyring_service(identifier: &str) -> String {
+    if identifier == RELEASED {
+        KEYRING_SERVICE.to_owned()
+    } else {
+        format!("{KEYRING_SERVICE} ({identifier})")
+    }
 }
 
-fn store_refresh(token: &str) {
-    if let Some(e) = keyring_entry() {
+fn keyring_entry<R: Runtime>(app: &AppHandle<R>) -> Option<keyring::Entry> {
+    keyring::Entry::new(&keyring_service(&app.config().identifier), KEYRING_USER).ok()
+}
+
+fn store_refresh<R: Runtime>(app: &AppHandle<R>, token: &str) {
+    if let Some(e) = keyring_entry(app) {
         if let Err(err) = e.set_password(token) {
             log::warn!("credential store: {err}");
         }
@@ -291,12 +302,12 @@ fn live_session<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
     let refresh = match &current {
         Some(s) if s.expires > Instant::now() => return Ok(s.clone()),
         Some(s) => s.refresh.clone(),
-        None => keyring_entry().and_then(|e| e.get_password().ok()).ok_or("Not signed in.")?,
+        None => keyring_entry(app).and_then(|e| e.get_password().ok()).ok_or("Not signed in.")?,
     };
     match token_request("refresh_token", serde_json::json!({ "refresh_token": refresh })) {
         Ok(t) => {
             let s = session_from(t);
-            store_refresh(&s.refresh);
+            store_refresh(app, &s.refresh);
             *state.session.lock().map_err(|e| e.to_string())? = Some(s.clone());
             Ok(s)
         }
@@ -309,7 +320,7 @@ fn live_session<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
 }
 
 pub fn clear_session<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(e) = keyring_entry() {
+    if let Some(e) = keyring_entry(app) {
         let _ = e.delete_credential();
     }
     let state = app.state::<AccountState>();
@@ -503,7 +514,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         std::thread::sleep(Duration::from_secs(5));
         loop {
             let signed_in = app.state::<AccountState>().session.lock().map(|s| s.is_some()).unwrap_or(false)
-                || keyring_entry().is_some_and(|e| e.get_password().is_ok());
+                || keyring_entry(&app).is_some_and(|e| e.get_password().is_ok());
             if signed_in {
                 sync_in_background(&app);
             }
@@ -587,7 +598,7 @@ fn sign_in_flow<R: Runtime>(app: &AppHandle<R>, provider: &str) -> Result<(), St
     let code = wait_for_code(&server)?;
     let t = token_request("pkce", serde_json::json!({ "auth_code": code, "code_verifier": verifier }))?;
     let s = session_from(t);
-    store_refresh(&s.refresh);
+    store_refresh(app, &s.refresh);
     // A different account than last time starts from a clean sync state.
     if setting(app, "sync.user").as_deref() != Some(s.user_id.as_str()) {
         forget_sync_marks(app);
@@ -728,6 +739,14 @@ pub async fn account_delete(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_build_never_shares_the_released_sign_in() {
+        assert_eq!(keyring_service(RELEASED), "Cloudy");
+        assert_ne!(keyring_service("app.cloudy.v8test"), "Cloudy");
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], RELEASED);
+    }
 
     #[test]
     fn plan_covers_every_case() {

@@ -1,4 +1,4 @@
-import type { StringKey } from "../i18n";
+import type { StringKey } from "../strings";
 
 export const zh: Record<StringKey, string> = {
   "splash.waking": "Cloudy 正在醒来",

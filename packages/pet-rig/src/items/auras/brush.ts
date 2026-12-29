@@ -41,6 +41,12 @@ export const rnd = (k: number) => {
 };
 export const lerp = (a: number, b: number, q: number) => a + (b - a) * q;
 
+/** A canvas with its own way to draw art pixels: same place, fade and size as `Brush.px`, a lot faster. */
+interface PixelCanvas {
+  artPixel?: (x: number, y: number, c: string, o: number, s: number, tall: number) => void;
+}
+
+// EDGE, FLOOR and PX are also in crates/cloudy-stage/src/paint.rs, for art pixels.
 /** Lowest line the pet window shows. */
 const FLOOR = 16.6;
 /** Its sides and top, either way from the middle. */
@@ -89,10 +95,14 @@ const BEAM = [[0.5, 1], [0.66, 0.7], [0.8, 0.44], [0.91, 0.2], [0.99, 0.08], [1,
 
 /** Small drawing kit: everything lands on the pets' pixel size. */
 export class Brush {
-  constructor(readonly g: CanvasRenderingContext2D) {}
+  private readonly fast: boolean;
+  constructor(readonly g: CanvasRenderingContext2D) {
+    this.fast = "artPixel" in g;
+  }
 
   /** One art pixel, s pixels wide. */
   px(x: number, y: number, c: string, o = 1, s = 1, tall = s): void {
+    if (this.fast) return (this.g as PixelCanvas).artPixel!(x, y, c, o, s, tall);
     const a = Math.min(1, o) * inside(x, y, 0);
     if (a <= 0.02) return;
     this.g.globalAlpha = a;

@@ -6,13 +6,14 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm vite build && cargo build --release --manifest-path ../../crates/cloudy-hook/Cargo.toml && cargo build --release --manifest-path ../../crates/cloudy-sensors/Cargo.toml",
+    "beforeBuildCommand": "pnpm vite build && pnpm vite build --config vite.native.config.ts && cargo build --release --manifest-path ../../crates/cloudy-hook/Cargo.toml && cargo build --release --manifest-path ../../crates/cloudy-sensors/Cargo.toml",
     "frontendDist": "../dist"
   },
   "app": {
     "withGlobalTauri": false,
     "windows": [
       {
+        "create": false,
         "label": "pet",
         "url": "index.html?window=pet",
         "title": "Cloudy",
@@ -26,9 +27,10 @@
         "shadow": false,
         "focus": false,
         "visible": false,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2"
       },
       {
+        "create": false,
         "label": "splash",
         "url": "index.html?window=splash",
         "title": "Cloudy",
@@ -43,7 +45,7 @@
         "shadow": false,
         "focus": false,
         "visible": true,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2"
       }
     ],
     "security": {

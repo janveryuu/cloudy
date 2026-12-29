@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BAR_PEAK, ICON, PEAK, readLevel, REACH_SLOTS, scaleAt, SLOT, spreadFor } from "./magnify";
+import { BAR_PEAK, ICON, PEAK, readLevel, REACH_SLOTS, scaleAt, SLOT, spreadFor, tipLift } from "./magnify";
 
 describe("dock magnification", () => {
   it("peaks under the cursor and eases to exactly 1 at the reach", () => {
@@ -32,4 +32,10 @@ describe("dock magnification", () => {
     expect(readLevel("large")).toBe("large");
     expect(PEAK.subtle).toBeLessThan(PEAK.normal);
   });
+});
+
+it("keeps names clear of the icon they belong to", () => {
+  expect(tipLift(1, 9)).toBe(23);
+  // A large swell reaches 28.7 above the bar.
+  expect(tipLift(PEAK.large, 9)).toBeCloseTo(40.7);
 });

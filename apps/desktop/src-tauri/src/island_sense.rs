@@ -120,7 +120,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
                     return;
                 }
                 // The HUD only takes the volume keys while the island is there to show it.
-                let shown = tauri::Manager::get_webview_window(&app, ISLAND_LABEL).is_some_and(|w| w.is_visible().unwrap_or(false));
+                let shown = crate::island::shown(&app);
                 crate::island_hud::set_enabled(shown && on(&app, "island.hud"));
                 let p = on(&app, "island.privacy").then(platform::privacy);
                 if p != privacy {

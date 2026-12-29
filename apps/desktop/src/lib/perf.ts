@@ -1,30 +1,31 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { readSettings, subscribeSettings } from "./settings";
 import { BUDGETS, setFrameBudget } from "@cloudy/pet-rig";
 
-export type PerfMode = "auto" | "smooth" | "saver";
+import { chooseBudget, type PerfMode } from "./budget";
+export type { PerfMode } from "./budget";
 
 interface BatteryLike {
   charging: boolean;
   addEventListener(type: "chargingchange", fn: () => void): void;
 }
 
-/** Low-end PC: few cores or little memory. */
-function lowEnd(): boolean {
-  const cores = navigator.hardwareConcurrency || 8;
-  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-  return cores <= 4 || mem <= 4;
-}
-
 let mode: PerfMode = "auto";
 let onBattery = false;
 let saverOn = false;
+let lastReported: boolean | undefined;
 const listeners = new Set<() => void>();
 
 function apply() {
-  const saver = mode === "saver" || (mode === "auto" && (lowEnd() || onBattery));
-  setFrameBudget(saver ? BUDGETS.saver : BUDGETS.smooth);
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  const budget = chooseBudget(mode, onBattery, navigator.hardwareConcurrency || 8, memory);
+  const saver = budget === BUDGETS.saver;
+  setFrameBudget(budget);
+  if (document.documentElement.dataset.window === "pet" && lastReported !== saver) {
+    lastReported = saver;
+    void invoke("power_saver_changed", { active: saver }).catch(() => undefined);
+  }
   // CSS hook: home.css pauses endless decorative loops in Battery saver.
   document.documentElement.dataset.saver = saver ? "on" : "off";
   if (saver !== saverOn) {
@@ -47,17 +48,12 @@ export function useSaverMode(): boolean {
 
 /** Follow the Performance setting (and, on Auto, the battery) in this window. */
 export function startPerfMode() {
-  void invoke<Record<string, string>>("settings_get")
-    .then((s) => {
-      mode = (s["perf.mode"] as PerfMode) ?? "auto";
-      apply();
-    })
-    .catch(() => undefined);
-  void listen<{ key: string; value: string }>("settings://changed", ({ payload }) => {
-    if (payload.key !== "perf.mode") return;
-    mode = payload.value as PerfMode;
+  const sync = () => {
+    mode = readSettings().values["perf.mode"] as PerfMode;
     apply();
-  });
+  };
+  subscribeSettings(sync);
+  sync();
   const getBattery = (navigator as Navigator & { getBattery?: () => Promise<BatteryLike> }).getBattery;
   if (getBattery) {
     void getBattery
@@ -72,5 +68,4 @@ export function startPerfMode() {
       })
       .catch(() => undefined);
   }
-  apply();
 }

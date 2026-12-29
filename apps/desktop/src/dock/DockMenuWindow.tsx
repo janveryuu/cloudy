@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -61,10 +61,18 @@ export function DockMenuWindow() {
   const [maxH, setMaxH] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  const close = () => {
-    setOpen(null);
-    void invoke("dock_menu_hide").catch(() => undefined);
-  };
+  const shown = useRef<OpenPayload | null>(null);
+  useEffect(() => {
+    shown.current = open;
+  }, [open]);
+
+  // Hide first, empty after: the other way round shows an empty box for a frame.
+  const close = useCallback(() => {
+    const was = shown.current;
+    void invoke("dock_menu_hide")
+      .catch(() => undefined)
+      .finally(() => setOpen((now) => (now === was ? null : now)));
+  }, [setOpen]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -77,16 +85,13 @@ export function DockMenuWindow() {
     // A request sent while this page was still starting: pick it up once listening.
     void un.then(() => invoke<OpenPayload | null>("dock_menu_pending").then((p) => p && show(p)).catch(() => undefined));
     const unFocus = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (!focused && dialogs === 0) {
-        setOpen(null);
-        void invoke("dock_menu_hide").catch(() => undefined);
-      }
+      if (!focused && dialogs === 0) close();
     });
     return () => {
       void un.then((f) => f());
       void unFocus.then((f) => f());
     };
-  }, []);
+  }, [close]);
 
   // Hidden overflow apps and tray icons: how wide the grid is.
   const maxApps = Number(settings["dock.maxApps"]) || 0;
@@ -120,25 +125,30 @@ export function DockMenuWindow() {
     return () => ro.disconnect();
   }, [open, openKey, width]);
 
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") {
+  // On the window: a menu that just opened has nothing focused inside it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+        return;
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const items = Array.from(bodyRef.current?.querySelectorAll<HTMLElement>("[role^=menuitem]:not(:disabled)") ?? []);
+      if (!items.length) return;
       e.preventDefault();
-      close();
-      return;
-    }
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const items = Array.from(bodyRef.current?.querySelectorAll<HTMLElement>("[role^=menuitem]:not(:disabled)") ?? []);
-    if (!items.length) return;
-    e.preventDefault();
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    const next = e.key === "ArrowDown" ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
-    items[next]?.focus();
-  };
+      const i = items.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length : i) - 1;
+      items[next]?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close]);
 
   const app = open?.appId ? (apps ?? []).find((a) => a.id === open.appId) : undefined;
 
   return (
-    <div className="dock-root h-full w-full" style={{ ...(themeVars(theme) as CSSProperties), ...dockUiVars }} data-theme={theme.id} data-acrylic={acrylic} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+    <div className="dock-root h-full w-full" style={{ ...(themeVars(theme) as CSSProperties), ...dockUiVars }} data-theme={theme.id} data-acrylic={acrylic} onContextMenu={(e) => e.preventDefault()}>
       <div className="dock-sheet">
         <div ref={bodyRef} className="h-full overflow-y-auto overscroll-contain" style={{ maxHeight: maxH ?? undefined }}>
           <div key={openKey} className="p-[5px]" role="menu" aria-label={t("dock.label")}>

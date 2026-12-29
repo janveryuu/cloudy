@@ -25,11 +25,19 @@ mod store;
 mod updates;
 mod windows;
 mod pet_window;
+mod pet_cards;
+#[cfg(windows)]
+mod native;
+#[cfg(windows)]
+mod native_ask;
+#[cfg(windows)]
+mod native_glass;
 mod sensors;
 mod net;
 mod audio_out;
 mod system;
 mod island_popups;
+mod island_panel;
 mod handoff;
 mod lyrics;
 mod weather;
@@ -42,7 +50,7 @@ use tauri::{
     Manager,
 };
 
-use pet_window::{OverlayState, PET_LABEL};
+use pet_window::OverlayState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -70,6 +78,9 @@ pub fn run() {
             boot::boot_state,
             pet_window::set_hitboxes,
             pet_window::pet_drag_start,
+            pet_window::pet_position_import,
+            pet_cards::pet_cards_state,
+            pet_cards::pet_cards_closed,
             agents::agents_snapshot,
             agents::permissions::permission_list,
             agents::permissions::permission_decide,
@@ -83,6 +94,10 @@ pub fn run() {
             island::island_set_mode,
             island::island_drag,
             island::island_backdrop_stop,
+            island::island_mode_import,
+            island_panel::island_panel_request,
+            island_panel::island_panel_ready,
+            island_panel::island_panel_closed,
             island_sense::island_sense_now,
             shelf::shelf_check,
             shelf::shelf_open,
@@ -219,15 +234,16 @@ pub fn run() {
             dock::brightness::dock_brightness_set,
             dock::quick::dock_radio_set,
             dock::quick::dock_power,
-            dock::genie::genie_ready,
-            dock::genie::genie_done,
-            dock::genie::genie_frame,
+            dock::genie::power_saver_changed,
             dock::genie::dock_icon_rects,
             dock::tray::dock_tray_icons,
             dock::tray::dock_tray_click
         ])
         // Closing Cloudy Home (however it's closed) brings out the companions.
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Focused(_)) {
+                windows::used(window.label());
+            }
             if window.label() == companions::HOME_LABEL && matches!(event, tauri::WindowEvent::Destroyed) {
                 companions::launch(window.app_handle());
             }
@@ -241,10 +257,8 @@ pub fn run() {
                 .map_err(|e| Box::<dyn std::error::Error>::from(format!("database: {e}")))?;
             app.manage(store::Store(std::sync::Mutex::new(conn)));
             settings::migrate(app.handle());
-            if let Some(pet) = app.get_webview_window(PET_LABEL) {
-                // Shown later, once Cloudy Home is closed or skipped.
-                pet_window::place_on_taskbar(&pet)?;
-            }
+            windows::create_startup(app.handle())?;
+            windows::release_idle_menus(app.handle().clone());
             pet_window::spawn_click_through_loop(app.handle().clone());
             let counters = activity::start(app.handle().clone());
             app.manage(counters);
@@ -260,8 +274,8 @@ pub fn run() {
             backup::start(app.handle());
             account::start(app.handle());
             updates::start(app.handle());
-            let island = island::create(app.handle()).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
-            island::place_notch(&island)?;
+            // Shown later, once Cloudy Home is closed or skipped.
+            windows::start_companions(app.handle())?;
             island_drop::spawn_watch(app.handle().clone());
             build_tray(app)?;
             dock::setup(app.handle());
@@ -299,11 +313,15 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Cloudy")
-        .run(|_app, event| {
+        .run(|_app, event| match event {
+            // Cloudy rests with no page open at all, so the last page closing
+            // is not the end. Quitting always names an exit code.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
             // Whatever ends the process, the Windows taskbar comes back.
-            if let tauri::RunEvent::Exit = event {
-                dock::shutdown();
-            }
+            tauri::RunEvent::Exit => dock::shutdown(),
+            _ => {}
         });
 }
 
@@ -337,9 +355,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 });
             }
             "toggle" => {
-                if let Some(w) = app.get_webview_window(PET_LABEL) {
-                    let visible = w.is_visible().unwrap_or(true);
-                    let _ = if visible { w.hide() } else { w.show() };
+                if let Some(pet) = pet_window::pet(app) {
+                    pet.show(!pet.is_visible());
                 }
             }
             "quit" => island::quit(app),

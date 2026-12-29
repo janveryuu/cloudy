@@ -181,9 +181,9 @@ function Action({ label, onClick, icon, primary }: { label: string; onClick: () 
       }}
       title={label}
       aria-label={label}
-      className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-[0.7rem] font-bold outline-none transition-[background-color,transform] duration-150 active:scale-95 focus-visible:shadow-[0_0_0_2px_var(--island-accent)] ${
+      className={`flex h-7 items-center gap-1 rounded-full text-[0.7rem] font-bold outline-none transition-[background-color,transform] duration-150 active:scale-95 focus-visible:shadow-[0_0_0_2px_var(--island-accent)] ${
         primary ? "bg-[var(--island-accent)] text-white hover:brightness-110" : "bg-fg/10 hover:bg-fg/[0.18]"
-      } ${icon && !primary ? "w-7 justify-center px-0" : ""}`}
+      } ${icon && !primary ? "w-7 justify-center" : "px-2.5"}`}
     >
       {icon}
       {(!icon || primary) && label}

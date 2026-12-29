@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CloudyPet, usePetEngine, type PetKind } from "@cloudy/pet-rig";
+import { LivePet, usePetController, type PetKind } from "@cloudy/pet-rig";
 import { useAgentSnapshot, isTauri } from "../lib/agents";
 import { mainPetFocus } from "../lib/petFocus";
 import { useT } from "../lib/i18n";
@@ -15,6 +15,7 @@ interface StartSlotProps {
   image: string;
   fit: "fill" | "whole";
   reducedMotion: boolean;
+  paused: boolean;
   onClick: () => void;
   /** Centre of the slot, physical CSS px in the window. */
   onContextMenu: (x: number, y: number) => void;
@@ -53,7 +54,7 @@ function useStartImage(name: string): string | null {
  * Start button. Shows your pet (reacting to your agents) or your own image or
  * GIF. Drag its right edge to stretch it; the content stays centred.
  */
-export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, reducedMotion, onClick, onContextMenu, onResize, resizable }: StartSlotProps) {
+export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, reducedMotion, paused, onClick, onContextMenu, onResize, resizable }: StartSlotProps) {
   const t = useT();
   const url = useStartImage(image);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -115,7 +116,7 @@ export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, r
               style={{ objectFit: fit === "whole" ? "contain" : "cover", borderRadius: 18 }}
             />
           ) : (
-            <StartPet kind={petKind} reducedMotion={reducedMotion} />
+            <StartPet paused={paused} kind={petKind} reducedMotion={reducedMotion} />
           )}
         </span>
       </button>
@@ -141,9 +142,9 @@ export const StartSlot = memo(function StartSlot({ width, petKind, image, fit, r
   );
 });
 
-function StartPet({ kind, reducedMotion }: { kind: PetKind; reducedMotion: boolean }) {
+function StartPet({ kind, reducedMotion, paused }: { paused: boolean; kind: PetKind; reducedMotion: boolean }) {
   const snapshot = useAgentSnapshot();
   const focus = mainPetFocus(snapshot, kind);
-  const { pose } = usePetEngine({ agentStatus: focus.status, effort: focus.effort, reducedMotion });
-  return <CloudyPet pose={pose} size={34} portrait kind={kind} title="" />;
+  const engine = usePetController({ agentStatus: focus.status, effort: focus.effort, reducedMotion });
+  return <LivePet engine={engine} paused={paused} size={34} portrait kind={kind} title="" />;
 }

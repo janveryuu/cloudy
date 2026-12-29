@@ -105,6 +105,10 @@ function loadIcon(key: string): Promise<string | null> {
     p = invoke<string | null>("dock_icon", { key })
       .catch(() => null)
       .then((v) => {
+        if (iconCache.size >= 256) {
+          const oldest = iconCache.keys().next();
+          if (!oldest.done) iconCache.delete(oldest.value);
+        }
         iconCache.set(key, v);
         iconWaiters.delete(key);
         return v;

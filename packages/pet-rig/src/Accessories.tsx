@@ -47,8 +47,9 @@ export const CATALOG = catalogJson as unknown as {
   items: CatalogItem[];
 };
 
+const SLOTS = new Map(CATALOG.items.map((i) => [i.id, i.slot]));
 export function slotOf(id: string): Slot | undefined {
-  return CATALOG.items.find((i) => i.id === id)?.slot;
+  return SLOTS.get(id);
 }
 
 /** Headwear narrow enough to share the tuft; everything else hides it. */

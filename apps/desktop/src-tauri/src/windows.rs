@@ -1,12 +1,114 @@
-//! On-demand windows. Only the pet and the island live all the time; every
-//! other window is built when needed and destroyed when done, so idle Cloudy
-//! runs two web views instead of nine.
+//! Startup and on-demand windows share the existing accelerated island/dock
+//! profile. Only the upgrade splash may use the legacy profile, once.
 
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// Must match `additionalBrowserArgs` in tauri.conf.json: every window shares
 /// one WebView2 environment, and mismatched flags make window creation fail.
-pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2 --disable-gpu";
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-sync --no-pings --renderer-process-limit=2";
+
+pub fn shared_profile<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<std::path::PathBuf> {
+    Ok(app.path().app_local_data_dir()?.join("EBWebView-dock"))
+}
+
+pub fn create_startup(app: &AppHandle) -> tauri::Result<()> {
+    let profile = shared_profile(app)?;
+    let legacy = app.path().app_local_data_dir()?.join("EBWebView/Default/Local Storage").exists()
+        && crate::settings::get(app, "migrated.sharedProfile") != "1";
+    for spec in &app.config().app.windows {
+        if spec.create || spec.label == crate::pet_window::PET_LABEL {
+            continue;
+        }
+        let mut config = spec.clone();
+        let migrate = legacy && spec.label == "splash";
+        if migrate {
+            config.url = WebviewUrl::App("index.html?window=splash&legacy=1".into());
+        }
+        let mut builder = WebviewWindowBuilder::from_config(app, &config)?;
+        if !migrate {
+            builder = builder.data_directory(profile.clone());
+        }
+        builder.build()?;
+    }
+    Ok(())
+}
+
+/// Brings up the pet and the island, hidden: without a browser, unless the
+/// setting says otherwise or they can't start. Call once everything they ask
+/// about (agents, music, the focus timer) is ready.
+pub fn start_companions(app: &AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    if crate::settings::get(app, "perf.native") == "1" {
+        match crate::native::start(app) {
+            Ok(()) => return Ok(()),
+            Err(e) => log::error!("native: {e}; using pages"),
+        }
+    }
+    open_pet_page(app, false);
+    crate::island::open_page(app)
+}
+
+/// The pet drawn by a page. Also takes over from a native pet that stopped working.
+pub fn open_pet_page(app: &AppHandle, visible: bool) {
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == crate::pet_window::PET_LABEL) else { return };
+    let made = shared_profile(app).and_then(|p| WebviewWindowBuilder::from_config(app, config)?.data_directory(p).build());
+    match made {
+        Ok(w) => {
+            let _ = crate::pet_window::place(app);
+            if visible {
+                let _ = w.show();
+            }
+        }
+        Err(e) => log::error!("pet page: {e}"),
+    }
+}
+
+/// When a page was last shown, hidden or asked for ahead of time.
+static USED: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// Starts the wait before a hidden page is released anew.
+pub fn used(label: &str) {
+    let mut all = USED.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(l, _)| l != label);
+    all.push((label.to_owned(), std::time::Instant::now()));
+}
+
+fn unused_for(label: &str) -> Option<std::time::Duration> {
+    USED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(l, _)| l == label).map(|(_, at)| at.elapsed())
+}
+
+/// Keep recent menus for fast repeat clicks, but never keep an unused
+/// renderer alive for the rest of the day. Home and editors are excluded.
+pub fn release_idle_menus(app: AppHandle) {
+    use std::time::{Duration, Instant};
+    std::thread::spawn(move || {
+        let mut hidden_since = std::collections::HashMap::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(10));
+            for label in ["menu", crate::island_panel::releasable(), crate::pet_cards::LABEL, crate::dock::popover::LABEL, crate::dock::launcher::LABEL] {
+                let hidden = app.get_webview_window(label).is_some_and(|w| matches!(w.is_visible(), Ok(false)));
+                if !hidden {
+                    hidden_since.remove(label);
+                    continue;
+                }
+                // A menu opened and closed between two looks counts as used too.
+                let hidden = hidden_since.entry(label).or_insert_with(Instant::now).elapsed();
+                if unused_for(label).map_or(hidden, |u| u.min(hidden)) < Duration::from_secs(30) {
+                    continue;
+                }
+                hidden_since.remove(label);
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(w) = handle.get_webview_window(label) {
+                        if matches!(w.is_visible(), Ok(false)) {
+                            let _ = w.destroy();
+                        }
+                    }
+                });
+            }
+        }
+    });
+}
 
 struct Spec {
     label: &'static str,
@@ -21,6 +123,7 @@ struct Spec {
 
 const SPECS: &[Spec] = &[
     Spec { label: "menu", title: "Cloudy menu", size: (320.0, 600.0), min: None, overlay: true, center: false, focus: true },
+    Spec { label: "petcards", title: "Cloudy cards", size: (660.0, 250.0), min: None, overlay: true, center: false, focus: false },
     Spec { label: "cutin", title: "Cloudy reminder", size: (1280.0, 720.0), min: None, overlay: true, center: false, focus: false },
     Spec { label: "home", title: "Cloudy", size: (1240.0, 800.0), min: Some((960.0, 640.0)), overlay: false, center: true, focus: true },
 ];
@@ -38,20 +141,13 @@ pub fn ensure<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<WebviewWind
     let spec = SPECS.iter().find(|s| s.label == label).ok_or("unknown window")?;
     let url = WebviewUrl::App(format!("index.html?window={label}").into());
     let home = spec.label == crate::companions::HOME_LABEL;
-    // Cloudy Home draws real glass, so it shares the dock's GPU-on profile
-    // (every webview in one profile must use identical flags).
-    let args = if home { crate::dock::dock_browser_args() } else { BROWSER_ARGS.to_owned() };
     let mut b = WebviewWindowBuilder::new(app, spec.label, url)
         .title(spec.title)
         .inner_size(spec.size.0, spec.size.1)
         .visible(false)
-        .additional_browser_args(&args)
+        .data_directory(shared_profile(app).map_err(|e| e.to_string())?)
+        .additional_browser_args(BROWSER_ARGS)
         .focused(spec.focus);
-    if home {
-        if let Ok(dir) = app.path().app_local_data_dir() {
-            b = b.data_directory(dir.join("EBWebView-dock"));
-        }
-    }
     if let Some((w, h)) = spec.min {
         b = b.min_inner_size(w, h);
     }
@@ -251,6 +347,7 @@ mod tests {
     fn browser_args_match_config() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         for w in conf["app"]["windows"].as_array().unwrap() {
+            assert_eq!(w["create"], false, "startup must set the profile before building");
             assert_eq!(w["additionalBrowserArgs"].as_str(), Some(super::BROWSER_ARGS), "{}", w["label"]);
         }
     }

@@ -10,6 +10,8 @@ const STARTING: &str = "Cloudy is still starting up. Try again in a moment.";
 /// (key, default)
 pub const KEYS: &[(&str, &str)] = &[
     ("onboarded", "0"),
+    // "1": the pet and the resting island are drawn without a web page. "0": pages draw them, as before.
+    ("perf.native", "1"),
     ("onboarding.step", "signin"),
     ("activity.enabled", "0"),
     ("pet.main", "cloudy"),
@@ -89,7 +91,10 @@ const INTERNAL: &[&str] = &[
     "dock.seeded",
     "migrated.homeOnLaunch",
     "migrated.petNames",
+    "migrated.sharedProfile",
     "migrated.lightDefault",
+    "pet.position",
+    "island.mode",
 ];
 
 /// Default pet names; must match PET_LABEL in src/lib/settings.ts.
@@ -163,9 +168,26 @@ pub fn get<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {
 
 #[tauri::command(async)]
 pub fn settings_get(app: AppHandle) -> serde_json::Map<String, serde_json::Value> {
-    KEYS.iter()
-        .map(|(k, _)| (k.to_string(), serde_json::Value::String(get(&app, k))))
-        .collect()
+    let store = app.state::<Store>();
+    let conn = store.0.lock().unwrap_or_else(|e| e.into_inner());
+    visible_settings(&conn)
+}
+
+fn visible_settings(conn: &rusqlite::Connection) -> serde_json::Map<String, serde_json::Value> {
+    let mut values: serde_json::Map<String, serde_json::Value> = KEYS.iter()
+        .map(|(k, default)| (k.to_string(), serde_json::Value::String(default.to_string())))
+        .collect();
+    // Read a consistent snapshot in one query. Never expose internal keys.
+    if let Ok(mut query) = conn.prepare_cached("SELECT key, value FROM settings") {
+        if let Ok(rows) = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))) {
+            for (key, value) in rows.flatten() {
+                if let Some(slot) = values.get_mut(&key) {
+                    *slot = serde_json::Value::String(value);
+                }
+            }
+        }
+    }
+    values
 }
 
 /// Settings with a fixed set of choices; anything else is rejected.
@@ -175,12 +197,13 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
         "pet.main" => Some(&["cloudy", "puff", "nova", "mochi"]),
         "pet.classic" => Some(&["vanilla", "seal", "pup", "turtle", "mouse"]),
         "app.mode" => Some(&["both", "pet", "island"]),
+        "perf.mode" => Some(&["auto", "smooth", "saver"]),
         "home.look" => Some(&["system", "light", "dark"]),
         "menu.theme" => Some(&[
             "auto", "cream", "dark", "glass", "glassdark", "night", "matcha", "sakura", "ocean", "sunset", "mono", "contrast",
         ]),
         "menu.theme.light" | "menu.theme.dark" => Some(THEME_IDS),
-        "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" | "quiet.enabled" => Some(&["0", "1"]),
+        "perf.native" | "home.onLaunch" | "autostart" | "sounds.enabled" | "activity.enabled" | "onboarded" | "quiet.enabled" => Some(&["0", "1"]),
         "home.theme" => Some(&["sakura", "azure"]),
         "island.material" => Some(&["matte", "satin", "glass"]),
         "island.pet" | "island.hud" | "island.privacy" | "island.power" | "island.downloads" | "island.notifications" | "island.devices" | "island.wifi"
@@ -298,6 +321,18 @@ mod tests {
     use super::allowed_values;
 
     #[test]
+    fn snapshot_only_exposes_user_settings_with_defaults() {
+        let db = crate::store::open_in_memory().unwrap();
+        crate::store::set_setting(&db, "perf.mode", "saver").unwrap();
+        crate::store::set_setting(&db, "dock.taskbarHidden", "1").unwrap();
+        let values = super::visible_settings(&db);
+        assert_eq!(values.len(), super::KEYS.len());
+        assert_eq!(values["perf.mode"], "saver");
+        assert_eq!(values["dock.enabled"], "0");
+        assert!(!values.contains_key("dock.taskbarHidden"));
+    }
+
+    #[test]
     fn pet_choices_are_checked() {
         let classic = allowed_values("pet.classic").unwrap();
         assert!(classic.contains(&"vanilla") && classic.contains(&"mouse"));
@@ -369,11 +404,11 @@ mod tests {
 
     #[test]
     fn lang_ids_match_the_ui() {
-        let ui = include_str!("../../src/lib/i18n.ts");
+        let ui = include_str!("../../src/lib/strings.ts");
         let start = ui.find("export const LANG_IDS = [").expect("LANG_IDS list");
         let list = &ui[start..start + ui[start..].find("] as const").expect("end of LANG_IDS")];
         let ids: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
-        assert_eq!(ids, super::LANG_IDS[1..].to_vec(), "i18n.ts LANG_IDS and settings.rs disagree");
+        assert_eq!(ids, super::LANG_IDS[1..].to_vec(), "strings.ts LANG_IDS and settings.rs disagree");
     }
 
     #[test]
