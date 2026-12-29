@@ -39,6 +39,22 @@ const FIRST_LOOK = 300;
 type Area = readonly [number, number, number, number];
 const union = (a: Area | null, b: Area | null): Area | null => (a && b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : (a ?? b));
 
+const size = (a: Area) => (a[2] - a[0]) * (a[3] - a[1]);
+/** Adds an area to paint. Areas that touch become one, and so do those nearly as big together as apart. */
+function join(all: Area[], add: Area | null): Area[] {
+  if (!add || size(add) <= 0) return all;
+  let more: Area = add;
+  const apart: Area[] = [];
+  for (const a of all) {
+    const both: Area = union(a, more)!;
+    const touch = Math.min(a[2], more[2]) > Math.max(a[0], more[0]) && Math.min(a[3], more[3]) > Math.max(a[1], more[1]);
+    if (touch || size(both) < (size(a) + size(more)) * 1.2) more = both;
+    else apart.push(a);
+  }
+  // A bigger area may reach one it did not touch before.
+  return apart.length < all.length && apart.length ? join(apart, more) : [...apart, more];
+}
+
 /** Parts of the bar in drawing order; the bar's body is below them all. */
 const SHAPE = 0;
 const PARTS = ["start", "apps", "search", "music", "weather", "stats", "end", "pet", "tip"] as const;
@@ -763,20 +779,20 @@ export class DockScene {
     const y = this.y0 + shift;
 
     // --- draw
-    let dirty: Area | null = null;
-    if (placed || bulging || fading || this.whole || this.glassNew) dirty = this.drawShape(l, y, bulging && !placed && !fading && !this.whole && !this.glassNew);
+    let dirty: Area[] = [];
+    if (placed || bulging || fading || this.whole || this.glassNew) dirty = join(dirty, this.drawShape(l, y, bulging && !placed && !fading && !this.whole && !this.glassNew));
     this.glassNew = false;
     for (const n of PARTS) {
       const part = this.parts[n];
       if (apps && (n === "apps" || (n === "tip" && this.tip))) part.dirty = true;
       if (!(part.dirty || placed || fading || this.whole || now >= part.due - 1)) continue;
       part.dirty = false;
-      dirty = union(dirty, this.drawPart(n, part, l, y, now));
+      dirty = join(dirty, this.drawPart(n, part, l, y, now));
     }
     const [w, h] = this.size;
-    if (this.whole) dirty = [0, 0, Math.ceil(w * this.scale), Math.ceil(h * this.scale)];
+    if (this.whole) dirty = [[0, 0, Math.ceil(w * this.scale), Math.ceil(h * this.scale)]];
     this.whole = false;
-    if (dirty) host().present(this.surface, ...dirty);
+    for (const a of dirty) host().present(this.surface, ...a);
 
     let wait = moving || bulging ? 0 : Infinity;
     for (const n of PARTS) wait = Math.min(wait, this.parts[n].due - now);
@@ -835,7 +851,11 @@ export class DockScene {
     this.bulgeWas = b;
     if (!onlyBulge) return union(was, area)!;
     // Only the risen part and where it was a moment ago changed.
-    return this.pixels({ x0: Math.max(l.x0 - 6, Math.min(b.x0, before.x0)), x1: Math.min(l.x1 + 6, Math.max(b.x1, before.x1)), y0: y - BUMP_LIFT - 8, y1: y + 28 });
+    const x0 = Math.max(l.x0 - 6, Math.min(b.x0, before.x0));
+    const x1 = Math.min(l.x1 + 6, Math.max(b.x1, before.x1));
+    // Near a round end the side is pushed out too, all the way down.
+    const ends = x0 < l.x0 + 26 || x1 > l.x1 - 26;
+    return this.pixels({ x0, x1, y0: y - BUMP_LIFT - 8, y1: y + (ends ? BAR_H + 8 : 28) });
   }
   private bulgeWas: { x0: number; x1: number } | null = null;
 

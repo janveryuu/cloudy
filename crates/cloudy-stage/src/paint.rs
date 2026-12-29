@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Gdi::HDC;
 use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::color::{self, Rgba};
-use crate::liquid::{Bar, Behind};
+use crate::liquid::{Bar, Behind, Drawn};
 
 mod op {
     pub const SAVE: i32 = 1;
@@ -111,11 +111,18 @@ pub struct Painter {
     stamps: u32,
     /// The window being drawn, in pixels.
     window: [u32; 2],
+    /// Where the bound part of the window starts, in pixels.
+    corner: [f32; 2],
+}
+
+/// Sets the drawing's transform; the bound part of the window starts at `corner`.
+unsafe fn place(rt: &ID2D1DCRenderTarget, corner: [f32; 2], m: &Matrix3x2) {
+    rt.SetTransform(&Matrix3x2 { M31: m.M31 - corner[0], M32: m.M32 - corner[1], ..*m });
 }
 
 /// A dock's body, kept until something about it changes.
 struct Body {
-    bar: Bar,
+    drawn: Drawn,
     behind: u32,
     /// Left, top, width, height in pixels.
     at: [u32; 4],
@@ -184,6 +191,7 @@ impl Painter {
                 bars: HashMap::new(),
                 stamps: 0,
                 window: [0; 2],
+                corner: [0.0; 2],
             })
         }
     }
@@ -278,10 +286,12 @@ impl Painter {
     pub fn paint(&mut self, dc: HDC, w: i32, h: i32, dirty: [i32; 4], under: &[(D2D_RECT_F, Rgba)], layers: &[Layer]) -> Result<()> {
         // SAFETY: `dc` holds a 32-bit bitmap of at least w x h; calls stay on this thread.
         self.window = [w as u32, h as u32];
+        self.corner = [dirty[0] as f32, dirty[1] as f32];
         unsafe {
-            self.rt.BindDC(dc, &RECT { left: 0, top: 0, right: w, bottom: h })?;
+            // Everything bound is copied in and out again, so bind no more than what changes.
+            self.rt.BindDC(dc, &RECT { left: dirty[0], top: dirty[1], right: dirty[2], bottom: dirty[3] })?;
             self.rt.BeginDraw();
-            self.rt.SetTransform(&Matrix3x2::identity());
+            place(&self.rt, self.corner, &Matrix3x2::identity());
             let [l, t, r, b] = dirty.map(|n| n as f32);
             self.rt.PushAxisAlignedClip(&D2D_RECT_F { left: l, top: t, right: r, bottom: b }, D2D1_ANTIALIAS_MODE_ALIASED);
             self.rt.Clear(None);
@@ -296,7 +306,7 @@ impl Painter {
                     continue;
                 }
                 // Nothing may land outside its own area: it would never be cleared again.
-                self.rt.SetTransform(&Matrix3x2::identity());
+                place(&self.rt, self.corner, &Matrix3x2::identity());
                 self.rt.PushAxisAlignedClip(&rect(x, y, lw, lh), D2D1_ANTIALIAS_MODE_ALIASED);
                 self.tiles.within = [x.max(l).floor() as i32, y.max(t).floor() as i32, (x + lw).min(r).ceil() as i32, (y + lh).min(b).ceil() as i32];
                 self.replay(layer);
@@ -312,7 +322,7 @@ impl Painter {
         let mut now = State { m: Matrix3x2::identity(), alpha: 1.0, clips: 0 };
         let mut saved: Vec<State> = Vec::with_capacity(16);
         let mut clips: Vec<Clip> = Vec::new();
-        self.rt.SetTransform(&now.m);
+        place(&self.rt, self.corner, &now.m);
         let mut i = 0;
         while i < ops.len() {
             let code = ops[i] as i32;
@@ -323,7 +333,7 @@ impl Painter {
             }
             let turn = |s: &mut State, m: Matrix3x2| {
                 s.m = m * s.m;
-                self.rt.SetTransform(&s.m);
+                place(&self.rt, self.corner, &s.m);
             };
             let used = match code {
                 op::ART_PIXEL if a.len() >= 6 => {
@@ -348,7 +358,7 @@ impl Painter {
                     if let Some(back) = saved.pop() {
                         self.unclip(&mut clips, back.clips);
                         now = back;
-                        self.rt.SetTransform(&now.m);
+                        place(&self.rt, self.corner, &now.m);
                     }
                     0
                 }
@@ -446,7 +456,7 @@ impl Painter {
                 }
                 op::LIQUID if a.len() >= 20 => {
                     self.liquid(&a[..20]);
-                    self.rt.SetTransform(&now.m);
+                    place(&self.rt, self.corner, &now.m);
                     20
                 }
                 // Unknown or cut short: the rest can't be read either.
@@ -456,7 +466,7 @@ impl Painter {
         }
         self.lay_tiles(&now.m);
         self.unclip(&mut clips, 0);
-        self.rt.SetTransform(&Matrix3x2::identity());
+        place(&self.rt, self.corner, &Matrix3x2::identity());
     }
 
     /// Fills a rectangle: later with its neighbours when it stands straight, at once when it is turned.
@@ -479,7 +489,7 @@ impl Painter {
         if self.tiles.list.is_empty() {
             return;
         }
-        self.rt.SetTransform(&Matrix3x2::identity());
+        place(&self.rt, self.corner, &Matrix3x2::identity());
         if self.tiles.list.len() < TILES_WORTH_A_SHEET || self.tile_sheet().is_none() {
             self.brush.SetOpacity(1.0);
             for ([l, t, r, b], c) in &self.tiles.list {
@@ -488,7 +498,7 @@ impl Painter {
             }
         }
         self.tiles.list.clear();
-        self.rt.SetTransform(m);
+        place(&self.rt, self.corner, m);
     }
 
     /// Hundreds of rectangles, mixed in memory and drawn as one picture.
@@ -729,14 +739,14 @@ impl Painter {
         let sink = shape.Open()?;
         face.GetGlyphRunOutline(size, glyphs.as_ptr(), Some(steps.as_ptr()), None, glyphs.len() as u32, false, false, &sink)?;
         sink.Close()?;
-        self.rt.SetTransform(&(matrix(1.0, 0.0, 0.0, 1.0, left, y) * *m));
+        place(&self.rt, self.corner, &(matrix(1.0, 0.0, 0.0, 1.0, left, y) * *m));
         if line > 0.0 {
             let style = self.stroke_style(0, 1, line, 0.0, &[]);
             self.rt.DrawGeometry(&shape, brush, line, style.as_ref());
         } else {
             self.rt.FillGeometry(&shape, brush, None);
         }
-        self.rt.SetTransform(m);
+        place(&self.rt, self.corner, m);
         Ok(())
     }
 
@@ -814,21 +824,36 @@ impl Painter {
         let pic = if a[1] < 0.0 { None } else { self.pictures.get(a[1] as usize).and_then(Option::as_ref) };
         let behind = pic.map_or(0, |p| p.stamp);
         let id = a[0] as u32;
-        if !self.bars.get(&id).is_some_and(|b| b.bar == bar && b.behind == behind) {
+        if !self.bars.get(&id).is_some_and(|b| b.drawn.bar == bar && b.behind == behind) {
             let behind_it = pic.map(|p| Behind { w: p.w, h: p.h, pixels: &p.pixels, at: [a[2], a[3], a[4], a[5]] });
-            let Some(at) = bar.draw(behind_it.as_ref(), &mut self.tiles.pixels) else { return };
-            let size = D2D_SIZE_U { width: at[2], height: at[3] };
-            // A bulge moves many times a second: keep the bitmap while its size stays.
-            let same = self.bars.remove(&id).map(|b| b.bitmap).filter(|b| b.GetPixelSize() == size);
-            let Some(bitmap) = same.or_else(|| self.rt.CreateBitmap(size, None, 0, &BITMAP).ok()) else { return };
-            if bitmap.CopyFromMemory(None, self.tiles.pixels.as_ptr().cast(), at[2] * 4).is_err() {
-                return;
-            }
-            self.bars.insert(id, Body { bar, behind, at, bitmap });
+            let mut old = self.bars.remove(&id);
+            // A bulge moves many times a second: only its surroundings are drawn again.
+            let part = old.as_mut().filter(|b| b.behind == behind).and_then(|b| b.drawn.bulge(bar, behind_it.as_ref()));
+            let body = if let (Some(b), Some(part)) = (&old, part) {
+                let [l, t, w, h] = b.drawn.cut(part, &mut self.tiles.pixels);
+                let (l, t) = (l - b.at[0], t - b.at[1]);
+                let to = D2D_RECT_U { left: l, top: t, right: l + w, bottom: t + h };
+                if w > 0 && h > 0 && b.bitmap.CopyFromMemory(Some(&to), self.tiles.pixels.as_ptr().cast(), w * 4).is_err() {
+                    return;
+                }
+                old
+            } else {
+                let Some(drawn) = bar.draw(behind_it.as_ref()) else { return };
+                let at = drawn.cut(drawn.area, &mut self.tiles.pixels);
+                let size = D2D_SIZE_U { width: at[2], height: at[3] };
+                let same = old.map(|b| b.bitmap).filter(|b| b.GetPixelSize() == size);
+                let Some(bitmap) = same.or_else(|| self.rt.CreateBitmap(size, None, 0, &BITMAP).ok()) else { return };
+                if bitmap.CopyFromMemory(None, self.tiles.pixels.as_ptr().cast(), at[2] * 4).is_err() {
+                    return;
+                }
+                Some(Body { drawn, behind, at, bitmap })
+            };
+            let Some(body) = body else { return };
+            self.bars.insert(id, body);
         }
         let Some(b) = self.bars.get(&id) else { return };
         let [l, t, w, h] = b.at.map(|n| n as f32);
-        self.rt.SetTransform(&Matrix3x2::identity());
+        place(&self.rt, self.corner, &Matrix3x2::identity());
         self.rt.DrawBitmap(&b.bitmap, Some(&rect(l, t, w, h)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
     }
 
@@ -857,9 +882,9 @@ impl Painter {
                 [(c[2] * a + 0.5) as u8, (c[1] * a + 0.5) as u8, (c[0] * a + 0.5) as u8, (a + 0.5) as u8]
             }));
         }
-        self.rt.SetTransform(&Matrix3x2::identity());
+        place(&self.rt, self.corner, &Matrix3x2::identity());
         self.lay_sheet([l as u32, t as u32, (r - l) as u32, (b - t) as u32]);
-        self.rt.SetTransform(m);
+        place(&self.rt, self.corner, m);
     }
 
     /// Width of a line of text, for layout.
@@ -1284,6 +1309,36 @@ mod tests {
         let white = p.picture(1, 1, vec![255; 4]).unwrap();
         assert_eq!(white, black, "the number is used again");
         assert!(shot(&mut p, white) > 240);
+    }
+
+    /// Only the part that changes is bound, so everything in it is drawn from another corner.
+    #[test]
+    fn painting_a_part_gives_the_same_pixels_as_painting_all() {
+        let mut p = Painter::new().unwrap();
+        if let Some(font) = nunito() {
+            p.font(&font).unwrap();
+        }
+        p.color(0, "#336699");
+        p.color(2, "#ffcc00");
+        p.text(1, "A part of it");
+        let ops = [
+            // The dock's body with its bulge, a shadow, a line of text, a turned box and many small ones.
+            vec![19.0, 0.0, -1.0, 0.0, 0.0, 1.0, 1.0, 10.0, 16.0, 190.0, 54.0, 80.0, 1.0, 0.3, 0.4, 0.5, 0.0, 0.5, 0.3, 0.0, 1.0],
+            vec![18.0, 2.0, 30.0, 20.0, 40.0, 20.0, 3.0],
+            vec![17.0, 0.0, 2.0, 1.0, 60.0, 40.0, 13.0, 700.0, 0.0, 0.0],
+            vec![1.0, 3.0, 110.5, 20.0, 4.0, 0.3, 11.0, 0.0, 0.0, 5.0, 1.0, 0.0, 0.0, 30.0, 12.0, 2.0],
+            (0..40).flat_map(|i| [10.0, 0.0, 2.0, 150.0 + (i % 8) as f32 * 3.0, 24.0 + (i / 8) as f32 * 3.5, 2.0, 2.0]).collect(),
+        ]
+        .concat();
+        let layers = [Layer { area: [4.0, 2.0, 190.0, 60.0], alpha: 0.9, ops }];
+        let (all, parts) = (crate::surface::Bitmap::new(200, 64).unwrap(), crate::surface::Bitmap::new(200, 64).unwrap());
+        p.paint(all.dc(), 200, 64, [0, 0, 200, 64], &[], &layers).unwrap();
+        for part in [[0, 0, 73, 31], [73, 0, 200, 31], [0, 31, 119, 64], [119, 31, 200, 64]] {
+            p.paint(parts.dc(), 200, 64, part, &[], &layers).unwrap();
+        }
+        let (a, b) = (all.pixels(), parts.pixels());
+        let worst = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 2 && a.iter().any(|v| *v > 200), "off by {worst}");
     }
 
     #[test]

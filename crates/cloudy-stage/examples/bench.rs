@@ -1,19 +1,46 @@
 //! Times the real scenes without the app. Usage: bench <bundle folder> <seconds> [type|agents|aura|busy]
+//! or a full-width dock: [dock|dock-hover|dock-glass|dock-glass-hover|dock-mac-hover],
+//! with -still (nothing swells) or -flat (no bulge) to tell their costs apart
 
 #[cfg(windows)]
 fn main() {
     use cloudy_stage::script::{Host, Stage, Surface};
+    use serde_json::{json, Value};
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{FILETIME, HWND};
     use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
     use windows::Win32::UI::WindowsAndMessaging::*;
 
-    struct Fake(std::path::PathBuf, String);
+    /// The dock's answers come from the picture comparison's script.
+    struct Fake(std::path::PathBuf, String, Value, Rc<RefCell<Vec<(String, String)>>>);
     impl Host for Fake {
         fn asset(&mut self, path: &str) -> Option<Vec<u8>> {
             std::fs::read(self.0.join(path.trim_start_matches('/'))).ok()
         }
-        fn invoke(&mut self, name: &str, _: &str) -> String {
+        fn live(&mut self, _: &str) -> Option<(u32, u32, Vec<u8>)> {
+            // Something colourful behind the glass, new every time.
+            let (w, h) = (700, 44);
+            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_millis();
+            Some((w, h, (0..w * h).flat_map(|i| [(i % 251) as u8, (i / 7 % 253) as u8, (i / 90 + t) as u8, 255]).collect()))
+        }
+        fn invoke(&mut self, name: &str, args: &str) -> String {
+            if self.1.starts_with("dock") {
+                let args: Value = serde_json::from_str(args).unwrap_or_default();
+                match name {
+                    "ask" => {
+                        let value = self.2[args["name"].as_str().unwrap()].clone();
+                        self.3.borrow_mut().push(("answer://".into(), json!({ "id": args["id"], "value": value }).to_string()));
+                    }
+                    "glass" if args["stop"].is_null() => {
+                        self.3.borrow_mut().push(("dock-0:glass://look".into(), json!({ "state": "new", "light": 0.4, "still": false, "x": args["x"], "y": args["y"], "w": args["w"], "h": args["h"] }).to_string()));
+                    }
+                    "machine" => return r#"{"battery":false,"cores":16,"memory":8,"reducedMotion":false,"clock":"h:mm tt","locale":"en-US","usZone":false}"#.into(),
+                    _ => return self.2.get(name).map(Value::to_string).unwrap_or_default(),
+                }
+                return String::new();
+            }
             match name {
                 "settings_get" => r#"{"pet.main":"cloudy","perf.mode":"auto"}"#.into(),
                 "shop_state" if self.1 == "aura" => r#"{"equipped":["aura_thunder","friend_fox","wizard_hat","wings"]}"#.into(),
@@ -51,15 +78,45 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = std::path::PathBuf::from(&args[1]);
     let mode = args.get(3).cloned().unwrap_or_default();
+    let dock = mode.starts_with("dock");
+    let (w, h) = if dock { (1920, 170) } else { (660, 250) };
+    let mut answers = Value::Null;
+    if dock {
+        let icon = format!("data:image/png;base64,{}", base64(&std::fs::read(dir.join("apple-touch-icon.png")).unwrap()));
+        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/dock-shots.json")).unwrap().replace("@art", &icon);
+        answers = serde_json::from_str::<Value>(&script).unwrap()["answers"].take();
+        let set = &mut answers["settings_get"];
+        set["perf.mode"] = "auto".into();
+        if mode.contains("glass") {
+            set["dock.theme"] = "glass".into();
+        }
+        if mode.contains("still") {
+            set["dock.magnify"] = "0".into();
+        }
+        if mode.contains("flat") {
+            set["dock.bulge"] = "0".into();
+        }
+        if mode.contains("mac") {
+            set["dock.layout"] = "mac".into();
+        }
+        let song = json!({ "available": true, "title": "Golden Hour", "artist": "JVKE", "album": "", "app": "Spotify", "playing": true, "shuffle": null, "repeat": null, "positionMs": 0, "durationMs": 200000, "sampledAt": 0, "artwork": icon });
+        answers["media_state"] = song;
+    }
+    let news = Rc::new(RefCell::new(Vec::new()));
     // SAFETY: a plain hidden-from-taskbar layered window; destroyed with the process.
     let hwnd: HWND = unsafe {
-        CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, windows::core::w!("STATIC"), windows::core::w!("bench"), WS_POPUP, 20, 400, 660, 250, None, None, None, None).unwrap()
+        CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, windows::core::w!("STATIC"), windows::core::w!("bench"), WS_POPUP, 0, 400, w, h, None, None, None, None).unwrap()
     };
     let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
     let from = Instant::now();
-    let stage = Stage::new(&std::fs::read_to_string(dir.join("native/stage.js")).unwrap(), Box::new(Fake(dir.clone(), mode.clone()))).unwrap();
-    stage.add_surface(1, Surface::new(Some(hwnd), 660, 250).unwrap());
-    stage.event("window://state", r#"{"scale":1,"visible":true}"#).unwrap();
+    let stage = Stage::new(&std::fs::read_to_string(dir.join("native/stage.js")).unwrap(), Box::new(Fake(dir.clone(), mode.clone(), answers, news.clone()))).unwrap();
+    if dock {
+        stage.add_surface(3, Surface::new(Some(hwnd), w, h).unwrap());
+        stage.event("dock://window", &json!({ "n": 0, "scale": 1, "visible": true, "w": w, "h": h }).to_string()).unwrap();
+    } else {
+        stage.add_surface(1, Surface::new(Some(hwnd), w, h).unwrap());
+        stage.event("window://state", r#"{"scale":1,"visible":true}"#).unwrap();
+    }
     stage.frame().unwrap();
     let first = from.elapsed();
     let (mut frames, mut calls, mut worst) = (0u32, 0u32, Duration::ZERO);
@@ -71,6 +128,16 @@ fn main() {
             key = Instant::now();
             stage.event("input://activity", r#"{"keys":1,"scroll":0}"#).unwrap();
         }
+        let news: Vec<_> = news.borrow_mut().drain(..).collect();
+        for (event, payload) in news {
+            stage.event(&event, &payload).unwrap();
+        }
+        if mode.contains("hover") {
+            // Back and forth over the icons.
+            let x = 740.0 + 120.0 * (start.elapsed().as_secs_f64() * 3.0).sin();
+            stage.event("dock-0:overlay://cursor", &json!({ "x": x, "y": 138, "inside": true, "down": false }).to_string()).unwrap();
+            stage.event("dock-0:pointer://hover", &json!({ "x": x, "y": 138, "inX": x, "inY": 138 }).to_string()).unwrap();
+        }
         let (t, s0, y0) = (Instant::now(), stage.spent(), cycles());
         let wait = stage.frame().unwrap();
         let took = t.elapsed();
@@ -81,7 +148,7 @@ fn main() {
             let s1 = stage.spent();
             each.push([(cycles() - y0) / 1e6, (s1[0] - s0[0]).as_secs_f64() * 1e3, (s1[1] - s0[1]).as_secs_f64() * 1e3]);
         }
-        std::thread::sleep(wait.unwrap_or(Duration::from_millis(50)).min(Duration::from_millis(if mode == "type" { 15 } else { 200 })));
+        std::thread::sleep(wait.unwrap_or(Duration::from_millis(50)).min(Duration::from_millis(if mode.contains("hover") { 6 } else if mode == "type" { 15 } else { 200 })));
     }
     let secs = start.elapsed().as_secs_f64();
     let cores = std::thread::available_parallelism().unwrap().get() as f64;
@@ -104,6 +171,17 @@ fn main() {
         middle(2),
         stage.script_bytes() as f64 / 1e6
     );
+}
+
+#[cfg(windows)]
+fn base64(raw: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in raw.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        (0..4).for_each(|i| out.push(if i <= c.len() { ABC[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' }));
+    }
+    out
 }
 
 #[cfg(not(windows))]

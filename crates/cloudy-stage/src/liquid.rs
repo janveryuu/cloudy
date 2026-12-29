@@ -76,6 +76,12 @@ struct Near {
     shade: f32,
 }
 
+/// Length of a small arrow; `hypot` guards against sizes that never come up here, at five times the cost.
+#[inline]
+fn long(x: f32, y: f32) -> f32 {
+    (x * x + y * y).sqrt()
+}
+
 fn smooth(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -83,11 +89,13 @@ fn smooth(from: f32, to: f32, x: f32) -> f32 {
 
 /// Fine grain, so flat colours look like a material. The page's own noise.
 fn grain(x: usize, y: usize) -> f32 {
-    let (mut a, mut b) = ((x as f32 * 123.34).fract(), (y as f32 * 456.21).fract());
+    // Never negative, and quicker than `fract`, which calls a function on older processors.
+    let fract = |v: f32| v - v as i32 as f32;
+    let (mut a, mut b) = (fract(x as f32 * 123.34), fract(y as f32 * 456.21));
     let k = a * (a + 45.32) + b * (b + 45.32);
     a += k;
     b += k;
-    ((a * b).fract() - 0.5) * 0.016
+    (fract(a * b) - 0.5) * 0.016
 }
 
 impl Bar {
@@ -96,13 +104,13 @@ impl Bar {
         let (hx, hy) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
         let r = RADIUS.min(hx).min(hy);
         let (qx, qy) = ((x - x0 - hx).abs() - hx + r, (y - y0 - hy).abs() - hy + r);
-        let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
+        let d = long(qx.max(0.0), qy.max(0.0)) + qx.max(qy).min(0.0) - r;
         if self.bump <= 0.001 {
             return d;
         }
         const TALL: f32 = 16.0;
         let (ex, ey) = ((x - self.bump_x) / HALF_W, (y - (y0 + TALL - LIFT * self.bump)) / TALL);
-        let e = (ex.hypot(ey) - 1.0) * TALL;
+        let e = (long(ex, ey) - 1.0) * TALL;
         let k = 22.0 * self.bump + 0.001;
         let h = (k - (d - e).abs()).max(0.0) / k;
         d.min(e) - h * h * k * 0.25
@@ -111,10 +119,10 @@ impl Bar {
     fn near(&self, x: f32, y: f32) -> Near {
         const E: f32 = 0.6;
         let g = [self.distance(x + E, y) - self.distance(x - E, y), self.distance(x, y + E) - self.distance(x, y - E)];
-        let long = g[0].hypot(g[1]).max(1e-4);
+        let size = long(g[0], g[1]).max(1e-4);
         Near {
             d: self.distance(x, y),
-            n: [g[0] / long, g[1] / long],
+            n: [g[0] / size, g[1] / size],
             step: (g[0].abs() + g[1].abs()) / (2.0 * E * self.scale),
             shade: self.distance(x, y - 1.0),
         }
@@ -202,7 +210,8 @@ impl Bar {
         let [x0, y0, x1, y1] = self.rect;
         let s = self.scale;
         let (w, h) = self.turned();
-        let top = y0 - LIFT * self.bump - 6.0;
+        // Room for the whole bulge, so its rise never changes the size.
+        let top = y0 - LIFT - 6.0;
         [
             (((x0 - 5.0) * s).floor() as i32).clamp(0, w),
             ((top * s).floor() as i32).clamp(0, h),
@@ -217,43 +226,43 @@ impl Bar {
         if self.side == 0 { (w, h) } else { (h, w) }
     }
 
-    /// Draws the bar into `out` (premultiplied BGRA). Returns where it goes in the
-    /// window: left, top, width, height in pixels. None: there is nothing to see.
-    pub fn draw(&self, behind: Option<&Behind>, out: &mut Vec<[u8; 4]>) -> Option<[u32; 4]> {
-        let [l, t, r, b] = self.area();
+    /// Draws the whole bar. None: there is nothing to see.
+    pub fn draw(&self, behind: Option<&Behind>) -> Option<Drawn> {
+        let area = self.area();
+        let [l, t, r, b] = area;
         if r <= l || b <= t || self.rect[2] - self.rect[0] < 1.0 {
             return None;
         }
-        let behind = behind.filter(|b| b.w > 0 && b.h > 0 && b.pixels.len() >= b.w as usize * b.h as usize * 4 && b.at[2] > 0.0 && b.at[3] > 0.0);
-        let (w, h) = ((r - l) as usize, (b - t) as usize);
-        let mut flat = std::mem::take(out);
-        flat.clear();
-        flat.resize(w * h, [0; 4]);
-        let s = self.scale;
-        // Columns that look like all others in their row.
-        let (from, to) = ((((self.rect[0] + RADIUS + 1.0) * s).ceil() as i32).clamp(l, r), (((self.rect[2] - RADIUS - 1.0) * s).floor() as i32).clamp(l, r));
-        let reach = HALF_W + 66.0;
-        let bump = [((self.bump_x - reach) * s).floor() as i32, ((self.bump_x + reach) * s).ceil() as i32];
-        let bump_low = ((self.rect[1] + 27.0) * s).ceil() as i32;
-        for j in t..b {
-            let y = (j as f32 + 0.5) / s;
-            let row = &mut flat[(j - t) as usize * w..(j - t + 1) as usize * w];
-            let mut point = |i: i32| {
-                let x = (i as f32 + 0.5) / s;
-                row[(i - l) as usize] = self.point(x, y, i as usize, j as usize, &self.near(x, y), behind);
-            };
-            if from >= to {
-                (l..r).for_each(&mut point);
-                continue;
-            }
-            let risen = self.bump > 0.001 && j < bump_low;
-            let (a, b) = if risen { (bump[0].clamp(from, to), bump[1].clamp(from, to)) } else { (to, to) };
-            (l..from).chain(a..b).chain(to..r).for_each(&mut point);
-            let at = self.near_flat(y);
-            self.stretch(row, l, from..a, y, j as usize, &at, behind);
-            self.stretch(row, l, b..to, y, j as usize, &at, behind);
+        let mut drawn = Drawn { bar: *self, area, cells: vec![[0; 4]; (r - l) as usize * (b - t) as usize] };
+        drawn.fill(area, behind);
+        Some(drawn)
+    }
+
+    /// Columns and rows the bulge can change.
+    fn risen(&self) -> [i32; 4] {
+        let [l, t, r, b] = self.area();
+        if self.bump <= 0.001 {
+            return [l, t, l, t];
         }
-        Some(self.turn(flat, out, [l, t], [w, h]))
+        let s = self.scale;
+        let reach = HALF_W + 66.0;
+        let (from, to) = (self.bump_x - reach, self.bump_x + reach);
+        // Near a round end it also pushes the side out, all the way down.
+        let ends = from < self.rect[0] + RADIUS + 2.0 || to > self.rect[2] - RADIUS - 2.0;
+        let low = if ends { b } else { (((self.rect[1] + 27.0) * s).ceil() as i32).clamp(t, b) };
+        [((from * s).floor() as i32).clamp(l, r), t, ((to * s).ceil() as i32).clamp(l, r), low]
+    }
+
+    /// One pixel, with the outline's direction worked out only where it shows.
+    fn pixel(&self, i: i32, j: i32, behind: Option<&Behind>) -> [u8; 4] {
+        let (x, y) = ((i as f32 + 0.5) / self.scale, (j as f32 + 0.5) / self.scale);
+        let d = self.distance(x, y);
+        if d > 6.0 {
+            return [0; 4];
+        }
+        let deep = if self.glass > 0.001 { RIM + 0.5 } else { 4.0 };
+        let at = if d < -deep { Near { d, n: [0.0; 2], step: 1.0 / self.scale, shade: d } } else { self.near(x, y) };
+        self.point(x, y, i as usize, j as usize, &at, behind)
     }
 
     fn point(&self, x: f32, y: f32, i: usize, j: usize, at: &Near, behind: Option<&Behind>) -> [u8; 4] {
@@ -298,22 +307,82 @@ impl Bar {
             *cell = pack(c.map(|v| v + g), inside, shadow);
         }
     }
+}
 
-    /// Puts the picture the way the window sees it.
-    fn turn(&self, flat: Vec<[u8; 4]>, out: &mut Vec<[u8; 4]>, [l, t]: [i32; 2], [w, h]: [usize; 2]) -> [u32; 4] {
-        if self.side == 0 {
-            *out = flat;
-            return [l as u32, t as u32, w as u32, h as u32];
+/// A bar as last drawn, laid out as if the dock were at the bottom.
+pub struct Drawn {
+    pub bar: Bar,
+    /// Left, top, right, bottom in pixels.
+    pub area: [i32; 4],
+    cells: Vec<[u8; 4]>,
+}
+
+impl Drawn {
+    /// Moves the bulge when that is all that changed, and says which part to show again.
+    /// None: the bar must be drawn anew.
+    pub fn bulge(&mut self, bar: Bar, behind: Option<&Behind>) -> Option<[i32; 4]> {
+        if self.bar != (Bar { bump: self.bar.bump, bump_x: self.bar.bump_x, ..bar }) {
+            return None;
         }
-        out.reserve(w * h);
-        for y in 0..w {
-            for x in 0..h {
-                let deep = if self.side == 1 { h - 1 - x } else { x };
-                out.push(flat[deep * w + y]);
+        let (old, new) = (self.bar.risen(), bar.risen());
+        self.bar = bar;
+        let part = match (old[0] < old[2], new[0] < new[2]) {
+            (true, true) => [old[0].min(new[0]), old[1], old[2].max(new[2]), old[3].max(new[3])],
+            (true, false) => old,
+            _ => new,
+        };
+        self.fill(part, behind);
+        Some(part)
+    }
+
+    fn fill(&mut self, [pl, pt, pr, pb]: [i32; 4], behind: Option<&Behind>) {
+        let bar = self.bar;
+        let behind = behind.filter(|b| b.w > 0 && b.h > 0 && b.pixels.len() >= b.w as usize * b.h as usize * 4 && b.at[2] > 0.0 && b.at[3] > 0.0);
+        let [l, t, r, _] = self.area;
+        let w = (r - l) as usize;
+        let s = bar.scale;
+        // Columns that look like all others in their row.
+        let from = (((bar.rect[0] + RADIUS + 1.0) * s).ceil() as i32).clamp(pl, pr);
+        let to = (((bar.rect[2] - RADIUS - 1.0) * s).floor() as i32).clamp(from, pr);
+        let bump = bar.risen();
+        for j in pt..pb {
+            let row = &mut self.cells[(j - t) as usize * w..(j - t + 1) as usize * w];
+            row[(pl - l) as usize..(pr - l) as usize].fill([0; 4]);
+            let (a, b) = if j < bump[3] && bump[0] < bump[2] { (bump[0].clamp(from, to), bump[2].clamp(from, to)) } else { (to, to) };
+            for i in (pl..from).chain(a..b).chain(to..pr) {
+                row[(i - l) as usize] = bar.pixel(i, j, behind);
+            }
+            let y = (j as f32 + 0.5) / s;
+            let at = bar.near_flat(y);
+            bar.stretch(row, l, from..a, y, j as usize, &at, behind);
+            bar.stretch(row, l, b..to, y, j as usize, &at, behind);
+        }
+    }
+
+    /// Puts a part of the picture (premultiplied BGRA) into `out` the way the window sees it.
+    /// Returns its place in the window: left, top, width, height.
+    pub fn cut(&self, [l, t, r, b]: [i32; 4], out: &mut Vec<[u8; 4]>) -> [u32; 4] {
+        let across = (self.area[2] - self.area[0]) as usize;
+        let row = |j: i32| {
+            let start = (j - self.area[1]) as usize * across;
+            &self.cells[start + (l - self.area[0]) as usize..start + (r - self.area[0]) as usize]
+        };
+        out.clear();
+        out.reserve((r - l) as usize * (b - t) as usize);
+        let (w, h) = ((r - l) as u32, (b - t) as u32);
+        if self.bar.side == 0 {
+            (t..b).for_each(|j| out.extend_from_slice(row(j)));
+            return [l as u32, t as u32, w, h];
+        }
+        for i in 0..w as usize {
+            if self.bar.side == 1 {
+                out.extend((t..b).rev().map(|j| row(j)[i]));
+            } else {
+                out.extend((t..b).map(|j| row(j)[i]));
             }
         }
-        let left = if self.side == 1 { self.window[0] as i32 - t - h as i32 } else { t };
-        [left as u32, l as u32, h as u32, w as u32]
+        let left = if self.bar.side == 1 { self.bar.window[0] as i32 - b } else { t };
+        [left as u32, l as u32, h, w]
     }
 }
 
@@ -343,7 +412,8 @@ mod tests {
 
     fn shot(bar: Bar, behind: Option<&Behind>) -> ([u32; 4], Vec<[u8; 4]>) {
         let mut out = Vec::new();
-        (bar.draw(behind, &mut out).unwrap(), out)
+        let drawn = bar.draw(behind).unwrap();
+        (drawn.cut(drawn.area, &mut out), out)
     }
 
     /// Alpha at a pixel of the window.
@@ -368,6 +438,34 @@ mod tests {
             }
             assert!(worst <= 3, "off by {worst} at bump {bump}, scale {scale}, glass {glass}");
         }
+    }
+
+    #[test]
+    fn moving_the_bulge_is_the_same_as_drawing_anew() {
+        let px: Vec<u8> = (0..60 * 10).flat_map(|i| [(i % 60 * 4) as u8, (i / 60 * 20) as u8, 90, 255]).collect();
+        let behind = Behind { w: 60, h: 10, pixels: &px, at: [0.0, 0.0, 600.0, 100.0] };
+        for (side, glass) in [(0, 0.0), (0, 1.0), (1, 0.0), (2, 0.5)] {
+            let window = if side == 0 { [600, 100] } else { [100, 600] };
+            let still = Bar { side, glass, window, ..BAR };
+            let mut drawn = still.draw(Some(&behind)).unwrap();
+            let mut seen = Vec::new();
+            let whole = drawn.cut(drawn.area, &mut seen);
+            for (bump, bump_x) in [(0.3, 200.0), (1.0, 230.0), (1.0, 480.0), (0.6, 110.0), (0.2, 110.0), (0.0, 110.0), (0.0, 300.0)] {
+                let bar = Bar { bump, bump_x, ..still };
+                let part = drawn.bulge(bar, Some(&behind)).unwrap();
+                // Put the changed part over the earlier picture, as the window does.
+                let mut piece = Vec::new();
+                let [l, t, w, h] = drawn.cut(part, &mut piece);
+                for (n, c) in piece.iter().enumerate() {
+                    let (x, y) = (l + n as u32 % w, t + n as u32 / w);
+                    seen[((y - whole[1]) * whole[2] + x - whole[0]) as usize] = *c;
+                }
+                assert_eq!(piece.len() as u32, w * h);
+                assert!(shot(bar, Some(&behind)) == (whole, seen.clone()), "side {side}, glass {glass}, bump {bump} at {bump_x}");
+            }
+        }
+        // Anything else needs a new drawing.
+        assert!(BAR.draw(None).unwrap().bulge(Bar { highlight: 0.1, ..BAR }, None).is_none());
     }
 
     #[test]
@@ -406,10 +504,13 @@ mod tests {
 
     #[test]
     fn odd_input_draws_nothing_or_something_but_never_fails() {
-        let mut out = Vec::new();
         for rect in [[0.0; 4], [590.0, 90.0, 640.0, 138.0], [-50.0, 40.0, -10.0, 88.0], [100.0, 40.0, 130.0, 88.0], [100.0, 300.0, 500.0, 348.0]] {
             for side in 0..3 {
-                Bar { rect, side, bump: 1.0, glass: 1.0, ..BAR }.draw(Some(&Behind { w: 2, h: 2, pixels: &[0; 3], at: [0.0; 4] }), &mut out);
+                let bar = Bar { rect, side, bump: 1.0, glass: 1.0, ..BAR };
+                if let Some(mut drawn) = bar.draw(Some(&Behind { w: 2, h: 2, pixels: &[0; 3], at: [0.0; 4] })) {
+                    drawn.bulge(Bar { bump_x: -500.0, ..bar }, None);
+                    drawn.bulge(Bar { bump: 0.0, ..bar }, None);
+                }
             }
         }
     }
